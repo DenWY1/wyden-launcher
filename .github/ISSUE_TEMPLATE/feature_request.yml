@@ -1,0 +1,20 @@
+name: Feature Request
+description: Suggest a new feature or improvement for Wyden Launcher
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or goal
+      description: What problem does this solve or what workflow would it improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you envision it working in Wyden.
+    validations:
+      required: true

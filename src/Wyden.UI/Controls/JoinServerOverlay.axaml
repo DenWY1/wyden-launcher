@@ -1,0 +1,194 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Controls.JoinServerOverlay"
+             x:DataType="vm:JoinServerModalViewModel"
+             IsVisible="{Binding IsOpen}">
+
+    <Grid>
+        <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+        <Border Background="{DynamicResource BgSurface}"
+                BorderBrush="{DynamicResource BorderDefault}"
+                BorderThickness="1"
+                Width="540"
+                MaxHeight="580"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                CornerRadius="14">
+            <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+                <!-- Шапка с иконкой сервера, адресом, онлайном и пингом -->
+                <Border Grid.Row="0"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,0,1"
+                        Padding="22,18,16,16">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                        <Border Grid.Column="0"
+                                Width="50"
+                                Height="50"
+                                Background="{DynamicResource BgBase}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                ClipToBounds="True"
+                                VerticalAlignment="Center">
+                            <Image Source="{Binding Server.Icon}"
+                                   Stretch="UniformToFill"
+                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                            <TextBlock Text="{Binding Server.Name}"
+                                       FontSize="18"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{Binding Server.DisplayAddress}"
+                                           Classes="mono"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}" />
+                                <TextBlock Text="·" Foreground="{DynamicResource TextSecondary}" />
+                                <TextBlock Text="{Binding Server.StatusText}"
+                                           Classes="mono"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}" />
+                                <TextBlock Text="{Binding Server.PingText}"
+                                           Classes="mono"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource StatusSuccess}"
+                                           IsVisible="{Binding Server.IsOnline}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Server.VersionHint}"
+                                       IsVisible="{Binding Server.HasVersionHint}"
+                                       Classes="mono"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <Button Grid.Column="2"
+                                Classes="ghost"
+                                Width="36"
+                                Height="36"
+                                MinHeight="36"
+                                Padding="0"
+                                VerticalAlignment="Top"
+                                Command="{Binding CloseCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- Подзаголовок секции выбора сборки -->
+                <TextBlock Grid.Row="1"
+                           Margin="22,14,22,8"
+                           Text="{DynamicResource Loc.Showcase.JoinChooseInstance}"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextSecondary}" />
+
+                <!-- Список сборок (только выбор сборки, без выбора голой версии) -->
+                <ScrollViewer Grid.Row="2"
+                              Margin="22,0,22,14"
+                              MaxHeight="320"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <Grid>
+                        <Border IsVisible="{Binding !HasInstances}"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="22">
+                            <StackPanel Spacing="10" HorizontalAlignment="Center">
+                                <TextBlock Text="{DynamicResource Loc.Showcase.JoinNoInstances}"
+                                           FontSize="14"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap" />
+                                <Button Classes="primary"
+                                        MinHeight="40"
+                                        HorizontalAlignment="Center"
+                                        Command="{Binding CreateInstanceCommand}"
+                                        Content="{DynamicResource Loc.Instances.CreateButton}" />
+                            </StackPanel>
+                        </Border>
+
+                        <ItemsControl ItemsSource="{Binding Instances}" IsVisible="{Binding HasInstances}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:JoinInstanceOption">
+                                    <Button Classes="quick-item"
+                                            Classes.selected="{Binding IsSelected}"
+                                            MinHeight="64"
+                                            Padding="12,8"
+                                            Margin="0,0,0,6"
+                                            Command="{Binding $parent[UserControl].((vm:JoinServerModalViewModel)DataContext).SelectInstanceCommand}"
+                                            CommandParameter="{Binding .}">
+                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                            <ctrl:InstanceIcon Grid.Column="0"
+                                                               IconSource="{Binding Card.IconBitmap}"
+                                                               LoaderSource="{Binding Card.LoaderEmblem}"
+                                                               IconSize="46"
+                                                               BadgeSize="23"
+                                                               IconCornerRadius="9" />
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="{Binding Card.Name}"
+                                                           FontSize="14.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Card.FullVersionSummary}"
+                                                           Classes="mono"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondary}" />
+                                            </StackPanel>
+                                            <ctrl:LucideIcon Grid.Column="2"
+                                                             Data="{StaticResource IconCheck}"
+                                                             Size="16"
+                                                             Foreground="{DynamicResource AccentPrimary}"
+                                                             IsVisible="{Binding IsSelected}"
+                                                             VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Grid>
+                </ScrollViewer>
+
+                <!-- Футер запуска на сервер -->
+                <Border Grid.Row="3"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,1,0,0"
+                        Padding="22,14">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding SelectedInstance.Name}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button MinHeight="42"
+                                    Command="{Binding CloseCommand}"
+                                    Content="{DynamicResource Loc.Common.Cancel}" />
+                            <Button Classes="primary"
+                                    MinHeight="42"
+                                    Padding="22,0"
+                                    IsEnabled="{Binding CanConfirmJoin}"
+                                    Command="{Binding ConfirmJoinCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="15" Foreground="{DynamicResource AccentForeground}" />
+                                    <TextBlock Text="{DynamicResource Loc.Showcase.JoinServerBtn}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

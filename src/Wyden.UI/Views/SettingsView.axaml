@@ -1,0 +1,949 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+
+    <!-- Нативная 2-колоночная компоновка настроек: слева спокойное меню разделов, справа плоские строки с делителями -->
+    <Grid ColumnDefinitions="224,*">
+
+        <!-- Левая колонка категорий -->
+        <Border Grid.Column="0"
+                BorderBrush="{DynamicResource BorderDefault}"
+                BorderThickness="0,0,1,0"
+                Padding="18,24,14,20">
+            <Grid RowDefinitions="*,Auto">
+                <StackPanel Grid.Row="0" Spacing="4">
+                    <TextBlock Text="{DynamicResource Loc.Settings.Title}"
+                               FontFamily="{StaticResource BrandFontFamily}"
+                               FontSize="20"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimary}"
+                               Margin="12,0,0,16" />
+
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabAppearance}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="0"
+                            Content="{DynamicResource Loc.Settings.TabAppearance}" />
+
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabGame}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="1"
+                            Content="{DynamicResource Loc.Settings.TabGame}" />
+
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabSync}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="2"
+                            Content="{DynamicResource Loc.Settings.TabSync}" />
+
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabNetwork}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="3"
+                            Content="{DynamicResource Loc.Settings.TabNetwork}" />
+
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabIntegrations}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="4"
+                            Content="{DynamicResource Loc.Settings.TabIntegrations}" />
+
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabAbout}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="6"
+                            Content="{DynamicResource Loc.Settings.TabAbout}" />
+
+                    <!-- Раздел появляется динамически при включении Режима разработчика -->
+                    <Button Classes="settings-tab"
+                            Classes.active="{Binding IsTabDeveloper}"
+                            IsVisible="{Binding DeveloperModeEnabled}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="5"
+                            Content="{DynamicResource Loc.Settings.TabDeveloper}" />
+                </StackPanel>
+
+                <!-- Переключатель Режима разработчика и фирменная подпись Wyden внизу левого меню -->
+                <Border Grid.Row="1"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,1,0,0"
+                        Padding="8,14,4,0">
+                    <StackPanel Spacing="12">
+                        <CheckBox IsChecked="{Binding DeveloperModeEnabled}"
+                                  Content="{DynamicResource Loc.Settings.DevModeToggle}"
+                                  FontSize="13.5"
+                                  Foreground="{DynamicResource TextSecondary}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="2,0,0,0">
+                            <ctrl:WydenLogoMark Variant="Monogram" Size="22" />
+                            <StackPanel Spacing="0" VerticalAlignment="Center">
+                                <TextBlock Text="WYDEN 0.1.0-beta"
+                                           FontFamily="{StaticResource BrandFontFamily}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           LetterSpacing="0.8"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Text="wydenmc.net"
+                                           Classes="mono"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Settings detail scroll pane -->
+        <ScrollViewer Grid.Column="1"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <Border Padding="40,26,40,48" MaxWidth="840" HorizontalAlignment="Left">
+                <StackPanel>
+
+                <!-- Appearance -->
+                <StackPanel IsVisible="{Binding IsTabAppearance}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.TabAppearance}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.AppearanceSubtitle}" />
+                    </StackPanel>
+
+                    <!-- Тема -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="{DynamicResource Loc.Settings.ThemeLabel}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                                <Button Grid.Column="0"
+                                        Classes="card-select"
+                                        Classes.selected="{Binding IsThemePureOnyx}"
+                                        Padding="14,12"
+                                        Command="{Binding SelectThemeCommand}"
+                                        CommandParameter="PureOnyx">
+                                    <StackPanel Spacing="10">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchPureOnyxBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchPureOnyxSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchPureOnyxCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                        </StackPanel>
+                                        <TextBlock Text="{DynamicResource Loc.Settings.ThemePureOnyx}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Column="1"
+                                        Classes="card-select"
+                                        Classes.selected="{Binding IsThemeNeutralCharcoal}"
+                                        Padding="14,12"
+                                        Command="{Binding SelectThemeCommand}"
+                                        CommandParameter="NeutralCharcoal">
+                                    <StackPanel Spacing="10">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchNeutralCharcoalBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchNeutralCharcoalSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchNeutralCharcoalCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                        </StackPanel>
+                                        <TextBlock Text="{DynamicResource Loc.Settings.ThemeNeutralCharcoal}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Column="2"
+                                        Classes="card-select"
+                                        Classes.selected="{Binding IsThemeDeepNavy}"
+                                        Padding="14,12"
+                                        Command="{Binding SelectThemeCommand}"
+                                        CommandParameter="DeepNavy">
+                                    <StackPanel Spacing="10">
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchDeepNavyBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchDeepNavySurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                            <Border Width="24" Height="16" CornerRadius="3" Background="{StaticResource SwatchDeepNavyCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" />
+                                        </StackPanel>
+                                        <TextBlock Text="{DynamicResource Loc.Settings.ThemeDeepNavy}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Акцент -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                            <TextBlock Grid.Column="0"
+                                       Text="{DynamicResource Loc.Settings.AccentLabel}"
+                                       FontSize="15"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       VerticalAlignment="Center" />
+
+                            <Border Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Classes="seg" Classes.selected="{Binding IsAccentBlue}" Command="{Binding SelectAccentCommand}" CommandParameter="Blue">
+                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                            <Border Width="11" Height="11" CornerRadius="3" Background="{StaticResource SwatchAccentBlue}" />
+                                            <TextBlock Text="{DynamicResource Loc.Settings.AccentBlue}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Classes="seg" Classes.selected="{Binding IsAccentBrightBlue}" Command="{Binding SelectAccentCommand}" CommandParameter="BrightBlue">
+                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                            <Border Width="11" Height="11" CornerRadius="3" Background="{StaticResource SwatchAccentBrightBlue}" />
+                                            <TextBlock Text="{DynamicResource Loc.Settings.AccentBrightBlue}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Classes="seg" Classes.selected="{Binding IsAccentSteelBlue}" Command="{Binding SelectAccentCommand}" CommandParameter="SteelBlue">
+                                        <StackPanel Orientation="Horizontal" Spacing="7">
+                                            <Border Width="11" Height="11" CornerRadius="3" Background="{StaticResource SwatchAccentSteelBlue}" />
+                                            <TextBlock Text="{DynamicResource Loc.Settings.AccentSteelBlue}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Главный экран -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.HomeModeLabel}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.HomeModeHint}" />
+                                </StackPanel>
+
+                                <Border Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <Button Classes="seg" Classes.selected="{Binding IsHomeShowcase}" Command="{Binding SelectHomeModeCommand}" CommandParameter="CharacterShowcase" Content="{DynamicResource Loc.Showcase.Title}" />
+                                        <Button Classes="seg" Classes.selected="{Binding IsHomeGrid}" Command="{Binding SelectHomeModeCommand}" CommandParameter="InstancesGrid" Content="{DynamicResource Loc.Instances.Title}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20" IsVisible="{Binding IsHomeShowcase}">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.PlayPositionLabel}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.PlayPositionHint}" TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <Border Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <Button Classes="seg" Classes.selected="{Binding IsPlayBarBottom}" Command="{Binding SelectPlayBarPositionCommand}" CommandParameter="bottom" Content="{DynamicResource Loc.Settings.PlayPosBottom}" />
+                                        <Button Classes="seg" Classes.selected="{Binding IsPlayBarRightPanel}" Command="{Binding SelectPlayBarPositionCommand}" CommandParameter="right" Content="{DynamicResource Loc.Settings.PlayPosRight}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Язык -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                            <TextBlock Grid.Column="0"
+                                       Text="{DynamicResource Loc.Settings.LanguageLabel}"
+                                       FontSize="15"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       VerticalAlignment="Center" />
+
+                            <Border Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Classes="seg" Classes.selected="{Binding IsLanguageRu}" Command="{Binding SelectLanguageCommand}" CommandParameter="ru" Content="Русский" />
+                                    <Button Classes="seg" Classes.selected="{Binding IsLanguageEn}" Command="{Binding SelectLanguageCommand}" CommandParameter="en" Content="English" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- Размытие и анимации -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.AcrylicTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.AcrylicDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding EnableWindowBlur}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0"
+                                           Text="{DynamicResource Loc.Settings.AnimationsTitle}"
+                                           FontSize="15"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" IsChecked="{Binding EnableAnimations}" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Компаньон (песец) и сезонные эффекты -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.CompanionModeTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.CompanionModeDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <Border Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="2">
+                                        <Button Classes="seg" Classes.selected="{Binding IsCompanionAlways}" Command="{Binding SelectCompanionModeCommand}" CommandParameter="Always" Content="{DynamicResource Loc.Settings.CompanionAlways}" />
+                                        <Button Classes="seg" Classes.selected="{Binding IsCompanionEventsOnly}" Command="{Binding SelectCompanionModeCommand}" CommandParameter="EventsOnly" Content="{DynamicResource Loc.Settings.CompanionEventsOnly}" />
+                                        <Button Classes="seg" Classes.selected="{Binding IsCompanionDisabled}" Command="{Binding SelectCompanionModeCommand}" CommandParameter="Disabled" Content="{DynamicResource Loc.Settings.CompanionDisabled}" />
+                                    </StackPanel>
+                                </Border>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.SeasonalEffectsTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.SeasonalEffectsDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding SeasonalEffectsEnabled}" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- РАЗДЕЛ 1: ИГРА И JAVA -->
+                <StackPanel IsVisible="{Binding IsTabGame}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.TabGame}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.GameSubtitle}" />
+                    </StackPanel>
+
+                    <!-- Память -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.DefaultRam}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.RamInheritHint}" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Classes="mono" Text="{Binding DefaultRamDisplay}" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Slider Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding DefaultRamMb}" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="2048" Content="2 GB" />
+                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="4096" Content="4 GB" />
+                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="6144" Content="6 GB" />
+                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="8192" Content="8 GB" />
+                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="12288" Content="12 GB" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Разрешение и поведение окна -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0"
+                                           Text="{DynamicResource Loc.Settings.DefaultResolution}"
+                                           FontSize="15"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBox Text="{Binding DefaultWidthText}" Width="104" FontFamily="{StaticResource MonoFontFamily}" />
+                                    <TextBlock Text="×" Classes="secondary" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding DefaultHeightText}" Width="104" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.FullscreenCheck}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" IsChecked="{Binding StartFullscreen}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0"
+                                           Text="{DynamicResource Loc.Settings.WindowBehaviorTitle}"
+                                           FontSize="15"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                                <ComboBox Grid.Column="1" SelectedIndex="{Binding WindowBehaviorIndex}" Width="260" VerticalAlignment="Center">
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.WindowKeepOpen}" />
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.WindowMinimize}" />
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.WindowHide}" />
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.AutoLogsCheck}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" IsChecked="{Binding AutoOpenLogsOnLaunch}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.AutoCrashCheck}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" IsChecked="{Binding AutoOpenCrashAnalyzer}" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Java и JVM -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.AutoJavaTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.AutoJavaDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding AutoDownloadJava}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="{DynamicResource Loc.Settings.CustomJavaLabel}" FontSize="14.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <TextBox Grid.Column="0" Text="{Binding CustomJavaPath}" PlaceholderText="{DynamicResource Loc.Settings.CustomJavaPlaceholder}" FontFamily="{StaticResource MonoFontFamily}" />
+                                    <Button Grid.Column="1"
+                                            Classes="ghost"
+                                            IsVisible="{Binding HasCustomJavaPath}"
+                                            Command="{Binding ClearCustomJavaPathCommand}"
+                                            Content="{DynamicResource Loc.Common.Reset}" />
+                                    <Button Grid.Column="2" Command="{Binding BrowseJavaExeCommand}" Content="{DynamicResource Loc.Common.Browse}" />
+                                </Grid>
+                            </StackPanel>
+
+                            <!-- Список скачанных лаунчером и системных версий Java (автопоиск + Eclipse Temurin) -->
+                            <Border Background="{DynamicResource BgSurface}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="16,14">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Text="{DynamicResource Loc.Settings.JavaListTitle}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                            <TextBlock Text="{Binding JavaManagerStatus}"
+                                                       IsVisible="{Binding JavaManagerStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                       Classes="secondary"
+                                                       FontSize="12.5"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button Classes="chip" MinHeight="32" Padding="10,0" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="8" Content="+ Java 8" />
+                                            <Button Classes="chip" MinHeight="32" Padding="10,0" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="17" Content="+ Java 17" />
+                                            <Button Classes="chip" MinHeight="32" Padding="10,0" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="21" Content="+ Java 21" />
+                                            <Button MinHeight="32" Padding="12,0" FontSize="12.5" IsEnabled="{Binding !IsScanningJava}" Command="{Binding ScanJavaRuntimesCommand}" Content="{DynamicResource Loc.Settings.JavaScanBtn}" />
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <ItemsControl ItemsSource="{Binding DetectedJavaRuntimes}" IsVisible="{Binding HasDetectedJavaRuntimes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:JavaRuntimeRowViewModel">
+                                                <Border Background="{DynamicResource BgCard}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Padding="12,9"
+                                                        Margin="0,0,0,6">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                        <Border Grid.Column="0"
+                                                                Background="{DynamicResource BgBase}"
+                                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="5"
+                                                                Padding="8,3"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding MajorBadge}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentPrimary}" />
+                                                        </Border>
+
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                                <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                                                <TextBlock Text="{Binding SourceBadge}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding ExecutablePath}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding ExecutablePath}" />
+                                                        </StackPanel>
+
+                                                        <Button Grid.Column="2"
+                                                                Classes="ghost"
+                                                                MinHeight="32"
+                                                                Padding="12,0"
+                                                                FontSize="12.5"
+                                                                VerticalAlignment="Center"
+                                                                Command="{Binding $parent[UserControl].((vm:SettingsViewModel)DataContext).SelectDetectedJavaCommand}"
+                                                                CommandParameter="{Binding .}"
+                                                                Content="{DynamicResource Loc.Accounts.SelectAction}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.DefaultJvmArgs}" FontSize="14.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12.5" Command="{Binding ApplyJvmPresetCommand}" CommandParameter="G1GC" Content="G1GC" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12.5" Command="{Binding ApplyJvmPresetCommand}" CommandParameter="ZGC" Content="ZGC" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12.5" Command="{Binding ApplyJvmPresetCommand}" CommandParameter="Aikar" Content="Aikar" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBox Text="{Binding DefaultJvmArgs}" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.PreLaunchCmd}" />
+                                    <TextBox Text="{Binding DefaultPreLaunchCommand}" PlaceholderText="{DynamicResource Loc.Common.NotSet}" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.PostExitCmd}" />
+                                    <TextBox Text="{Binding DefaultPostExitCommand}" PlaceholderText="{DynamicResource Loc.Common.NotSet}" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
+                                <Button Classes="primary" Command="{Binding SaveDefaultsCommand}" Content="{DynamicResource Loc.Settings.SaveDefaults}" />
+                                <TextBlock Text="{Binding DefaultsStatusMessage}"
+                                           IsVisible="{Binding DefaultsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           Foreground="{DynamicResource StatusSuccess}"
+                                           VerticalAlignment="Center"
+                                           FontSize="14" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- РАЗДЕЛ 2: СИНХРОНИЗАЦИЯ НАСТРОЕК -->
+                <StackPanel IsVisible="{Binding IsTabSync}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.SyncTitle}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.SyncSubtitle}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{DynamicResource Loc.Settings.SyncNewTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.SyncNewDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" IsChecked="{Binding SyncNewInstancesByDefault}" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="14">
+                            <TextBlock Text="{DynamicResource Loc.Settings.SyncCategories}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.SyncControls}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="key_*, mouseSensitivity, soundCategory_*, fov, lang" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding SyncControlsAndAudio}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.SyncGraphics}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.SyncGraphicsDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding SyncGraphicsAndUi}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.SyncGraphicsMods}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.SyncGraphicsModsDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding SyncGraphicsMods}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.SyncServers}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" Text="servers.dat" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding SyncServerList}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,6,0,0">
+                                <Button Classes="primary" Command="{Binding SaveSyncSettingsCommand}" Content="{DynamicResource Loc.Settings.SyncSaveBtn}" />
+                                <Button IsEnabled="{Binding !IsSyncingNow}" Command="{Binding SyncNowAllInstancesCommand}" Content="{DynamicResource Loc.Settings.SyncNowBtn}" />
+                                <TextBlock Text="{Binding SyncStatusMessage}"
+                                           IsVisible="{Binding SyncStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           Foreground="{DynamicResource StatusSuccess}"
+                                           VerticalAlignment="Center"
+                                           FontSize="13.5"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- РАЗДЕЛ 3: СЕТЬ, ПРОКСИ И ХРАНИЛИЩЕ -->
+                <StackPanel IsVisible="{Binding IsTabNetwork}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.TabNetwork}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.NetworkSubtitle}" />
+                    </StackPanel>
+
+                    <!-- Корневой путь -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{DynamicResource Loc.Settings.RootPathLabel}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.RootPathDesc}" />
+                            </StackPanel>
+
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                <TextBox Grid.Column="0" Text="{Binding RootDataPath}" FontFamily="{StaticResource MonoFontFamily}" />
+                                <Button Grid.Column="1" Command="{Binding BrowseRootPathCommand}" Content="{DynamicResource Loc.Common.Browse}" />
+                                <Button Grid.Column="2" Command="{Binding OpenRootFolderCommand}" Content="{DynamicResource Loc.Common.Open}" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto">
+                                <CheckBox Grid.Column="0" IsChecked="{Binding MoveExistingData}" Content="{DynamicResource Loc.Settings.MoveDataCheck}" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Classes="primary" IsEnabled="{Binding !IsRelocatingPath}" Command="{Binding ApplyRootPathCommand}" Content="{DynamicResource Loc.Settings.ApplyPathButton}" />
+                            </Grid>
+
+                            <TextBlock Text="{Binding PathStatusMessage}"
+                                       IsVisible="{Binding PathStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       FontSize="13.5"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Прокси и загрузки -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.ProxyModeLabel}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.ProxyDesc}" />
+                                </StackPanel>
+
+                                <ComboBox Grid.Column="1" SelectedIndex="{Binding ProxyModeIndex}" Width="280" VerticalAlignment="Center">
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.ProxySystem}" />
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.ProxyDirect}" />
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.ProxyHttp}" />
+                                    <ComboBoxItem Content="{DynamicResource Loc.Settings.ProxySocks5}" />
+                                </ComboBox>
+                            </Grid>
+
+                            <StackPanel Spacing="12" IsVisible="{Binding IsManualProxy}">
+                                <Grid ColumnDefinitions="2*,140" ColumnSpacing="12">
+                                    <StackPanel Grid.Column="0" Spacing="6">
+                                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.ProxyHost}" />
+                                        <TextBox Text="{Binding ProxyHost}" PlaceholderText="127.0.0.1" FontFamily="{StaticResource MonoFontFamily}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6">
+                                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.ProxyPort}" />
+                                        <TextBox Text="{Binding ProxyPortText}" PlaceholderText="1080" FontFamily="{StaticResource MonoFontFamily}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                    <StackPanel Grid.Column="0" Spacing="6">
+                                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.ProxyUser}" />
+                                        <TextBox Text="{Binding ProxyUsername}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6">
+                                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.ProxyPassword}" />
+                                        <TextBox Text="{Binding ProxyPassword}" PasswordChar="•" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.ConcurrentDownloads}" FontSize="14.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Grid.Column="1" Classes="mono" Text="{Binding MaxDownloadsDisplay}" Foreground="{DynamicResource TextPrimary}" />
+                                </Grid>
+                                <Slider Minimum="2" Maximum="16" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding MaxConcurrentDownloads}" />
+                            </StackPanel>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.VerifyHashes}" FontSize="14.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                <CheckBox Grid.Column="1" IsChecked="{Binding VerifyDownloadHashes}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Button Classes="primary" Command="{Binding SaveProxyCommand}" Content="{DynamicResource Loc.Settings.ProxySave}" />
+                                <Button IsEnabled="{Binding !IsTestingProxy}" Command="{Binding TestProxyCommand}" Content="{DynamicResource Loc.Settings.ProxyTest}" />
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding ProxyStatusMessage}"
+                                       IsVisible="{Binding ProxyStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- РАЗДЕЛ 4: ИНТЕГРАЦИИ И ИИ -->
+                <StackPanel IsVisible="{Binding IsTabIntegrations}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.TabIntegrations}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.IntegrationsSubtitle}" />
+                    </StackPanel>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="16">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="CurseForge API" FontSize="14.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                        <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.CurseForgeBuiltInDesc}" IsVisible="{Binding !UseCustomCurseForgeApiKey}" TextWrapping="Wrap" />
+                                        <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.CurseForgeKeyDesc}" IsVisible="{Binding UseCustomCurseForgeApiKey}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            MinHeight="36"
+                                            Padding="14,0"
+                                            VerticalAlignment="Center"
+                                            IsEnabled="{Binding !IsTestingCurseForgeKey}"
+                                            Command="{Binding TestCurseForgeKeyCommand}"
+                                            Content="{DynamicResource Loc.Settings.CurseForgeTestBtn}" />
+                                </Grid>
+
+                                <CheckBox IsChecked="{Binding UseCustomCurseForgeApiKey}"
+                                          Content="{DynamicResource Loc.Settings.UseCustomCurseForgeKey}"
+                                          FontSize="13.5" />
+
+                                <StackPanel IsVisible="{Binding UseCustomCurseForgeApiKey}" Spacing="6">
+                                    <TextBox Text="{Binding CurseForgeApiKey}" PasswordChar="•" PlaceholderText="$2a$10$..." FontFamily="{StaticResource MonoFontFamily}" />
+                                    <TextBlock Text="{Binding CurseForgeKeyFormatHint}"
+                                               IsVisible="{Binding CurseForgeKeyFormatHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               FontSize="12"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                </StackPanel>
+
+                                <TextBlock Text="{Binding CurseForgeTestMessage}"
+                                           IsVisible="{Binding CurseForgeTestMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="Custom Microsoft Azure Client ID" FontSize="14.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.AzureClientIdDesc}" />
+                                <TextBox Text="{Binding CustomMicrosoftClientId}" PlaceholderText="{DynamicResource Loc.Settings.LeaveEmptyDefault}" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.AiTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.AiDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding AiAssistantEnabled}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Spacing="12" IsEnabled="{Binding AiAssistantEnabled}">
+                                <Grid ColumnDefinitions="2*,*" ColumnSpacing="12">
+                                    <StackPanel Grid.Column="0" Spacing="6">
+                                        <TextBlock Classes="secondary" FontSize="13" Text="Endpoint URL" />
+                                        <TextBox Text="{Binding AiEndpointUrl}" FontFamily="{StaticResource MonoFontFamily}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6">
+                                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.AiModelLabel}" />
+                                        <TextBox Text="{Binding AiModelName}" PlaceholderText="qwen3:8b / gemma3:12b / gemini-3-flash-preview" FontFamily="{StaticResource MonoFontFamily}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="12" Text="{DynamicResource Loc.Settings.AiModelsHint}" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Margin="0,0,6,6" Command="{Binding SelectAiModelPresetCommand}" CommandParameter="qwen3:8b" Content="qwen3:8b" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Margin="0,0,6,6" Command="{Binding SelectAiModelPresetCommand}" CommandParameter="qwen3:14b" Content="qwen3:14b" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Margin="0,0,6,6" Command="{Binding SelectAiModelPresetCommand}" CommandParameter="gemma3:12b" Content="gemma3:12b" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Margin="0,0,6,6" Command="{Binding SelectAiModelPresetCommand}" CommandParameter="gemma3:4b" Content="gemma3:4b" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Margin="0,0,6,6" Command="{Binding SelectAiModelPresetCommand}" CommandParameter="gemini-3-flash-preview" Content="gemini-3-flash-preview" />
+                                    </WrapPanel>
+                                </StackPanel>
+
+                                <StackPanel Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.AiApiKeyLabel}" />
+                                    <TextBox Text="{Binding AiApiKey}" PasswordChar="•" PlaceholderText="sk-..." FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,4,0,0">
+                                <Button Classes="primary" Command="{Binding SaveIntegrationsCommand}" Content="{DynamicResource Loc.Common.Save}" />
+                                <TextBlock Text="{Binding IntegrationsStatusMessage}"
+                                           IsVisible="{Binding IntegrationsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           Foreground="{DynamicResource StatusSuccess}"
+                                           VerticalAlignment="Center"
+                                           FontSize="14" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- РАЗДЕЛ 5: ДЛЯ РАЗРАБОТЧИКОВ -->
+                <StackPanel IsVisible="{Binding IsTabDeveloper}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.TabDeveloper}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.DevSubtitle}" />
+                    </StackPanel>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.DevServerHostTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DevServerHostDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding DevEnableLocalServerHost}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding DevEnableLocalServerHost}">
+                                <Button Classes="primary" MinHeight="40" Padding="18,0" Command="{Binding OpenLocalServerHostPanelCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="16" Foreground="{DynamicResource AccentForeground}" />
+                                        <TextBlock Text="{DynamicResource Loc.Settings.DevOpenServerHost}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.DevSidebarHint}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.DevSocialTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DevSocialDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding DevEnableSocialPrototype}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.DevVerboseTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DevVerboseDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding DevVerboseLaunchLogging}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.DevRawDiagTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DevRawDiagDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding DevShowRawDiagnostics}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.DevExpLoadersTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DevExpLoadersDesc}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding DevExperimentalLoaderChannels}" VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- РАЗДЕЛ 6: О ПРОГРАММЕ, ОБНОВЛЕНИЯ И ДИАГНОСТИКА -->
+                <StackPanel IsVisible="{Binding IsTabAbout}">
+                    <StackPanel Spacing="4" Margin="0,0,0,14">
+                        <TextBlock Text="{DynamicResource Loc.Settings.TabAbout}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.AboutSubtitle}" />
+                    </StackPanel>
+
+                    <!-- Версия и обновления -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="Wyden Launcher" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding CurrentLauncherVersion}" Classes="mono" FontSize="13" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding RuntimeInfoLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Button MinHeight="38"
+                                            Padding="14,0"
+                                            IsEnabled="{Binding !IsCheckingUpdates}"
+                                            Command="{Binding CheckForUpdatesCommand}"
+                                            Content="{DynamicResource Loc.Settings.CheckUpdatesBtn}" />
+                                    <Button Classes="primary"
+                                            MinHeight="38"
+                                            Padding="16,0"
+                                            IsVisible="{Binding IsUpdateAvailable}"
+                                            Command="{Binding OpenUpdateDownloadCommand}"
+                                            Content="{DynamicResource Loc.Settings.DownloadUpdateBtn}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="{Binding UpdateStatusMessage}"
+                                       IsVisible="{Binding UpdateStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Логи и диагностика для баг-репортов -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{DynamicResource Loc.Settings.DiagnosticsTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DiagnosticsDesc}" TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <WrapPanel Orientation="Horizontal">
+                                <Button MinHeight="38" Padding="14,0" Margin="0,0,8,8" Command="{Binding OpenLogsFolderCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Settings.OpenLogsFolderBtn}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button MinHeight="38" Padding="14,0" Margin="0,0,8,8" Command="{Binding CopyDiagnosticsSummaryCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Settings.CopySysInfoBtn}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button MinHeight="38" Padding="14,0" Margin="0,0,8,8" Command="{Binding OpenWebsiteCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconExternalLink}" Size="15" />
+                                        <TextBlock Text="wydenmc.net" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </WrapPanel>
+
+                            <TextBlock Text="{Binding AboutActionStatusMessage}"
+                                       IsVisible="{Binding AboutActionStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource StatusSuccess}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Лицензия -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{DynamicResource Loc.Settings.LicenseTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                            <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.LicenseDesc}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

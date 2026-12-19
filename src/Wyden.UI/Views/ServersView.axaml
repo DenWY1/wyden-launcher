@@ -1,0 +1,301 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.ServersView"
+             x:DataType="vm:ServersViewModel">
+
+    <Grid>
+        <Grid RowDefinitions="Auto,Auto,*" Margin="28,22,28,20">
+
+            <!-- Верхняя панель инструментов -->
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,18">
+                <TextBlock Grid.Column="0"
+                           Classes="page-title"
+                           Text="{DynamicResource Loc.Servers.Title}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0" />
+
+                <TextBox Grid.Column="1"
+                         Text="{Binding SearchQuery}"
+                         PlaceholderText="{DynamicResource Loc.Servers.SearchPlaceholder}"
+                         MaxWidth="360"
+                         HorizontalAlignment="Right" />
+
+                <Button Grid.Column="2"
+                        IsEnabled="{Binding !IsRefreshing}"
+                        Command="{Binding LoadAndPingCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="16" />
+                        <TextBlock Text="{DynamicResource Loc.Common.Refresh}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Button Grid.Column="3"
+                        Classes="primary"
+                        Command="{Binding OpenAddServerModalCommand}">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="17" Foreground="{DynamicResource AccentForeground}" />
+                        <TextBlock Text="{DynamicResource Loc.Servers.AddButton}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <!-- Инфо-строка -->
+            <Border Grid.Row="1"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,10"
+                    Margin="0,0,0,14"
+                    IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                <TextBlock Text="{Binding StatusMessage}"
+                           FontSize="13.5"
+                           Foreground="{DynamicResource TextPrimary}" />
+            </Border>
+
+            <!-- Список серверов -->
+            <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="10">
+                    <Border Classes="surface-card" Padding="32" IsVisible="{Binding !FilteredServers.Count}">
+                        <StackPanel Spacing="8" HorizontalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Loc.Servers.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
+                            <TextBlock Classes="secondary" Text="{DynamicResource Loc.Servers.EmptyDesc}" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="440" />
+                        </StackPanel>
+                    </Border>
+
+                    <ItemsControl x:Name="ServersItemsControl" ItemsSource="{Binding FilteredServers}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ServerCardViewModel">
+                                <Border Tag="ServerDragCard" Classes="item-card" Padding="16,14" Margin="0,0,0,10">
+                                    <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="16">
+
+                                        <!-- Иконка сервера 64x64 (SLP favicon) -->
+                                        <Border Grid.Column="0"
+                                                Width="64"
+                                                Height="64"
+                                                CornerRadius="10"
+                                                Background="{DynamicResource BgBase}"
+                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                BorderThickness="1"
+                                                ClipToBounds="True"
+                                                VerticalAlignment="Center">
+                                            <Panel>
+                                                <ctrl:LucideIcon Data="{StaticResource IconServer}"
+                                                                 Size="26"
+                                                                 Foreground="{DynamicResource TextSecondary}"
+                                                                 IsVisible="{Binding Favicon, Converter={x:Static ObjectConverters.IsNull}}" />
+                                                <Image Source="{Binding Favicon}"
+                                                       Stretch="UniformToFill"
+                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                            </Panel>
+                                        </Border>
+
+                                        <!-- Название, адрес, MOTD, привязанная сборка -->
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="16.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           VerticalAlignment="Center" />
+
+                                                <Border Background="{DynamicResource BgBase}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="7,2"
+                                                        VerticalAlignment="Center"
+                                                        IsVisible="{Binding HasVersion}">
+                                                    <TextBlock Text="{Binding VersionLabel}"
+                                                               Classes="mono"
+                                                               FontSize="11.5"
+                                                               Foreground="{DynamicResource TextSecondary}" />
+                                                </Border>
+                                            </StackPanel>
+
+                                            <TextBlock Text="{Binding Motd}"
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       MaxLines="2"
+                                                       IsVisible="{Binding HasMotd}" />
+
+                                            <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,2,0,0">
+                                                <!-- Статус + онлайн -->
+                                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusSuccess}" IsVisible="{Binding IsOnline}" VerticalAlignment="Center" />
+                                                    <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusError}" IsVisible="{Binding !IsOnline}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding PlayersLabel}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                                </StackPanel>
+
+                                                <TextBlock Text="{Binding PingLabel}"
+                                                           Classes="mono"
+                                                           FontSize="12.5"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           VerticalAlignment="Center" />
+
+                                                <!-- Привязанная сборка -->
+                                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="13" Foreground="{DynamicResource TextSecondary}" />
+                                                    <TextBlock Text="{Binding LinkedInstanceName}"
+                                                               FontSize="12.5"
+                                                               Foreground="{DynamicResource TextSecondary}"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- Действия: Войти, Копировать IP, Изменить, Удалить -->
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Classes="primary"
+                                                    MinHeight="42"
+                                                    Padding="18,0"
+                                                    Command="{Binding $parent[UserControl].((vm:ServersViewModel)DataContext).JoinServerCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="15" Foreground="{DynamicResource AccentForeground}" />
+                                                    <TextBlock Text="{DynamicResource Loc.Servers.JoinBtn}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button Classes="ghost"
+                                                    MinHeight="40"
+                                                    Padding="10,0"
+                                                    Command="{Binding $parent[UserControl].((vm:ServersViewModel)DataContext).CopyServerAddressCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{DynamicResource Loc.Servers.CopyAddressTooltip}">
+                                                <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="16" />
+                                            </Button>
+
+                                            <Button Classes="ghost"
+                                                    MinHeight="40"
+                                                    Padding="10,0"
+                                                    Command="{Binding $parent[UserControl].((vm:ServersViewModel)DataContext).OpenEditServerModalCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{DynamicResource Loc.Servers.EditTooltip}">
+                                                <ctrl:LucideIcon Data="{StaticResource IconEdit}" Size="16" />
+                                            </Button>
+
+                                            <Button Classes="danger-ghost"
+                                                    MinHeight="40"
+                                                    Padding="10,0"
+                                                    Command="{Binding $parent[UserControl].((vm:ServersViewModel)DataContext).DeleteServerCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{DynamicResource Loc.Common.Delete}">
+                                                <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="16" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- МОДАЛЬНОЕ ОКНО: ДОБАВЛЕНИЕ / РЕДАКТИРОВАНИЕ СЕРВЕРА -->
+        <Grid IsVisible="{Binding IsEditorModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="480"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    CornerRadius="12"
+                    Padding="24">
+                <StackPanel Spacing="16">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="{Binding EditorModalTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="ghost" Width="36" Height="36" MinHeight="36" Padding="0" Command="{Binding CloseEditorModalCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                        </Button>
+                    </Grid>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Showcase.ServerNameLabel}" />
+                        <TextBox Text="{Binding DraftName}" PlaceholderText="Hypixel / MineShield..." />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Showcase.ServerAddressLabel}" />
+                        <TextBox Text="{Binding DraftAddress}" PlaceholderText="mc.hypixel.net" FontFamily="{StaticResource MonoFontFamily}" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Servers.LinkedInstanceLabel}" />
+                        <ComboBox ItemsSource="{Binding LinkedInstanceOptions}"
+                                  SelectedItem="{Binding DraftLinkedInstance}"
+                                  HorizontalAlignment="Stretch">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:LinkedInstanceOption">
+                                    <TextBlock Text="{Binding DisplayName}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding DraftError}"
+                               IsVisible="{Binding DraftError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               FontSize="13"
+                               Foreground="{DynamicResource StatusError}"
+                               TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,4,0,0">
+                        <Button MinHeight="40" Padding="18,0" Command="{Binding CloseEditorModalCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                        <Button Classes="primary" MinHeight="40" Padding="20,0" Command="{Binding SaveServerCommand}" Content="{DynamicResource Loc.Common.Save}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Слой перетаскиваемого «призрака» карточки сервера -->
+        <Canvas IsHitTestVisible="False">
+            <Border x:Name="ServerDragGhostHost"
+                    IsVisible="False"
+                    Opacity="0.94"
+                    CornerRadius="10"
+                    Padding="14,12"
+                    Background="{DynamicResource BgCard}"
+                    BorderBrush="{DynamicResource AccentPrimary}"
+                    BorderThickness="1.5">
+                <Grid ColumnDefinitions="48,*" ColumnSpacing="14">
+                    <Border Grid.Column="0"
+                            Width="48"
+                            Height="48"
+                            CornerRadius="8"
+                            Background="{DynamicResource BgBase}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            ClipToBounds="True"
+                            VerticalAlignment="Center">
+                        <Panel>
+                            <ctrl:LucideIcon x:Name="ServerDragGhostFallbackIcon"
+                                             Data="{StaticResource IconServer}"
+                                             Size="22"
+                                             Foreground="{DynamicResource TextSecondary}" />
+                            <Image x:Name="ServerDragGhostIcon"
+                                   Stretch="UniformToFill"
+                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </Panel>
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                        <TextBlock x:Name="ServerDragGhostTitle"
+                                   FontSize="15.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ServerDragGhostAddress"
+                                   Classes="mono"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Canvas>
+    </Grid>
+</UserControl>

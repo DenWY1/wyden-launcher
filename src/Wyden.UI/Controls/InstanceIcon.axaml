@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Controls.InstanceIcon"
+             x:DataType="ctrl:InstanceIcon"
+             x:Name="Root">
+
+    <Grid Width="{Binding #Root.IconSize}"
+          Height="{Binding #Root.IconSize}"
+          ClipToBounds="False">
+
+        <Border CornerRadius="{Binding #Root.IconCornerRadius}"
+                ClipToBounds="True">
+            <Image Source="{Binding #Root.IconSource}"
+                   Stretch="UniformToFill"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+        </Border>
+
+        <!-- Крупный чёткий официальный значок загрузчика в левом нижнем углу -->
+        <Border Width="{Binding #Root.BadgeSize}"
+                Height="{Binding #Root.BadgeSize}"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Bottom"
+                Margin="-4,0,0,-4"
+                CornerRadius="7"
+                Background="{DynamicResource BgBase}"
+                BorderBrush="{DynamicResource BorderDefault}"
+                BorderThickness="1.5"
+                Padding="2"
+                IsVisible="{Binding #Root.LoaderSource, Converter={x:Static ObjectConverters.IsNotNull}}">
+            <Image Source="{Binding #Root.LoaderSource}"
+                   Stretch="Uniform"
+                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+        </Border>
+    </Grid>
+</UserControl>

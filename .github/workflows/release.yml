@@ -1,0 +1,99 @@
+name: Release Windows x64
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.1.0-beta)'
+        required: true
+        default: '0.1.0-beta'
+      mode:
+        description: 'Installer packaging mode'
+        required: true
+        default: 'BundledSelfContained'
+        type: choice
+        options:
+          - BundledSelfContained
+          - BundledFrameworkDependent
+          - WebBootstrapper
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($null -eq $iscc) {
+            choco install innosetup --no-progress -y
+          } else {
+            Write-Host "Found Inno Setup compiler at $iscc"
+          }
+
+      - name: Determine release metadata
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $ver = "${{ inputs.version }}"
+            $mode = "${{ inputs.mode }}"
+          } else {
+            $ver = "${{ github.ref_name }}".TrimStart('v')
+            $mode = "BundledSelfContained"
+          }
+          echo "version=$ver" >> $env:GITHUB_OUTPUT
+          echo "mode=$mode" >> $env:GITHUB_OUTPUT
+
+      - name: Run unit tests
+        run: dotnet test Wyden.sln -c Release --nologo
+
+      - name: Package Windows x64 release and Inno Setup installer
+        shell: pwsh
+        env:
+          WYDEN_CURSEFORGE_API_KEY: ${{ secrets.WYDEN_CURSEFORGE_API_KEY }}
+        run: |
+          .\installer\prepare-release.ps1 `
+            -Version "${{ steps.meta.outputs.version }}" `
+            -Mode "${{ steps.meta.outputs.mode }}" `
+            -RequireInnoSetup
+
+      - name: Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wyden-${{ steps.meta.outputs.version }}-win-x64
+          path: |
+            installer/output/WydenSetup-*-x64.exe
+            installer/output/Wyden-*-win-x64.zip
+            installer/output/SHA256SUMS.txt
+            installer/output/latest.json
+
+      - name: Upload GitHub Release assets
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          prerelease: ${{ contains(steps.meta.outputs.version, '-') }}
+          generate_release_notes: true
+          files: |
+            installer/output/WydenSetup-*-x64.exe
+            installer/output/Wyden-*-win-x64.zip
+            installer/output/SHA256SUMS.txt
+            installer/output/latest.json

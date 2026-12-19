@@ -1,0 +1,672 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Wyden.UI.ViewModels"
+        xmlns:ctrl="using:Wyden.UI.Controls"
+        x:Class="Wyden.UI.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Wyden Launcher"
+        Icon="avares://WyDen/Assets/Brand/wyden.ico"
+        Width="1360"
+        Height="860"
+        MinWidth="1120"
+        MinHeight="720"
+        WindowStartupLocation="CenterScreen"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        WindowDecorations="BorderOnly"
+        TransparencyLevelHint="AcrylicBlur, Blur, None"
+        Background="Transparent">
+
+    <Grid>
+    <Border BorderBrush="{DynamicResource BorderDefault}"
+            BorderThickness="1">
+        <Grid RowDefinitions="44,*">
+
+            <!-- Custom TitleBar (44px) -->
+            <Grid Grid.Row="0"
+                  ClipToBounds="False"
+                  PointerPressed="OnTitleBarPointerPressed"
+                  DoubleTapped="OnTitleBarDoubleTapped">
+                <Border Background="{DynamicResource BgSurface}"
+                        Opacity="{Binding SidebarSurfaceOpacity}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,0,1"
+                        IsHitTestVisible="False" />
+
+                <ctrl:VoxelSnowOverlayControl IsActive="{Binding IsWinterSnowActive}"
+                                              IsPaused="{Binding AreAmbientAnimationsPaused}"
+                                              IsHitTestVisible="False" />
+
+                <Grid ColumnDefinitions="Auto,*,Auto" ClipToBounds="False">
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal"
+                                Spacing="9"
+                                Margin="14,0,0,0"
+                                ClipToBounds="False"
+                                VerticalAlignment="Center">
+                        <Border ClipToBounds="False" VerticalAlignment="Center">
+                            <ctrl:InteractiveLogoCubeControl Size="23"
+                                                             IsBusy="{Binding IsLogoCubeBusy}"
+                                                             IsAmbientPaused="{Binding AreAmbientAnimationsPaused}"
+                                                             EnableAnimations="{Binding EnableAnimations}" />
+                        </Border>
+                        <TextBlock Classes="brand-wordmark"
+                                   Text="{DynamicResource Loc.AppWordmark}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,1,0,0" />
+                        <TextBlock Text="0.1.0-beta"
+                                   FontFamily="{StaticResource MonoFontFamily}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   Opacity="0.80"
+                                   VerticalAlignment="Center"
+                                   Margin="1,4,0,0" />
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Background="Transparent" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <!-- Friends panel toggle button -->
+                        <Button Classes="friends-pill"
+                                Classes.active="{Binding ShowFriendsDrawer}"
+                                IsVisible="{Binding HomeShowcase.ShowDevSocialTab}"
+                                Command="{Binding ToggleFriendsFromTitleBarCommand}"
+                                ToolTip.Tip="{DynamicResource Loc.Social.FriendsBtnTooltip}">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconUsers}" Size="16" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Text="{DynamicResource Loc.Social.TabFriends}"
+                                           FontSize="13.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding HomeShowcase.OnlineFriendsBadge}"
+                                           Classes="mono"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Border Width="1"
+                                Height="20"
+                                Margin="2,0"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource BorderDefault}"
+                                IsVisible="{Binding HomeShowcase.ShowDevSocialTab}" />
+                        <Button Classes="caption"
+                                Command="{Binding NavigateToCommand}"
+                                CommandParameter="Downloads"
+                                ToolTip.Tip="{DynamicResource Loc.Nav.Downloads}">
+                            <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="15" />
+                        </Button>
+                        <Button Classes="caption"
+                                Click="OnMinimizeClick"
+                                ToolTip.Tip="{DynamicResource Loc.Window.Minimize}">
+                            <ctrl:LucideIcon Data="{StaticResource IconMinimize}" Size="16" />
+                        </Button>
+                        <Button Classes="caption"
+                                Click="OnMaximizeRestoreClick"
+                                ToolTip.Tip="{DynamicResource Loc.Window.Maximize}">
+                            <ctrl:LucideIcon x:Name="MaximizeIcon" Data="{StaticResource IconMaximize}" Size="15" />
+                        </Button>
+                        <Button Classes="caption close"
+                                Click="OnCloseClick"
+                                ToolTip.Tip="{DynamicResource Loc.Window.Close}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+
+            <!-- Основная рабочая область: стабильный Сайдбар (256px) + Контент -->
+            <Grid Grid.Row="1" ColumnDefinitions="256,*">
+
+                <!-- Left navigation sidebar -->
+                <Grid Grid.Column="0" ClipToBounds="False">
+                    <Border Background="{DynamicResource BgSurface}"
+                            Opacity="{Binding SidebarSurfaceOpacity}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,0,1,0"
+                            IsHitTestVisible="False" />
+
+                    <ctrl:VoxelSnowOverlayControl IsActive="{Binding IsWinterSnowActive}"
+                                                  IsPaused="{Binding AreAmbientAnimationsPaused}"
+                                                  IsHitTestVisible="False" />
+
+                    <Grid RowDefinitions="Auto,*,Auto" Margin="14,16" ClipToBounds="False">
+
+                        <!-- Блок аккаунта сверху слева (открывает глобальное всплывающее окно аккаунтов) -->
+                        <Button Grid.Row="0"
+                                Command="{Binding OpenAccountsModalCommand}"
+                                Padding="12"
+                                MinHeight="68"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                Margin="0,0,0,16"
+                                ToolTip.Tip="{DynamicResource Loc.Account.SwitchHint}">
+                            <Grid ColumnDefinitions="44,*,Auto">
+                                <Border Grid.Column="0"
+                                        Width="42"
+                                        Height="42"
+                                        Background="{DynamicResource BgBase}"
+                                        BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        ClipToBounds="True"
+                                        VerticalAlignment="Center">
+                                    <Image Source="{Binding ActiveHeadPreview}"
+                                           Stretch="UniformToFill"
+                                           RenderOptions.BitmapInterpolationMode="None" />
+                                </Border>
+                                <StackPanel Grid.Column="1"
+                                            Margin="12,0,6,0"
+                                            VerticalAlignment="Center"
+                                            Spacing="2">
+                                    <TextBlock Text="{Binding ActiveAccountName}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding ActiveAccountName}" />
+                                    <TextBlock Text="{Binding ActiveAccountTypeLabel}"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <ctrl:LucideIcon Grid.Column="2"
+                                                 Data="{StaticResource IconChevronRight}"
+                                                 Size="17"
+                                                 Foreground="{DynamicResource TextSecondary}" />
+                            </Grid>
+                        </Button>
+
+                        <!-- Фиксированный список навигации (порядок никогда не смещается) -->
+                        <StackPanel Grid.Row="1" Spacing="5">
+                            <Button Classes="nav"
+                                    Classes.active="{Binding IsNavHome}"
+                                    Command="{Binding NavigateToCommand}"
+                                    CommandParameter="Home">
+                                <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconHome}" Size="20" />
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Home}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="nav"
+                                    Classes.active="{Binding IsNavInstances}"
+                                    HorizontalContentAlignment="Stretch"
+                                    Command="{Binding NavigateToCommand}"
+                                    CommandParameter="Instances">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                                    <ctrl:LucideIcon Grid.Column="0" Data="{StaticResource IconLayers}" Size="20" />
+                                    <TextBlock Grid.Column="1" Text="{DynamicResource Loc.Nav.Instances}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Text="{Binding InstancesCount}" IsVisible="{Binding HasInstances}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+
+                            <Button Classes="nav"
+                                    Classes.active="{Binding IsNavCatalog}"
+                                    Command="{Binding NavigateToCommand}"
+                                    CommandParameter="Catalog">
+                                <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconCompass}" Size="20" />
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Catalog}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="nav"
+                                    Classes.active="{Binding IsNavServers}"
+                                    Command="{Binding NavigateToCommand}"
+                                    CommandParameter="Servers">
+                                <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconServer}" Size="20" />
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Servers}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="nav"
+                                    Classes.active="{Binding IsNavSkins}"
+                                    Command="{Binding NavigateToCommand}"
+                                    CommandParameter="Skins">
+                                <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconShirt}" Size="20" />
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Skins}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="nav"
+                                    Classes.active="{Binding IsNavScreenshots}"
+                                    Command="{Binding NavigateToCommand}"
+                                    CommandParameter="Screenshots">
+                                <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconImage}" Size="20" />
+                                    <TextBlock Text="{DynamicResource Loc.Nav.Screenshots}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Пункт локального хостинга серверов (появляется при включённом Режиме разработчика) -->
+                            <StackPanel IsVisible="{Binding ShowDevServerHostNav}" Spacing="6" Margin="0,6,0,0">
+                                <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="8,2" />
+                                <Button Classes="nav"
+                                        Classes.active="{Binding IsNavServerHost}"
+                                        Command="{Binding NavigateToCommand}"
+                                        CommandParameter="ServerHost">
+                                    <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="20" />
+                                        <TextBlock Text="{DynamicResource Loc.Nav.ServerHost}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Bottom pinned Settings button with geometric arctic fox companion sitting on the 1px divider -->
+                        <Grid Grid.Row="2" ClipToBounds="False">
+                            <Border BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="0,16,0,0"
+                                    ClipToBounds="False">
+                                <Button Classes="nav"
+                                        Classes.active="{Binding IsNavSettings}"
+                                        Command="{Binding NavigateToCommand}"
+                                        CommandParameter="Settings">
+                                    <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconSettings}" Size="20" />
+                                        <TextBlock Text="{DynamicResource Loc.Nav.Settings}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Border>
+
+                            <!-- Non-hit-tested overlay container so only the fox geometry intercepts clicks -->
+                            <Canvas IsHitTestVisible="False"
+                                    ClipToBounds="False"
+                                    VerticalAlignment="Top"
+                                    HorizontalAlignment="Stretch"
+                                    Height="0">
+                                <ctrl:ArcticFoxCompanionControl Canvas.Left="40"
+                                                                Canvas.Top="-91"
+                                                                IsHitTestVisible="True"
+                                                                IsVisible="{Binding ShowCompanion}"
+                                                                State="{Binding CompanionState}"
+                                                                Season="{Binding ActiveSeason}"
+                                                                IsPaused="{Binding AreAmbientAnimationsPaused}"
+                                                                EnableAnimations="{Binding EnableAnimations}"
+                                                                CrashClickCommand="{Binding OpenCompanionCrashReportCommand}"
+                                                                ToolTip.Tip="{Binding CompanionTooltipText}" />
+                            </Canvas>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- Правая рабочая область -->
+                <Grid Grid.Column="1">
+                    <Border Background="{DynamicResource BgBase}"
+                            Opacity="{Binding WorkspaceBaseOpacity}"
+                            IsHitTestVisible="False" />
+
+                    <Grid RowDefinitions="Auto,Auto,*,Auto">
+                        <!-- Информационный баннер -->
+                        <Border Grid.Row="0"
+                                IsVisible="{Binding StatusBannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource AccentPrimary}"
+                                BorderThickness="0,0,0,1"
+                                Padding="24,12">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding StatusBannerText}"
+                                           FontSize="14"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           TextWrapping="Wrap"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Classes="ghost"
+                                        MinHeight="34"
+                                        Padding="8,0"
+                                        Margin="12,0,0,0"
+                                        Command="{Binding DismissStatusBannerCommand}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- Живая полоса прогресса запуска (отображается вне Главной во время загрузки/подготовки) -->
+                        <Border Grid.Row="1"
+                                IsVisible="{Binding ShowTopLaunchStrip}"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="24,10">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="5" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding LaunchStatusText}"
+                                               Classes="mono"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource AccentPrimary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <ProgressBar Minimum="0"
+                                                 Maximum="100"
+                                                 Value="{Binding LaunchProgressPercent}"
+                                                 IsIndeterminate="{Binding IsLaunchProgressIndeterminate}"
+                                                 Height="5"
+                                                 Foreground="{DynamicResource AccentPrimary}" />
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        Classes="ghost"
+                                        MinHeight="34"
+                                        Padding="10,0"
+                                        FontSize="13"
+                                        Command="{Binding NavigateToCommand}"
+                                        CommandParameter="Downloads"
+                                        Content="{DynamicResource Loc.Downloads.TabConsole}" />
+
+                                <Button Grid.Column="2"
+                                        MinHeight="34"
+                                        Padding="12,0"
+                                        FontSize="13"
+                                        Command="{Binding CancelOrStopActiveCommand}"
+                                        Content="{DynamicResource Loc.Common.Cancel}" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Плавная анимация переключения страниц (CrossFade 160ms) -->
+                        <TransitioningContentControl Grid.Row="2" Content="{Binding CurrentPage}">
+                            <TransitioningContentControl.PageTransition>
+                                <CrossFade Duration="0:0:0.16" />
+                            </TransitioningContentControl.PageTransition>
+                        </TransitioningContentControl>
+
+                        <!-- Сдержанная пристыкованная нижняя панель запуска (только на «Сборках») -->
+                        <Grid Grid.Row="3"
+                              IsVisible="{Binding ShowBottomLaunchBar}"
+                              Height="76">
+                            <Border Background="{DynamicResource BgSurface}"
+                                    Opacity="{Binding SidebarSurfaceOpacity}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="0,1,0,0"
+                                    IsHitTestVisible="False" />
+
+                            <Grid ColumnDefinitions="Auto,*,Auto" Margin="26,0">
+                                <ctrl:InstanceIcon Grid.Column="0"
+                                                   IconSource="{Binding SelectedInstance.IconBitmap}"
+                                                   LoaderSource="{Binding SelectedInstance.LoaderEmblem}"
+                                                   IconSize="52"
+                                                   BadgeSize="25"
+                                                   IconCornerRadius="10"
+                                                   VerticalAlignment="Center" />
+
+                                <StackPanel Grid.Column="1"
+                                            Margin="14,0,20,0"
+                                            VerticalAlignment="Center"
+                                            Spacing="2">
+                                    <TextBlock Text="{Binding SelectedInstanceName}"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding SelectedInstanceName}" />
+                                    <TextBlock Text="{Binding SelectedInstanceMeta}"
+                                               FontFamily="{StaticResource MonoFontFamily}"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <Panel Grid.Column="2" VerticalAlignment="Center">
+                                    <Button Classes="play"
+                                            IsVisible="{Binding IsIdlePlayState}"
+                                            MinHeight="50"
+                                            MinWidth="216"
+                                            Command="{Binding RequestLaunchCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconPlay}"
+                                                             Size="18"
+                                                             StrokeThickness="2.2"
+                                                             Foreground="{DynamicResource AccentForeground}" />
+                                            <TextBlock Text="{DynamicResource Loc.Launch.Play}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button IsVisible="{Binding IsLaunching}"
+                                            MinHeight="50"
+                                            MinWidth="216"
+                                            FontWeight="SemiBold"
+                                            Command="{Binding CancelOrStopActiveCommand}"
+                                            Content="{DynamicResource Loc.Common.Cancel}" />
+
+                                    <Button IsVisible="{Binding IsSelectedInstanceRunning}"
+                                            MinHeight="50"
+                                            MinWidth="216"
+                                            Background="{DynamicResource StatusError}"
+                                            BorderBrush="{DynamicResource StatusError}"
+                                            Foreground="{DynamicResource AccentForeground}"
+                                            FontWeight="Bold"
+                                            Command="{Binding CancelOrStopActiveCommand}"
+                                            Content="{DynamicResource Loc.Launch.StopGame}" />
+                                </Panel>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- Неблокирующая выдвижная панель Друзей у правого края (ровно 324px — вровень с панелью сборки) -->
+                <Border Grid.Column="1"
+                        IsVisible="{Binding ShowFriendsDrawer}"
+                        HorizontalAlignment="Right"
+                        Width="324"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="1,0,0,0">
+                    <Grid RowDefinitions="Auto,Auto,*,Auto">
+                        <Border Grid.Row="0"
+                                Height="56"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="16,0,10,0">
+                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
+                                <TextBlock Grid.Column="0"
+                                           Text="{DynamicResource Loc.Social.FriendsHeader}"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           LetterSpacing="0.9"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding HomeShowcase.OnlineFriendsBadge}"
+                                           Classes="mono"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource StatusSuccess}"
+                                           Margin="4,0,0,0"
+                                           VerticalAlignment="Center" />
+
+                                <Button Grid.Column="2"
+                                        Classes="ghost"
+                                        MinHeight="32"
+                                        Padding="8,0"
+                                        Command="{Binding HomeShowcase.CycleMySocialStatusCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Social.ChangeStatusTooltip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusSuccess}" IsVisible="{Binding HomeShowcase.IsMyStatusOnline}" VerticalAlignment="Center" />
+                                        <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusWarning}" IsVisible="{Binding HomeShowcase.IsMyStatusDnd}" VerticalAlignment="Center" />
+                                        <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource TextSecondary}" IsVisible="{Binding HomeShowcase.IsMyStatusInvisible}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding HomeShowcase.MySocialStatusLabel}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Column="3"
+                                        Classes="ghost"
+                                        Width="32"
+                                        Height="32"
+                                        MinHeight="32"
+                                        Padding="0"
+                                        Command="{Binding HomeShowcase.OpenAddFriendModalCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Social.AddFriendTooltip}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconUserPlus}" Size="16" />
+                                </Button>
+
+                                <Button Grid.Column="4"
+                                        Classes="ghost"
+                                        Width="32"
+                                        Height="32"
+                                        MinHeight="32"
+                                        Padding="0"
+                                        Command="{Binding HomeShowcase.CloseFriendsDrawerCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Window.Close}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="15" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- Быстрая полоска входящих запросов в друзья -->
+                        <Border Grid.Row="1"
+                                IsVisible="{Binding HomeShowcase.HasIncomingRequests}"
+                                Background="{DynamicResource BgBase}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="12,8">
+                            <Button Classes="ghost"
+                                    MinHeight="34"
+                                    Padding="8,0"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Stretch"
+                                    Command="{Binding HomeShowcase.OpenIncomingRequestsInChatCommand}">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                    <ctrl:LucideIcon Grid.Column="0" Data="{StaticResource IconUserPlus}" Size="15" Foreground="{DynamicResource AccentPrimary}" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding HomeShowcase.IncomingTabLabel}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                    <ctrl:LucideIcon Grid.Column="2" Data="{StaticResource IconChevronRight}" Size="14" Foreground="{DynamicResource TextSecondary}" />
+                                </Grid>
+                            </Button>
+                        </Border>
+
+                        <ScrollViewer Grid.Row="2"
+                                      Padding="10,12"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="8">
+                                <StackPanel Spacing="4"
+                                            Margin="12,18,12,8"
+                                            IsVisible="{Binding !HomeShowcase.HasDevFriends}">
+                                    <TextBlock Text="{DynamicResource Loc.Social.DevBadge}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Loc.Social.ComingSoonBanner}"
+                                               Classes="secondary"
+                                               FontSize="12.5"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <ItemsControl ItemsSource="{Binding HomeShowcase.DevFriends}"
+                                              IsVisible="{Binding HomeShowcase.HasDevFriends}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SocialFriendViewModel">
+                                            <Button Classes="quick-item"
+                                                    MinHeight="56"
+                                                    Padding="10,8"
+                                                    Margin="0,0,0,4"
+                                                    Opacity="{Binding RowOpacity}"
+                                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).HomeShowcase.OpenFriendChatCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                    <Panel Grid.Column="0" Width="38" Height="38" VerticalAlignment="Center">
+                                                        <Border Width="38"
+                                                                Height="38"
+                                                                CornerRadius="8"
+                                                                ClipToBounds="True"
+                                                                Background="{DynamicResource BgBase}"
+                                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                                BorderThickness="1">
+                                                            <Image Source="{Binding Avatar}"
+                                                                   Stretch="UniformToFill"
+                                                                   RenderOptions.BitmapInterpolationMode="None" />
+                                                        </Border>
+                                                        <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource StatusSuccess}" BorderBrush="{DynamicResource BgSurface}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsOnlineOrInGame}" />
+                                                        <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource StatusWarning}" BorderBrush="{DynamicResource BgSurface}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsDnd}" />
+                                                        <Border Width="10" Height="10" CornerRadius="5" Background="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BgSurface}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsOffline}" />
+                                                    </Panel>
+
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                        <TextBlock Text="{Binding Username}"
+                                                                   FontSize="14.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimary}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding ActivityText}"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+
+                                                    <Border Grid.Column="2"
+                                                            IsVisible="{Binding HasUnread}"
+                                                            Background="{DynamicResource AccentPrimary}"
+                                                            CornerRadius="8"
+                                                            MinWidth="20"
+                                                            Padding="6,1"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding UnreadCount}"
+                                                                   Classes="mono"
+                                                                   FontSize="11"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{DynamicResource AccentForeground}"
+                                                                   HorizontalAlignment="Center" />
+                                                    </Border>
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <Border Grid.Row="3"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,1,0,0"
+                                Padding="12,10">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Button Grid.Column="0"
+                                        MinHeight="40"
+                                        HorizontalAlignment="Stretch"
+                                        Command="{Binding HomeShowcase.OpenChatWindowCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconMessageSquare}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Social.OpenWindowBtn}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Grid.Column="1"
+                                        Classes="primary"
+                                        MinHeight="40"
+                                        Padding="14,0"
+                                        Command="{Binding HomeShowcase.OpenAddFriendModalCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Social.AddFriendTooltip}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconUserPlus}" Size="16" Foreground="{DynamicResource AccentForeground}" />
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Border>
+
+    <!-- Глобальное всплывающее окно управления аккаунтами -->
+    <ctrl:AccountsOverlay DataContext="{Binding Accounts}" />
+
+    <!-- Глобальное единое всплывающее окно входа на сервер (выбор сборки) -->
+    <ctrl:JoinServerOverlay DataContext="{Binding JoinServerModal}" />
+
+    <!-- Offline and optional AI crash analyzer overlay -->
+    <ctrl:CrashAnalyzerOverlay DataContext="{Binding CrashAnalyzer}" />
+
+    <!-- Глобальный 3D-редактор иконок поверх любых окон/модалок -->
+    <ctrl:IconEditorOverlay DataContext="{Binding IconEditor}" />
+    </Grid>
+</Window>

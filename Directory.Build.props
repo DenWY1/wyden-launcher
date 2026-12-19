@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Deterministic>true</Deterministic>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <AnalysisLevel>latest</AnalysisLevel>
+    <Version>0.1.0-beta</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <Product>Wyden Launcher</Product>
+    <Company>Wyden</Company>
+    <Authors>Wyden Contributors</Authors>
+    <Copyright>Copyright (c) Wyden Contributors (GNU GPL-3.0)</Copyright>
+    <Description>Native Windows desktop launcher for Minecraft</Description>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/DenWY1/wyden-launcher</RepositoryUrl>
+  </PropertyGroup>
+
+  <!-- Optional local build secrets (git-ignored; CI may instead set WYDEN_CURSEFORGE_API_KEY) -->
+  <Import Project="Directory.Build.secrets.props" Condition="Exists('Directory.Build.secrets.props')" />
+</Project>

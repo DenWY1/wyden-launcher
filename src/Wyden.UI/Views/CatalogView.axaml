@@ -1,0 +1,977 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:models="using:Wyden.Core.Models"
+             xmlns:iface="using:Wyden.Core.Interfaces"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.CatalogView"
+             x:DataType="vm:CatalogViewModel">
+
+    <Grid>
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="28,22,28,16">
+
+            <!-- Catalog header: title, clean inline search, optional AI finder, platform switch -->
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" Margin="0,0,0,14">
+                <TextBlock Grid.Column="0"
+                           Classes="page-title"
+                           Text="{DynamicResource Loc.Catalog.Title}"
+                           VerticalAlignment="Center" />
+
+                <TextBox Grid.Column="1"
+                         x:Name="CatalogSearchBox"
+                         Text="{Binding SearchQuery}"
+                         PlaceholderText="{DynamicResource Loc.Catalog.SearchPlaceholder}"
+                         KeyDown="OnSearchBoxKeyDown"
+                         MaxWidth="440"
+                         MinWidth="240"
+                         HorizontalAlignment="Right">
+                    <TextBox.InnerLeftContent>
+                        <ctrl:LucideIcon Data="{StaticResource IconSearch}"
+                                         Size="15"
+                                         Foreground="{DynamicResource TextSecondary}"
+                                         Margin="12,0,0,0"
+                                         VerticalAlignment="Center" />
+                    </TextBox.InnerLeftContent>
+                    <TextBox.InnerRightContent>
+                        <Button Classes="ghost"
+                                IsVisible="{Binding HasSearchQuery}"
+                                Width="30"
+                                Height="30"
+                                MinHeight="30"
+                                Padding="0"
+                                Margin="0,0,4,0"
+                                Command="{Binding ClearSearchQueryCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="13" />
+                        </Button>
+                    </TextBox.InnerRightContent>
+                </TextBox>
+
+                <!-- Optional AI mod finder (visible only when AI assistant is enabled) -->
+                <Button Grid.Column="2"
+                        IsVisible="{Binding IsAiAssistantEnabled}"
+                        MinHeight="44"
+                        Padding="14,0"
+                        VerticalAlignment="Center"
+                        Command="{Binding OpenAiModFinderCommand}"
+                        ToolTip.Tip="{DynamicResource Loc.Catalog.AiFinderTooltip}">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <ctrl:LucideIcon Data="{StaticResource IconSparkles}" Size="15" Foreground="{DynamicResource AccentPrimary}" />
+                        <TextBlock Text="{DynamicResource Loc.Catalog.AiFinderBtn}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
+                <Border Grid.Column="3"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="3"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <Button Classes="seg" Classes.selected="{Binding IsPlatformAll}" Command="{Binding SelectPlatformCommand}" CommandParameter="0" Content="{DynamicResource Loc.Common.All}" />
+                        <Button Classes="seg" Classes.selected="{Binding IsPlatformModrinth}" Command="{Binding SelectPlatformCommand}" CommandParameter="1">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Image Source="{Binding ModrinthLogo}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Center" />
+                                <TextBlock Text="Modrinth" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="seg" Classes.selected="{Binding IsPlatformCurseForge}" Command="{Binding SelectPlatformCommand}" CommandParameter="2">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Image Source="{Binding CurseForgeLogo}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Center" />
+                                <TextBlock Text="CurseForge" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- Контекстная полоса целевой сборки (при переходе из «+ Добавить контент») -->
+            <Border Grid.Row="1"
+                    IsVisible="{Binding HasTargetInstance}"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource AccentPrimary}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="12,10"
+                    Margin="0,0,0,12">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
+                    <Border Grid.Column="0" Width="34" Height="34" CornerRadius="7" ClipToBounds="True" VerticalAlignment="Center">
+                        <Image Source="{Binding TargetInstanceIcon}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{Binding TargetInstanceName}"
+                                   FontSize="14.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding TargetInstanceMeta}"
+                                   Classes="mono"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondary}" />
+                    </StackPanel>
+
+                    <Button Grid.Column="2"
+                            MinHeight="36"
+                            Padding="12,0"
+                            FontSize="13.5"
+                            Command="{Binding ReturnToTargetInstanceCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconArrowLeft}" Size="14" />
+                            <TextBlock Text="{DynamicResource Loc.Catalog.BackToInstance}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="3"
+                            Classes="ghost"
+                            Width="36"
+                            Height="36"
+                            MinHeight="36"
+                            Padding="0"
+                            Command="{Binding ClearTargetInstanceCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Common.Reset}">
+                        <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="15" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Single clean toolbar: content type + version + loader + sort + Filters toggle -->
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,10">
+                <Border Grid.Column="0"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="3">
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <Button Classes="seg" Classes.selected="{Binding IsTypeMod}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Mod" Content="{DynamicResource Loc.Catalog.Mods}" />
+                        <Button Classes="seg" Classes.selected="{Binding IsTypeModpack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Modpack" Content="{DynamicResource Loc.Catalog.Modpacks}" />
+                        <Button Classes="seg" Classes.selected="{Binding IsTypeResourcePack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="ResourcePack" Content="{DynamicResource Loc.Catalog.ResourcePacks}" />
+                        <Button Classes="seg" Classes.selected="{Binding IsTypeShaderPack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="ShaderPack" Content="{DynamicResource Loc.Catalog.Shaders}" />
+                        <Button Classes="seg" Classes.selected="{Binding IsTypeDataPack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="DataPack" Content="{DynamicResource Loc.Catalog.DataPacks}" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <ComboBox ItemsSource="{Binding AvailableVersions}"
+                              SelectedItem="{Binding SelectedMinecraftVersion}"
+                              MinWidth="154"
+                              Height="40"
+                              MinHeight="40"
+                              Padding="11,0,6,0"
+                              FontSize="13.5"
+                              ToolTip.Tip="{DynamicResource Loc.Instances.McVersionHeader}" />
+
+                    <ComboBox IsVisible="{Binding ShowLoaderFilter}"
+                              ItemsSource="{Binding AvailableLoaders}"
+                              SelectedItem="{Binding SelectedLoader}"
+                              MinWidth="124"
+                              Height="40"
+                              MinHeight="40"
+                              Padding="11,0,6,0"
+                              FontSize="13.5"
+                              ToolTip.Tip="{DynamicResource Loc.Instances.LoaderLabel}" />
+
+                    <ComboBox SelectedIndex="{Binding SelectedSortIndex}"
+                              MinWidth="182"
+                              Height="40"
+                              MinHeight="40"
+                              Padding="11,0,6,0"
+                              FontSize="13.5">
+                        <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortRelevance}" />
+                        <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortDownloads}" />
+                        <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortFollows}" />
+                        <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortUpdated}" />
+                        <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortNewest}" />
+                    </ComboBox>
+
+                    <Button Classes="ghost"
+                            Classes.selected="{Binding IsFiltersButtonHighlighted}"
+                            MinHeight="40"
+                            Padding="12,0"
+                            Command="{Binding ToggleExtraFiltersCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Catalog.CategoryTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconSliders}" Size="15" />
+                            <TextBlock Text="{Binding FiltersButtonLabel}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Collapsible extra filters shelf (hidden by default so header stays clean) -->
+            <Border Grid.Row="3"
+                    IsVisible="{Binding IsExtraFiltersOpen}"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,8"
+                    Margin="0,0,0,10">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ComboBox ItemsSource="{Binding AvailableCategories}"
+                                  SelectedItem="{Binding SelectedCategory}"
+                                  MinWidth="172"
+                                  MinHeight="36"
+                                  Margin="0,0,8,0"
+                                  ToolTip.Tip="{DynamicResource Loc.Catalog.CategoryTooltip}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:CatalogFilterOption">
+                                    <TextBlock Text="{Binding Label}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+
+                        <ComboBox IsVisible="{Binding ShowEnvironmentFilter}"
+                                  SelectedIndex="{Binding SelectedEnvironmentIndex}"
+                                  MinWidth="158"
+                                  MinHeight="36"
+                                  Margin="0,0,12,0"
+                                  ToolTip.Tip="{DynamicResource Loc.Catalog.EnvironmentTooltip}">
+                            <ComboBoxItem Content="{DynamicResource Loc.Catalog.EnvAny}" />
+                            <ComboBoxItem Content="{DynamicResource Loc.Catalog.EnvClient}" />
+                            <ComboBoxItem Content="{DynamicResource Loc.Catalog.EnvServer}" />
+                            <ComboBoxItem Content="{DynamicResource Loc.Catalog.EnvBoth}" />
+                        </ComboBox>
+
+                        <CheckBox IsChecked="{Binding OnlyOpenSource}"
+                                  Content="{DynamicResource Loc.Catalog.OpenSourceOnly}"
+                                  FontSize="13.5"
+                                  Foreground="{DynamicResource TextSecondary}"
+                                  VerticalAlignment="Center" />
+                    </WrapPanel>
+
+                    <Button Grid.Column="1"
+                            Classes="ghost"
+                            IsVisible="{Binding HasActiveFilters}"
+                            MinHeight="34"
+                            Padding="10,0"
+                            VerticalAlignment="Center"
+                            Command="{Binding ResetFiltersCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="13" />
+                            <TextBlock Text="{DynamicResource Loc.Common.Reset}" FontSize="12.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Status & warning banners -->
+            <StackPanel Grid.Row="4" Spacing="8" Margin="0,0,0,8">
+                <Border IsVisible="{Binding WarningBannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource StatusWarning}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="14,10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding WarningBannerText}"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   FontSize="13.5"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                IsVisible="{Binding ShowConfigureCurseForgeButton}"
+                                Classes="primary"
+                                MinHeight="34"
+                                Padding="14,0"
+                                Command="{Binding OpenSettingsIntegrationsCommand}"
+                                Content="{DynamicResource Loc.Catalog.CfOpenSettings}" />
+                    </Grid>
+                </Border>
+
+                <Border IsVisible="{Binding InstallStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="14,9">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="5" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding InstallStatusText}"
+                                       IsVisible="{Binding !InstallStatusIsError}"
+                                       Foreground="{DynamicResource StatusSuccess}"
+                                       FontSize="13.5"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding InstallStatusText}"
+                                       IsVisible="{Binding InstallStatusIsError}"
+                                       Foreground="{DynamicResource StatusError}"
+                                       FontSize="13.5"
+                                       TextWrapping="Wrap" />
+                            <ProgressBar IsVisible="{Binding IsBusyInstalling}" IsIndeterminate="True" Height="3" CornerRadius="2" />
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                Classes="ghost"
+                                Width="30"
+                                Height="30"
+                                MinHeight="30"
+                                Padding="0"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding !IsBusyInstalling}"
+                                Command="{Binding DismissInstallStatusCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="14" />
+                        </Button>
+                    </Grid>
+                </Border>
+            </StackPanel>
+
+            <!-- Catalog results list -->
+            <ScrollViewer Grid.Row="5"
+                          x:Name="CatalogScrollViewer"
+                          ScrollChanged="OnCatalogScrollChanged"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="10" Margin="0,0,4,16">
+
+                    <!-- Индикатор первичного поиска -->
+                    <StackPanel IsVisible="{Binding IsSearching}" Spacing="10" Margin="0,24">
+                        <ProgressBar IsIndeterminate="True" Height="4" MaxWidth="280" HorizontalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource Loc.Catalog.LoadingText}"
+                                   Classes="secondary"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+
+                    <!-- Пустой результат -->
+                    <Border Classes="surface-card" Padding="28" IsVisible="{Binding ShowEmptyState}">
+                        <StackPanel Spacing="6" HorizontalAlignment="Center">
+                            <TextBlock Text="{DynamicResource Loc.Catalog.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
+                            <TextBlock Classes="secondary" Text="{DynamicResource Loc.Catalog.EmptyDesc}" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Карточки проектов -->
+                    <ItemsControl ItemsSource="{Binding SearchResults}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CatalogHitItemViewModel">
+                                <Border Classes="item-card" Padding="14,12" Margin="0,0,0,8">
+                                    <Grid ColumnDefinitions="56,*,Auto" ColumnSpacing="14">
+
+                                        <!-- Иконка проекта (реальная кэшированная с Modrinth / CurseForge) -->
+                                        <Border Grid.Column="0"
+                                                Width="56"
+                                                Height="56"
+                                                CornerRadius="10"
+                                                Background="{DynamicResource BgBase}"
+                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                BorderThickness="1"
+                                                ClipToBounds="True"
+                                                VerticalAlignment="Top">
+                                            <Panel>
+                                                <ctrl:LucideIcon Data="{StaticResource IconBox}"
+                                                                 Size="22"
+                                                                 Foreground="{DynamicResource TextSecondary}"
+                                                                 IsVisible="{Binding IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
+                                                <Image Source="{Binding IconBitmap}"
+                                                       Stretch="UniformToFill"
+                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                            </Panel>
+                                        </Border>
+
+                                        <!-- Название, теги, описание и статистика -->
+                                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="15.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center" />
+
+                                                <Border Background="{DynamicResource BgSurface}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="6,1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding PlatformLabel}"
+                                                               FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextSecondary}" />
+                                                </Border>
+
+                                                <Border IsVisible="{Binding IsInstalled}"
+                                                        Background="{DynamicResource BgSurface}"
+                                                        BorderBrush="{DynamicResource StatusSuccess}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="4"
+                                                        Padding="6,1"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{DynamicResource Loc.Catalog.InstalledBadge}"
+                                                               FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource StatusSuccess}" />
+                                                </Border>
+                                            </StackPanel>
+
+                                            <TextBlock Text="{Binding Summary}"
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       TextWrapping="Wrap"
+                                                       MaxLines="2"
+                                                       TextTrimming="CharacterEllipsis" />
+
+                                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,2,0,0">
+                                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding DownloadsLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                                </StackPanel>
+
+                                                <TextBlock Text="{Binding AuthorLabel}"
+                                                           IsVisible="{Binding HasAuthor}"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           VerticalAlignment="Center" />
+
+                                                <TextBlock Text="{Binding CategoriesDisplay}"
+                                                           IsVisible="{Binding HasCategories}"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           Opacity="0.82"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- Кнопки: Открыть на сайте (логотип + ↗) / Версии / Установить -->
+                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Button Height="38"
+                                                    MinHeight="38"
+                                                    Padding="10,0"
+                                                    Cursor="Hand"
+                                                    Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).OpenProjectWebPageCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{Binding OpenOnSiteTooltip}">
+                                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <Image Source="{Binding PlatformLogo}"
+                                                           Width="18"
+                                                           Height="18"
+                                                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                                                           VerticalAlignment="Center" />
+                                                    <ctrl:LucideIcon Data="{StaticResource IconExternalLink}"
+                                                                     Size="13"
+                                                                     Foreground="{DynamicResource TextSecondary}"
+                                                                     VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button MinHeight="38"
+                                                    Padding="12,0"
+                                                    FontSize="13"
+                                                    Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).OpenInstallModalCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    Content="{DynamicResource Loc.Catalog.VersionsBtn}" />
+
+                                            <Button Classes="primary"
+                                                    MinHeight="38"
+                                                    MinWidth="112"
+                                                    Padding="14,0"
+                                                    IsEnabled="{Binding CanInstall}"
+                                                    Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).QuickInstallHitCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="14" Foreground="{DynamicResource AccentForeground}" />
+                                                    <TextBlock Text="{DynamicResource Loc.Catalog.InstallBtn}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- Infinite feed load-more fallback & progress inside scroll area -->
+                    <StackPanel IsVisible="{Binding ShowInfiniteLoadMore}" Spacing="8" Margin="0,4,0,8">
+                        <ProgressBar IsVisible="{Binding IsLoadingMore}" IsIndeterminate="True" Height="3" MaxWidth="220" HorizontalAlignment="Center" />
+                        <Button IsEnabled="{Binding !IsLoadingMore}"
+                                HorizontalAlignment="Center"
+                                MinHeight="38"
+                                Padding="22,0"
+                                Command="{Binding LoadMoreCommand}"
+                                Content="{DynamicResource Loc.Catalog.LoadMoreBtn}" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Docked bottom catalog footer: results count, page navigation, mode & page size -->
+            <Border Grid.Row="6"
+                    IsVisible="{Binding ShowBottomFooter}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="0,1,0,0"
+                    Padding="0,10,0,0"
+                    Margin="0,6,0,0">
+                <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding ResultsSummaryText}"
+                               IsVisible="{Binding HasResultsSummary}"
+                               Classes="mono"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondary}"
+                               VerticalAlignment="Center" />
+
+                    <!-- Centered numbered pagination (visible in Paged mode) -->
+                    <StackPanel Grid.Column="1"
+                                IsVisible="{Binding ShowPaginationBar}"
+                                Orientation="Horizontal"
+                                Spacing="4"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                        <Button Classes="ghost"
+                                Width="32"
+                                Height="32"
+                                MinHeight="32"
+                                Padding="0"
+                                IsEnabled="{Binding CanGoPreviousPage}"
+                                Command="{Binding PreviousPageCommand}"
+                                ToolTip.Tip="{DynamicResource Loc.Catalog.PrevPage}">
+                            <ctrl:LucideIcon Data="{StaticResource IconArrowLeft}" Size="14" />
+                        </Button>
+
+                        <ItemsControl ItemsSource="{Binding PageButtons}" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:CatalogPageButtonViewModel">
+                                    <Panel>
+                                        <TextBlock Text="{Binding Label}"
+                                                   IsVisible="{Binding IsEllipsis}"
+                                                   FontSize="13"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="5,0" />
+                                        <Button IsVisible="{Binding !IsEllipsis}"
+                                                Classes="seg"
+                                                Classes.selected="{Binding IsCurrent}"
+                                                MinWidth="34"
+                                                Height="32"
+                                                MinHeight="32"
+                                                Padding="8,0"
+                                                FontFamily="{StaticResource MonoFontFamily}"
+                                                FontSize="13"
+                                                Content="{Binding Label}"
+                                                Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).GoToPageCommand}"
+                                                CommandParameter="{Binding .}" />
+                                    </Panel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button Classes="ghost"
+                                Width="32"
+                                Height="32"
+                                MinHeight="32"
+                                Padding="0"
+                                IsEnabled="{Binding CanGoNextPage}"
+                                Command="{Binding NextPageCommand}"
+                                ToolTip.Tip="{DynamicResource Loc.Catalog.NextPage}">
+                            <ctrl:LucideIcon Data="{StaticResource IconChevronRight}" Size="14" />
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Right side: Pages / Feed segmented toggle + 25/50/100 selector -->
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="10"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center">
+                        <Border Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="3"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="2">
+                                <Button Classes="seg"
+                                        Classes.selected="{Binding IsPagedMode}"
+                                        MinHeight="28"
+                                        Padding="10,0"
+                                        FontSize="12.5"
+                                        Command="{Binding SetPagingModeCommand}"
+                                        CommandParameter="paged"
+                                        Content="{DynamicResource Loc.Catalog.ModePaged}" />
+                                <Button Classes="seg"
+                                        Classes.selected="{Binding IsInfiniteMode}"
+                                        MinHeight="28"
+                                        Padding="10,0"
+                                        FontSize="12.5"
+                                        Command="{Binding SetPagingModeCommand}"
+                                        CommandParameter="infinite"
+                                        Content="{DynamicResource Loc.Catalog.ModeInfinite}" />
+                            </StackPanel>
+                        </Border>
+
+                        <ComboBox ItemsSource="{Binding PageSizeOptions}"
+                                  SelectedItem="{Binding SelectedPageSize}"
+                                  Width="86"
+                                  Height="36"
+                                  MinHeight="36"
+                                  Padding="10,0,6,0"
+                                  FontSize="13"
+                                  FontFamily="{StaticResource MonoFontFamily}"
+                                  HorizontalContentAlignment="Center"
+                                  VerticalContentAlignment="Center"
+                                  ToolTip.Tip="{DynamicResource Loc.Catalog.PerPageTooltip}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- МОДАЛЬНОЕ ОКНО: ВЫБОР ЦЕЛЕВОЙ СБОРКИ И КОНКРЕТНОЙ ВЕРСИИ ФАЙЛА -->
+        <Grid IsVisible="{Binding IsInstallModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Width="620"
+                    MaxHeight="620"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="22,16">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="{Binding ModalProject.Title}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Text="{DynamicResource Loc.Catalog.PickerTitle}" Classes="secondary" FontSize="13" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseAllCatalogModalsCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <!-- Целевая сборка (или имя новой сборки для модпака) -->
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="22,14">
+                        <StackPanel Spacing="10">
+                            <StackPanel Spacing="6" IsVisible="{Binding ShowModalTargetInstancePicker}">
+                                <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Catalog.PickerTargetInstance}" />
+                                <ComboBox ItemsSource="{Binding AvailableInstances}"
+                                          SelectedItem="{Binding ModalSelectedInstance}"
+                                          HorizontalAlignment="Stretch">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate x:DataType="models:Instance">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding MinecraftVersion}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Spacing="6" IsVisible="{Binding ShowModalDatapackTargetPicker}">
+                                <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Catalog.PickerDatapackTarget}" />
+                                <ComboBox ItemsSource="{Binding ModalDatapackTargets}"
+                                          SelectedItem="{Binding ModalSelectedDatapackTarget}"
+                                          HorizontalAlignment="Stretch" />
+                            </StackPanel>
+
+                            <StackPanel Spacing="6" IsVisible="{Binding IsModalModpack}">
+                                <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Common.Name}" />
+                                <TextBox Text="{Binding ModpackCustomName}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Список доступных версий файла -->
+                    <ScrollViewer Grid.Row="2" Margin="22,12" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Catalog.PickerSelectVersion}" />
+                            <ProgressBar IsVisible="{Binding IsLoadingModalVersions}" IsIndeterminate="True" Height="4" />
+                            <TextBlock IsVisible="{Binding ShowModalNoVersions}"
+                                       Text="{DynamicResource Loc.Catalog.PickerNoVersions}"
+                                       Foreground="{DynamicResource StatusWarning}"
+                                       FontSize="13.5"
+                                       Margin="0,8" />
+
+                            <ItemsControl ItemsSource="{Binding ModalVersions}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:CatalogVersionRowViewModel">
+                                        <Border Classes="item-card" Padding="12,10" Margin="0,0,0,6">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                                    <WrapPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding GameVersionsSummary}" Classes="mono" FontSize="12" Foreground="{DynamicResource AccentPrimary}" Margin="0,0,10,0" />
+                                                        <TextBlock Text="{Binding LoadersSummary}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,10,0" />
+                                                        <TextBlock Text="{Binding SizeLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,10,0" />
+                                                        <TextBlock Text="{Binding DateLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                                    </WrapPanel>
+                                                </StackPanel>
+
+                                                <Button Grid.Column="1"
+                                                        Classes="primary"
+                                                        MinHeight="36"
+                                                        Padding="14,0"
+                                                        Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).InstallSpecificVersionCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        Content="{DynamicResource Loc.Catalog.InstallBtn}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="3" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="22,12">
+                        <Button HorizontalAlignment="Right" MinHeight="38" Padding="18,0" Command="{Binding CloseAllCatalogModalsCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- МОДАЛЬНОЕ ОКНО: ОПЦИОНАЛЬНЫЕ ЗАВИСИМОСТИ -->
+        <Grid IsVisible="{Binding IsOptionalDepsModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Width="540"
+                    MaxHeight="520"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="22">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+                    <StackPanel Grid.Row="0" Spacing="3">
+                        <TextBlock Text="{DynamicResource Loc.Catalog.OptionalDepsTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Text="{DynamicResource Loc.Catalog.OptionalDepsDesc}" Classes="secondary" FontSize="13" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding OptionalDependencies}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:CatalogHitItemViewModel">
+                                    <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                <TextBlock Text="{Binding Summary}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                            </StackPanel>
+                                            <Button Grid.Column="1"
+                                                    Classes="primary"
+                                                    MinHeight="34"
+                                                    Padding="12,0"
+                                                    IsEnabled="{Binding CanInstall}"
+                                                    Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).InstallOptionalDependencyCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    Content="{DynamicResource Loc.Catalog.InstallBtn}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <Button Grid.Row="2" HorizontalAlignment="Right" MinHeight="38" Padding="18,0" Command="{Binding CloseAllCatalogModalsCommand}" Content="{DynamicResource Loc.Common.Done}" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- МОДАЛЬНОЕ ОКНО: FALLBACK ДЛЯ ЗАКРЫТЫХ ОТ API МОДОВ CURSEFORGE -->
+        <Grid IsVisible="{Binding IsBlockedModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource StatusWarning}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Width="580"
+                    MaxHeight="540"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="24">
+                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
+                    <StackPanel Grid.Row="0" Spacing="4">
+                        <TextBlock Text="{DynamicResource Loc.Catalog.BlockedTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Text="{DynamicResource Loc.Catalog.BlockedDesc}" Classes="secondary" FontSize="13" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="10">
+                            <ItemsControl ItemsSource="{Binding BlockedDownloads}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="iface:BlockedCurseForgeDownload">
+                                        <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
+                                            <StackPanel Spacing="8">
+                                                <StackPanel Spacing="2">
+                                                    <TextBlock Text="{Binding ProjectTitle}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                    <TextBlock Text="{Binding FileName}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <Button MinHeight="34"
+                                                            Padding="12,0"
+                                                            Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).OpenBlockedInBrowserCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            Content="{DynamicResource Loc.Catalog.BlockedOpenBrowser}" />
+                                                    <Button Classes="primary"
+                                                            MinHeight="34"
+                                                            Padding="12,0"
+                                                            Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).ImportBlockedFromDownloadsCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            Content="{DynamicResource Loc.Catalog.BlockedImportDownloads}" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding BlockedModalStatus}"
+                                       IsVisible="{Binding BlockedModalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource StatusWarning}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Button Grid.Row="2" HorizontalAlignment="Right" MinHeight="38" Padding="18,0" Command="{Binding CloseAllCatalogModalsCommand}" Content="{DynamicResource Loc.Common.Done}" />
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Optional AI mod recommendation dialog -->
+        <Grid IsVisible="{Binding IsAiModFinderOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Width="700"
+                    MaxHeight="620"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="24">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
+
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <ctrl:LucideIcon Data="{StaticResource IconSparkles}" Size="18" Foreground="{DynamicResource AccentPrimary}" />
+                                <TextBlock Text="{DynamicResource Loc.Catalog.AiFinderTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding AiContextBadge}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="ghost" Width="36" Height="36" MinHeight="36" Padding="0" Command="{Binding CloseAllCatalogModalsCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Ввод описания + выбор целевой сборки -->
+                    <StackPanel Grid.Row="1" Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Grid.Column="0"
+                                     Text="{Binding AiPromptText}"
+                                     PlaceholderText="{DynamicResource Loc.Catalog.AiFinderPlaceholder}" />
+                            <Button Grid.Column="1"
+                                    Classes="primary"
+                                    Padding="18,0"
+                                    IsEnabled="{Binding !IsAiRecommending}"
+                                    Command="{Binding RunAiModRecommendationCommand}"
+                                    Content="{DynamicResource Loc.Catalog.AiFinderRunBtn}" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding AvailableInstances.Count}">
+                            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Catalog.PickerTargetInstance}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                            <ComboBox Grid.Column="1"
+                                      MinHeight="38"
+                                      ItemsSource="{Binding AvailableInstances}"
+                                      SelectedItem="{Binding AiTargetInstance}"
+                                      HorizontalAlignment="Stretch">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:Instance">
+                                        <TextBlock Text="{Binding Name}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Проверенные через Modrinth результаты -->
+                    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="10">
+                            <StackPanel IsVisible="{Binding IsAiRecommending}" Spacing="8" Margin="0,16">
+                                <ProgressBar IsIndeterminate="True" Height="4" />
+                                <TextBlock Text="{DynamicResource Loc.Catalog.AiFinderWorking}" Classes="secondary" HorizontalAlignment="Center" />
+                            </StackPanel>
+
+                            <TextBlock Text="{Binding AiErrorText}"
+                                       IsVisible="{Binding AiErrorText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="13.5"
+                                       Foreground="{DynamicResource StatusError}"
+                                       TextWrapping="Wrap" />
+
+                            <Border IsVisible="{Binding AiSummaryText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Background="{DynamicResource BgCard}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12,10">
+                                <TextBlock Text="{Binding AiSummaryText}" FontSize="13.5" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" />
+                            </Border>
+
+                            <ItemsControl ItemsSource="{Binding AiVerifiedMods}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:AiRecommendedModRowViewModel">
+                                        <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
+                                            <Grid ColumnDefinitions="44,*,Auto" ColumnSpacing="12">
+                                                <Border Grid.Column="0"
+                                                        Width="44"
+                                                        Height="44"
+                                                        CornerRadius="8"
+                                                        Background="{DynamicResource BgBase}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        ClipToBounds="True"
+                                                        VerticalAlignment="Center">
+                                                    <Panel>
+                                                        <ctrl:LucideIcon Data="{StaticResource IconBox}" Size="18" Foreground="{DynamicResource TextSecondary}" IsVisible="{Binding HitVm.IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
+                                                        <Image Source="{Binding HitVm.IconBitmap}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                    </Panel>
+                                                </Border>
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{Binding HitVm.Title}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                        <TextBlock Text="{Binding HitVm.DownloadsLabel}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding Reason}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                                                </StackPanel>
+
+                                                <Button Grid.Column="2"
+                                                        Classes="primary"
+                                                        MinHeight="36"
+                                                        Padding="14,0"
+                                                        VerticalAlignment="Center"
+                                                        IsEnabled="{Binding HitVm.CanInstall}"
+                                                        Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).InstallAiRecommendedModCommand}"
+                                                        CommandParameter="{Binding .}">
+                                                    <Panel>
+                                                        <TextBlock Text="{DynamicResource Loc.Catalog.InstallBtn}" IsVisible="{Binding !HitVm.IsInstalled}" />
+                                                        <TextBlock Text="{DynamicResource Loc.Catalog.InstalledBadge}" IsVisible="{Binding HitVm.IsInstalled}" />
+                                                    </Panel>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Text="{Binding AiUnmatchedNote}"
+                                       IsVisible="{Binding AiUnmatchedNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Button Grid.Row="3" HorizontalAlignment="Right" MinHeight="38" Padding="18,0" Command="{Binding CloseAllCatalogModalsCommand}" Content="{DynamicResource Loc.Common.Close}" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

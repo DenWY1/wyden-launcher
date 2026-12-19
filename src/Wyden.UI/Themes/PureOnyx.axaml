@@ -1,0 +1,33 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Тема: Тёмный оникс (глубокий строгий матовый чёрный, тихие границы) -->
+    <Color x:Key="BgBaseColor">#0B0C0F</Color>
+    <Color x:Key="BgSurfaceColor">#121418</Color>
+    <Color x:Key="BgCardColor">#191C22</Color>
+    <Color x:Key="BgHoverColor">#21252D</Color>
+    <Color x:Key="BorderDefaultColor">#232730</Color>
+    <Color x:Key="BorderHoverColor">#343A47</Color>
+    <Color x:Key="TextPrimaryColor">#F2F4F7</Color>
+    <Color x:Key="TextSecondaryColor">#8A909E</Color>
+
+    <SolidColorBrush x:Key="BgBase" Color="{StaticResource BgBaseColor}" />
+    <SolidColorBrush x:Key="BgSurface" Color="{StaticResource BgSurfaceColor}" />
+    <SolidColorBrush x:Key="BgCard" Color="{StaticResource BgCardColor}" />
+    <SolidColorBrush x:Key="BgHover" Color="{StaticResource BgHoverColor}" />
+    <SolidColorBrush x:Key="BgTransparentDark" Color="#00191C22" />
+    <SolidColorBrush x:Key="BorderTransparentDark" Color="#00232730" />
+    <SolidColorBrush x:Key="BorderDefault" Color="{StaticResource BorderDefaultColor}" />
+    <SolidColorBrush x:Key="BorderHover" Color="{StaticResource BorderHoverColor}" />
+    <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
+    <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
+
+    <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="StatusSuccess" Color="#22C55E" />
+    <SolidColorBrush x:Key="StatusWarning" Color="#F59E0B" />
+    <SolidColorBrush x:Key="StatusError" Color="#EF4444" />
+    <SolidColorBrush x:Key="StatusDanger" Color="#EF4444" />
+    <SolidColorBrush x:Key="DangerHover" Color="#DC2626" />
+    <SolidColorBrush x:Key="DangerTint" Color="#2C161A" />
+    <SolidColorBrush x:Key="DangerTintHover" Color="#3D1C22" />
+    <SolidColorBrush x:Key="DangerTintBorder" Color="#6E2832" />
+</ResourceDictionary>

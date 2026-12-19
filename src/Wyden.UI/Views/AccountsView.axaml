@@ -1,0 +1,188 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.AccountsView"
+             x:DataType="vm:AccountsViewModel">
+
+    <Grid>
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="32,24,32,28" Spacing="22" MaxWidth="920" MinWidth="680" HorizontalAlignment="Left">
+
+                <!-- Верхняя шапка + чётко выровненный по левому краю ряд провайдеров входа -->
+                <StackPanel Spacing="14">
+                    <StackPanel Spacing="4">
+                        <TextBlock Classes="page-title" Text="{DynamicResource Loc.Accounts.Title}" />
+                        <TextBlock Classes="secondary" Text="Лицензия Microsoft, Ely.by / Yggdrasil и локальные оффлайн-профили" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <!-- Настоящий 4-квадратный логотип Microsoft -->
+                        <Button Classes="primary"
+                                MinHeight="42"
+                                Padding="16,0"
+                                Command="{Binding OpenMicrosoftModalCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <Grid Width="15" Height="15" RowDefinitions="*,*" ColumnDefinitions="*,*" RowSpacing="2" ColumnSpacing="2" VerticalAlignment="Center">
+                                    <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource BrandMsRed}" />
+                                    <Border Grid.Row="0" Grid.Column="1" Background="{StaticResource BrandMsGreen}" />
+                                    <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource BrandMsBlue}" />
+                                    <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource BrandMsYellow}" />
+                                </Grid>
+                                <TextBlock Text="Войти через Microsoft" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Официальный зелёный геометрический логотип Ely.by -->
+                        <Button MinHeight="42"
+                                Padding="16,0"
+                                Command="{Binding OpenElyByModalCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <Border Width="17" Height="17" CornerRadius="4" Background="{StaticResource BrandElyGreen}" VerticalAlignment="Center">
+                                    <Canvas Width="17" Height="17">
+                                        <Border Canvas.Left="4" Canvas.Top="3" Width="9" Height="2.3" Background="{DynamicResource AccentForeground}" />
+                                        <Border Canvas.Left="4" Canvas.Top="7.3" Width="7.5" Height="2.3" Background="{DynamicResource AccentForeground}" />
+                                        <Border Canvas.Left="4" Canvas.Top="11.7" Width="9" Height="2.3" Background="{DynamicResource AccentForeground}" />
+                                        <Border Canvas.Left="4" Canvas.Top="3" Width="2.3" Height="11" Background="{DynamicResource AccentForeground}" />
+                                    </Canvas>
+                                </Border>
+                                <TextBlock Text="Ely.by" FontSize="14.5" FontWeight="Medium" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Оффлайн -->
+                        <Button MinHeight="42"
+                                Padding="16,0"
+                                Command="{Binding OpenOfflineModalCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconUser}" Size="16" />
+                                <TextBlock Text="Добавить оффлайн" FontSize="14.5" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+
+                <TextBlock Text="{Binding StatusMessage}"
+                           IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                           Foreground="{DynamicResource StatusSuccess}"
+                           FontSize="14" />
+
+                <!-- Чистый неблочный список профилей с тонкими разделителями -->
+                <StackPanel Spacing="0">
+                    <Border BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,0,0,1"
+                            Padding="4,0,4,10">
+                        <Grid ColumnDefinitions="*,140,140">
+                            <TextBlock Grid.Column="0" Text="ПРОФИЛЬ" FontSize="12" FontWeight="SemiBold" LetterSpacing="0.8" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBlock Grid.Column="1" Text="ТИП" FontSize="12" FontWeight="SemiBold" LetterSpacing="0.8" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBlock Grid.Column="2" Text="ДЕЙСТВИЯ" FontSize="12" FontWeight="SemiBold" LetterSpacing="0.8" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+
+                    <ItemsControl ItemsSource="{Binding Accounts}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AccountRowViewModel">
+                                <Border BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="0,0,0,1"
+                                        Padding="8,14">
+                                    <Grid ColumnDefinitions="Auto,*,140,140" ColumnSpacing="14">
+                                        <!-- Портрет скина -->
+                                        <Border Grid.Column="0"
+                                                Width="48"
+                                                Height="48"
+                                                Background="{DynamicResource BgSurface}"
+                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                ClipToBounds="True"
+                                                VerticalAlignment="Center">
+                                            <Image Source="{Binding Avatar}"
+                                                   Stretch="UniformToFill"
+                                                   RenderOptions.BitmapInterpolationMode="None" />
+                                        </Border>
+
+                                        <!-- Ник и UUID -->
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                                <TextBlock Text="{Binding Username}"
+                                                           FontSize="16"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimary}" />
+                                                <Border Classes="tag-accent" Padding="8,2" IsVisible="{Binding IsActive}" VerticalAlignment="Center">
+                                                    <TextBlock Text="Активный" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentForeground}" />
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Uuid}"
+                                                       Classes="mono"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource TextSecondary}" />
+                                        </StackPanel>
+
+                                        <!-- Провайдер -->
+                                        <Border Grid.Column="2" Classes="tag" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ProviderLabel}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                                        </Border>
+
+                                        <!-- Действия -->
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Button MinHeight="38"
+                                                    Padding="14,0"
+                                                    IsVisible="{Binding !IsActive}"
+                                                    Command="{Binding $parent[UserControl].((vm:AccountsViewModel)DataContext).ActivateAccountCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    Content="Выбрать" />
+
+                                            <Button Classes="danger-ghost"
+                                                    Width="38"
+                                                    Height="38"
+                                                    MinHeight="38"
+                                                    Padding="0"
+                                                    Command="{Binding $parent[UserControl].((vm:AccountsViewModel)DataContext).DeleteAccountCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="Удалить аккаунт">
+                                                <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="16" />
+                                            </Button>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Модалка создания Оффлайн-профиля -->
+        <Grid IsVisible="{Binding IsOfflineModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.86" />
+            <Border Classes="surface-card" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" CornerRadius="14">
+                <StackPanel Spacing="16">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Classes="section-title" Text="Новый оффлайн-профиль" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Classes="ghost" Width="36" Height="36" MinHeight="36" Padding="0" Command="{Binding CloseAllModalsCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                        </Button>
+                    </Grid>
+
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="secondary" Text="Никнейм игрока (3–16 символов)" />
+                        <TextBox Text="{Binding NewOfflineUsername}" PlaceholderText="Например: Steve_2026" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding StatusMessage}"
+                               IsVisible="{Binding IsStatusError}"
+                               Foreground="{DynamicResource StatusError}"
+                               FontSize="13.5" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                        <Button Command="{Binding CloseAllModalsCommand}" Content="Отмена" />
+                        <Button Classes="primary" Command="{Binding AddOfflineAccountCommand}" Content="Создать профиль" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Account sign-in dialogs are handled by the global AccountsOverlay -->
+    </Grid>
+</UserControl>

@@ -1,0 +1,410 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Wyden.Core.Interfaces;
+using Wyden.Core.Models;
+
+namespace Wyden.Infrastructure.Java;
+
+/// <summary>
+/// Менеджер Java Runtime: автоскачивание portable Eclipse Temurin (Adoptium API v3) для Windows x64
+/// и автопоиск системных установок Java.
+/// </summary>
+public sealed partial class AdoptiumJavaManager : IJavaManager
+{
+    private readonly IHttpClientFactoryService _httpFactory;
+    private readonly IPathService _pathService;
+    private readonly IDownloadManager _downloadManager;
+    private readonly ISettingsStore _settingsStore;
+    private readonly SemaphoreSlim _installLock = new(1, 1);
+
+    public AdoptiumJavaManager(
+        IHttpClientFactoryService httpFactory,
+        IPathService pathService,
+        IDownloadManager downloadManager,
+        ISettingsStore settingsStore)
+    {
+        _httpFactory = httpFactory;
+        _pathService = pathService;
+        _downloadManager = downloadManager;
+        _settingsStore = settingsStore;
+    }
+
+    public async Task<IReadOnlyList<JavaRuntime>> GetAvailableRuntimesAsync(CancellationToken ct = default)
+    {
+        var result = new List<JavaRuntime>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Managed Eclipse Temurin installations in launcher's JavaDirectory
+        if (Directory.Exists(_pathService.JavaDirectory))
+        {
+            foreach (var dir in Directory.EnumerateDirectories(_pathService.JavaDirectory, "temurin-*"))
+            {
+                var javaw = FindJavawInDirectory(dir);
+                if (javaw is null || !seenPaths.Add(javaw))
+                    continue;
+
+                var probed = await ProbeJavaExecutableAsync(javaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false);
+                if (probed is not null)
+                    result.Add(probed);
+            }
+        }
+
+        // 2. System installations
+        var system = await ScanSystemJavaAsync(ct).ConfigureAwait(false);
+        foreach (var rt in system)
+        {
+            if (seenPaths.Add(rt.ExecutablePath))
+                result.Add(rt);
+        }
+
+        return result
+            .OrderByDescending(r => r.Source == JavaSource.ManagedAdoptium)
+            .ThenByDescending(r => r.MajorVersion)
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<JavaRuntime>> ScanSystemJavaAsync(CancellationToken ct = default)
+    {
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAddCandidate(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            if (File.Exists(path))
+            {
+                candidates.Add(Path.GetFullPath(path));
+                return;
+            }
+
+            var javaw = Path.Combine(path, "bin", "javaw.exe");
+            if (File.Exists(javaw))
+                candidates.Add(Path.GetFullPath(javaw));
+        }
+
+        TryAddCandidate(Environment.GetEnvironmentVariable("JAVA_HOME"));
+
+        var pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = dir.Trim().Trim('"');
+            if (string.IsNullOrWhiteSpace(trimmed)) continue;
+            var candidate = Path.Combine(trimmed, "javaw.exe");
+            if (File.Exists(candidate))
+                candidates.Add(Path.GetFullPath(candidate));
+        }
+
+        var searchRoots = new[]
+        {
+            @"C:\Program Files\Eclipse Adoptium",
+            @"C:\Program Files\Java",
+            @"C:\Program Files\Microsoft",
+            @"C:\Program Files\Zulu",
+            @"C:\Program Files\BellSoft",
+            @"C:\Program Files\Amazon Corretto",
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Eclipse Adoptium")
+        };
+
+        foreach (var root in searchRoots)
+        {
+            if (!Directory.Exists(root)) continue;
+            try
+            {
+                foreach (var sub in Directory.EnumerateDirectories(root))
+                    TryAddCandidate(sub);
+            }
+            catch
+            {
+                // Ignore restricted directories
+            }
+        }
+
+        var found = new List<JavaRuntime>();
+        foreach (var exe in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            var probed = await ProbeJavaExecutableAsync(exe, JavaSource.SystemDetected, ct).ConfigureAwait(false);
+            if (probed is not null)
+                found.Add(probed);
+        }
+
+        return found.OrderByDescending(j => j.MajorVersion).ToList();
+    }
+
+    public async Task<JavaRuntime> EnsureJavaMajorVersionAsync(int majorVersion, IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        if (majorVersion <= 0)
+            majorVersion = 21;
+
+        // 1. Check managed Adoptium folder first (instant)
+        var managedDir = Path.Combine(_pathService.JavaDirectory, $"temurin-{majorVersion}");
+        var existingJavaw = FindJavawInDirectory(managedDir);
+        if (existingJavaw is not null)
+        {
+            var probed = await ProbeJavaExecutableAsync(existingJavaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false);
+            if (probed is not null && probed.MajorVersion == majorVersion)
+            {
+                progress?.Report(100.0);
+                return probed;
+            }
+        }
+
+        // 2. Check compatible 64-bit system Java if available
+        var systemRuntimes = await ScanSystemJavaAsync(ct).ConfigureAwait(false);
+        var exactSystem = systemRuntimes.FirstOrDefault(r => r.Is64Bit && r.MajorVersion == majorVersion);
+        if (exactSystem is not null && !_settingsStore.Current.AutoDownloadJava)
+        {
+            progress?.Report(100.0);
+            return exactSystem;
+        }
+
+        if (!_settingsStore.Current.AutoDownloadJava)
+        {
+            if (exactSystem is not null)
+                return exactSystem;
+
+            throw new InvalidOperationException(
+                $"Требуется Java {majorVersion} (x64), но автозагрузка Eclipse Temurin отключена в настройках. Включите автозагрузку или укажите путь к javaw.exe вручную.");
+        }
+
+        // 3. Download and extract portable Windows x64 Eclipse Temurin from Adoptium API v3
+        await _installLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // Double-check after acquiring lock
+            existingJavaw = FindJavawInDirectory(managedDir);
+            if (existingJavaw is not null)
+            {
+                var probed = await ProbeJavaExecutableAsync(existingJavaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false);
+                if (probed is not null && probed.MajorVersion == majorVersion)
+                {
+                    progress?.Report(100.0);
+                    return probed;
+                }
+            }
+
+            Directory.CreateDirectory(_pathService.JavaDirectory);
+            var (downloadUrl, sha256, sizeBytes, releaseName) = await FetchAdoptiumAssetAsync(majorVersion, ct).ConfigureAwait(false);
+
+            var zipPath = Path.Combine(_pathService.CacheDirectory, $"temurin-{majorVersion}-win-x64.zip");
+            Directory.CreateDirectory(_pathService.CacheDirectory);
+
+            var downloadTask = new DownloadTaskItem
+            {
+                Title = $"Eclipse Temurin Java {majorVersion} ({releaseName})",
+                Url = downloadUrl,
+                DestinationPath = zipPath,
+                ExpectedSha256 = sha256,
+                TotalBytes = sizeBytes
+            };
+
+            var dlProgress = new Progress<double>(p => progress?.Report(p * 0.85));
+            await _downloadManager.DownloadFileAsync(downloadTask, dlProgress, ct).ConfigureAwait(false);
+
+            progress?.Report(88.0);
+            var tempExtractDir = Path.Combine(_pathService.JavaDirectory, $"temurin-{majorVersion}-tmp-{Guid.NewGuid():N}");
+            try
+            {
+                await Task.Run(() => ZipFile.ExtractToDirectory(zipPath, tempExtractDir, overwriteFiles: true), ct).ConfigureAwait(false);
+
+                var extractedJavaw = FindJavawInDirectory(tempExtractDir)
+                    ?? throw new InvalidDataException($"В архиве Eclipse Temurin {majorVersion} не найден bin\\javaw.exe.");
+
+                var javaRootDir = Directory.GetParent(Path.GetDirectoryName(extractedJavaw)!)!.FullName;
+
+                if (Directory.Exists(managedDir))
+                    Directory.Delete(managedDir, recursive: true);
+
+                if (string.Equals(Path.GetFullPath(javaRootDir), Path.GetFullPath(tempExtractDir), StringComparison.OrdinalIgnoreCase))
+                {
+                    Directory.Move(tempExtractDir, managedDir);
+                }
+                else
+                {
+                    Directory.Move(javaRootDir, managedDir);
+                    if (Directory.Exists(tempExtractDir))
+                        Directory.Delete(tempExtractDir, recursive: true);
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(zipPath)) File.Delete(zipPath); } catch { /* ignore */ }
+                try { if (Directory.Exists(tempExtractDir)) Directory.Delete(tempExtractDir, recursive: true); } catch { /* ignore */ }
+            }
+
+            progress?.Report(100.0);
+            var finalJavaw = Path.Combine(managedDir, "bin", "javaw.exe");
+            return await ProbeJavaExecutableAsync(finalJavaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false)
+                ?? new JavaRuntime
+                {
+                    MajorVersion = majorVersion,
+                    FullVersion = releaseName,
+                    Vendor = "Eclipse Adoptium",
+                    ExecutablePath = finalJavaw,
+                    Source = JavaSource.ManagedAdoptium,
+                    Is64Bit = true
+                };
+        }
+        finally
+        {
+            _installLock.Release();
+        }
+    }
+
+    private async Task<(string Url, string? Sha256, long Size, string ReleaseName)> FetchAdoptiumAssetAsync(int majorVersion, CancellationToken ct)
+    {
+        var client = _httpFactory.CreateClient("adoptium");
+
+        // Prefer compact JRE first, fall back to JDK if JRE isn't published for this major version
+        foreach (var imageType in new[] { "jre", "jdk" })
+        {
+            var url = $"https://api.adoptium.net/v3/assets/latest/{majorVersion}/hotspot?architecture=x64&image_type={imageType}&os=windows&vendor=eclipse";
+            using var resp = await client.GetAsync(url, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                continue;
+
+            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+                continue;
+
+            foreach (var asset in doc.RootElement.EnumerateArray())
+            {
+                if (!asset.TryGetProperty("binary", out var binary) ||
+                    !binary.TryGetProperty("package", out var pkg))
+                    continue;
+
+                var link = pkg.TryGetProperty("link", out var linkProp) ? linkProp.GetString() : null;
+                if (string.IsNullOrWhiteSpace(link) || !link.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var checksum = pkg.TryGetProperty("checksum", out var csProp) ? csProp.GetString() : null;
+                var size = pkg.TryGetProperty("size", out var sizeProp) ? sizeProp.GetInt64() : 0;
+                var releaseName = asset.TryGetProperty("release_name", out var rnProp)
+                    ? rnProp.GetString() ?? $"Temurin {majorVersion}"
+                    : $"Temurin {majorVersion}";
+
+                return (link, checksum, size, releaseName);
+            }
+        }
+
+        throw new InvalidOperationException($"Не удалось найти portable-сборку Eclipse Temurin Java {majorVersion} (Windows x64) через Adoptium API.");
+    }
+
+    private static string? FindJavawInDirectory(string rootDir)
+    {
+        if (!Directory.Exists(rootDir))
+            return null;
+
+        var direct = Path.Combine(rootDir, "bin", "javaw.exe");
+        if (File.Exists(direct))
+            return direct;
+
+        try
+        {
+            foreach (var sub in Directory.EnumerateDirectories(rootDir))
+            {
+                var nested = Path.Combine(sub, "bin", "javaw.exe");
+                if (File.Exists(nested))
+                    return nested;
+            }
+        }
+        catch
+        {
+            // Ignore IO errors
+        }
+
+        return null;
+    }
+
+    public static async Task<JavaRuntime?> ProbeJavaExecutableAsync(string javawPath, JavaSource source, CancellationToken ct)
+    {
+        if (!File.Exists(javawPath))
+            return null;
+
+        // Probe via sibling java.exe so -version writes cleanly to stderr
+        var binDir = Path.GetDirectoryName(javawPath);
+        var javaExe = binDir is not null && File.Exists(Path.Combine(binDir, "java.exe"))
+            ? Path.Combine(binDir, "java.exe")
+            : javawPath;
+
+        try
+        {
+            using var proc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = javaExe,
+                    Arguments = "-version",
+                    RedirectStandardError = true,
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }
+            };
+
+            if (!proc.Start())
+                return null;
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(4));
+
+            var stderrTask = proc.StandardError.ReadToEndAsync(timeoutCts.Token);
+            var stdoutTask = proc.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+            await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+
+            var output = (await stderrTask.ConfigureAwait(false)) + "\n" + (await stdoutTask.ConfigureAwait(false));
+            var match = JavaVersionRegex().Match(output);
+            if (!match.Success)
+                return null;
+
+            var fullVersion = match.Groups[1].Value;
+            var major = ParseMajorVersion(fullVersion);
+            if (major <= 0)
+                return null;
+
+            var is64 = output.Contains("64-Bit", StringComparison.OrdinalIgnoreCase) ||
+                       !output.Contains("32-Bit", StringComparison.OrdinalIgnoreCase);
+
+            var vendor = output.Contains("Temurin", StringComparison.OrdinalIgnoreCase) || output.Contains("Adoptium", StringComparison.OrdinalIgnoreCase)
+                ? "Eclipse Adoptium"
+                : output.Contains("Microsoft", StringComparison.OrdinalIgnoreCase)
+                    ? "Microsoft OpenJDK"
+                    : output.Contains("Zulu", StringComparison.OrdinalIgnoreCase)
+                        ? "Azul Zulu"
+                        : output.Contains("Oracle", StringComparison.OrdinalIgnoreCase) || output.Contains("Java(TM)", StringComparison.OrdinalIgnoreCase)
+                            ? "Oracle Java"
+                            : "OpenJDK";
+
+            return new JavaRuntime
+            {
+                MajorVersion = major,
+                FullVersion = fullVersion,
+                Vendor = vendor,
+                ExecutablePath = Path.GetFullPath(javawPath),
+                Source = source,
+                Is64Bit = is64
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static int ParseMajorVersion(string versionStr)
+    {
+        var parts = versionStr.Split(['.', '_', '-', '+'], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0)
+            return 0;
+
+        if (parts[0] == "1" && parts.Length > 1 && int.TryParse(parts[1], out var legacyMajor))
+            return legacyMajor;
+
+        return int.TryParse(parts[0], out var modernMajor) ? modernMajor : 0;
+    }
+
+    [GeneratedRegex(@"version\s+""([^""]+)""", RegexOptions.IgnoreCase)]
+    private static partial Regex JavaVersionRegex();
+}

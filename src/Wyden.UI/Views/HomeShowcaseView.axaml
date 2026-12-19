@@ -1,0 +1,992 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.HomeShowcaseView"
+             x:DataType="vm:HomeShowcaseViewModel">
+
+    <Grid>
+        <!-- Сбалансированный макет: расширенное окно персонажа + компактная колонка живых серверов + правая панель сборки -->
+        <Grid ColumnDefinitions="*,324">
+
+            <!-- Main workspace -->
+            <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto" Margin="24,18,20,20">
+
+                <!-- Заголовок профиля -->
+                <StackPanel Grid.Row="0" Spacing="3" Margin="0,0,0,16">
+                    <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding GreetingText}"
+                                   FontFamily="{StaticResource BrandFontFamily}"
+                                   FontSize="24"
+                                   FontWeight="SemiBold"
+                                   LetterSpacing="0.3"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding AccountTypeLabel}"
+                                   FontSize="13.5"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,3,0,0" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding LastSessionSubtitle}"
+                               IsVisible="{Binding LastSessionSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               FontSize="13"
+                               Foreground="{DynamicResource TextSecondary}" />
+                </StackPanel>
+
+                <!-- Центральная зона: крупное окно 3D-персонажа (*) + компактная колонка серверов (332px) -->
+                <Grid Grid.Row="1" ColumnDefinitions="*,332" ColumnSpacing="16">
+
+                    <!-- Character 3D viewport -->
+                    <Border Grid.Column="0"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="0"
+                            ClipToBounds="True">
+                        <Grid RowDefinitions="Auto,*,Auto,Auto">
+                            <!-- Card header aligned with neighboring Servers card -->
+                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,16,12,0" Height="32">
+                                <TextBlock Grid.Column="0"
+                                           Text="{DynamicResource Loc.Showcase.CharacterHeader}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           LetterSpacing="0.9"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                    <Button Classes="ghost"
+                                            Width="30"
+                                            Height="30"
+                                            MinHeight="30"
+                                            Padding="0"
+                                            Command="{Binding ToggleWalkingCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Showcase.WalkTooltip}">
+                                        <Panel>
+                                            <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="14" IsVisible="{Binding !IsWalkingAnimation}" />
+                                            <ctrl:LucideIcon Data="{StaticResource IconPause}" Size="14" Foreground="{DynamicResource TextPrimary}" IsVisible="{Binding IsWalkingAnimation}" />
+                                        </Panel>
+                                    </Button>
+
+                                    <Button Classes="ghost"
+                                            Classes.selected="{Binding AutoRotate}"
+                                            Width="30"
+                                            Height="30"
+                                            MinHeight="30"
+                                            Padding="0"
+                                            Command="{Binding ToggleAutoRotateCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Showcase.OrbitTooltip}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconRotate3D}" Size="14" />
+                                    </Button>
+
+                                    <Button Classes="ghost"
+                                            Height="32"
+                                            MinHeight="32"
+                                            Padding="10,0"
+                                            IsEnabled="{Binding !IsTogglingCape}"
+                                            Command="{Binding ToggleCapeCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Showcase.CapeTooltip}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Border Width="6"
+                                                    Height="6"
+                                                    CornerRadius="3"
+                                                    Background="{DynamicResource AccentPrimary}"
+                                                    IsVisible="{Binding IsCapeEquipped}"
+                                                    VerticalAlignment="Center" />
+                                            <Border Width="6"
+                                                    Height="6"
+                                                    CornerRadius="3"
+                                                    Background="{DynamicResource BorderHover}"
+                                                    IsVisible="{Binding !IsCapeEquipped}"
+                                                    VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding CapeStatusLabel}"
+                                                       FontSize="13.5"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- 3D character canvas -->
+                            <ctrl:MinecraftCharacter3DControl Grid.Row="1"
+                                                              x:Name="HeroCharacter"
+                                                              SkinTexture="{Binding SkinTexture}"
+                                                              CapeTexture="{Binding CapeTexture}"
+                                                              IsSlim="{Binding IsSlimModel}"
+                                                              IsWalking="{Binding IsWalkingAnimation}"
+                                                              AutoRotate="{Binding AutoRotate}"
+                                                              ShowPedestal="False"
+                                                              InitialZoom="0.80"
+                                                              CenterXFraction="0.50"
+                                                              CenterYFraction="0.50"
+                                                              DoubleTapped="OnResetCameraDoubleTapped"
+                                                              Margin="12,0"
+                                                              HorizontalAlignment="Stretch"
+                                                              VerticalAlignment="Stretch" />
+
+                            <TextBlock Grid.Row="2"
+                                       Text="{DynamicResource Loc.Skins.OfflineNotice}"
+                                       IsVisible="{Binding IsOfflineAccount}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Opacity="0.78"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       HorizontalAlignment="Center"
+                                       Margin="16,0,16,10" />
+
+                            <!-- Integrated flush action footer (no floating bordered pills) -->
+                            <Border Grid.Row="3"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="0,1,0,0">
+                                <Grid ColumnDefinitions="*,1,*">
+                                    <Button Grid.Column="0"
+                                            Classes="ghost"
+                                            CornerRadius="0"
+                                            MinHeight="44"
+                                            Padding="12,0"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Command="{Binding ImportSkinDirectlyCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Showcase.UploadPngTooltip}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconUpload}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.Skins.UploadPng}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Border Grid.Column="1" Background="{DynamicResource BorderDefault}" />
+
+                                    <Button Grid.Column="2"
+                                            Classes="ghost"
+                                            CornerRadius="0"
+                                            MinHeight="44"
+                                            Padding="12,0"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Center"
+                                            Command="{Binding OpenSkinsCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Showcase.WardrobeTooltip}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconShirt}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.Showcase.Wardrobe}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <!-- СРЕДНЯЯ КОЛОНКА: БЫСТРЫЙ ВХОД НА СЕРВЕРЫ (ЧИСТЫЙ ПОЛНОРАЗМЕРНЫЙ БЛОК) -->
+                    <Border Grid.Column="1"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="16">
+                        <Grid RowDefinitions="Auto,*,Auto">
+                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="0,0,0,12">
+                                <TextBlock Grid.Column="0"
+                                           Text="{DynamicResource Loc.Showcase.ServersHeader}"
+                                           FontSize="11.5"
+                                           FontWeight="SemiBold"
+                                           LetterSpacing="0.9"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+
+                                <Button Grid.Column="1"
+                                        Classes="ghost"
+                                        Width="30"
+                                        Height="30"
+                                        MinHeight="30"
+                                        Padding="0"
+                                        IsVisible="{Binding HasQuickServers}"
+                                        IsEnabled="{Binding !IsRefreshingServers}"
+                                        Command="{Binding RefreshAllServersCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Showcase.RefreshServersTooltip}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="14" />
+                                </Button>
+
+                                <Button Grid.Column="2"
+                                        Classes="ghost"
+                                        Width="30"
+                                        Height="30"
+                                        MinHeight="30"
+                                        Padding="0"
+                                        Command="{Binding OpenAddServerModalCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Showcase.AddServerTitle}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="15" />
+                                </Button>
+                            </Grid>
+
+                            <Grid Grid.Row="1">
+                                <StackPanel IsVisible="{Binding !HasQuickServers}"
+                                            VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
+                                            Spacing="10"
+                                            Margin="8,0">
+                                    <Border Width="46"
+                                            Height="46"
+                                            CornerRadius="10"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconServer}"
+                                                         Size="20"
+                                                         Foreground="{DynamicResource TextSecondary}"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <TextBlock Text="{DynamicResource Loc.Showcase.ServersEmptyTitle}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               HorizontalAlignment="Center" />
+
+                                    <TextBlock Text="{DynamicResource Loc.Showcase.ServersEmptyHint}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               MaxWidth="232" />
+
+                                    <Button MinHeight="38"
+                                            Padding="16,0"
+                                            Margin="0,4,0,0"
+                                            HorizontalAlignment="Center"
+                                            Command="{Binding OpenAddServerModalCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="14" />
+                                            <TextBlock Text="{DynamicResource Loc.Showcase.AddServerTitle}" FontSize="13.5" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <ScrollViewer IsVisible="{Binding HasQuickServers}"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Spacing="8">
+                                        <ItemsControl x:Name="QuickServersItemsControl" ItemsSource="{Binding QuickServers}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:QuickServerViewModel">
+                                                <Border Tag="ServerDragCard"
+                                                        Background="{DynamicResource BgCard}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="11"
+                                                        Margin="0,0,0,8">
+                                                    <Grid RowDefinitions="Auto,Auto" RowSpacing="10">
+                                                        <!-- Верх: реальный favicon сервера + название/адрес + кнопка удаления -->
+                                                        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                                            <Border Grid.Column="0"
+                                                                    Width="44"
+                                                                    Height="44"
+                                                                    Background="{DynamicResource BgBase}"
+                                                                    BorderBrush="{DynamicResource BorderDefault}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="8"
+                                                                    ClipToBounds="True"
+                                                                    VerticalAlignment="Center">
+                                                                <Image Source="{Binding Icon}"
+                                                                       Stretch="UniformToFill"
+                                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                            </Border>
+
+                                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                                <TextBlock Text="{Binding Name}"
+                                                                           FontSize="14.5"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource TextPrimary}"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           ToolTip.Tip="{Binding Motd}" />
+                                                                <TextBlock Text="{Binding DisplayAddress}"
+                                                                           Classes="mono"
+                                                                           FontSize="11.5"
+                                                                           Foreground="{DynamicResource TextSecondary}"
+                                                                           TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+
+                                                            <Button Grid.Column="2"
+                                                                    Classes="danger-ghost"
+                                                                    Width="26"
+                                                                    Height="26"
+                                                                    MinHeight="26"
+                                                                    Padding="0"
+                                                                    VerticalAlignment="Top"
+                                                                    Command="{Binding $parent[UserControl].((vm:HomeShowcaseViewModel)DataContext).RemoveQuickServerCommand}"
+                                                                    CommandParameter="{Binding .}"
+                                                                    ToolTip.Tip="{DynamicResource Loc.Showcase.RemoveServerTooltip}">
+                                                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="13" />
+                                                            </Button>
+                                                        </Grid>
+
+                                                        <!-- Низ: живой онлайн + пинг в мс + кнопка «Играть» (открывает выбор версии/сборки) -->
+                                                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource StatusSuccess}" IsVisible="{Binding IsOnline}" VerticalAlignment="Center" />
+                                                                <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource StatusError}" IsVisible="{Binding IsOffline}" VerticalAlignment="Center" />
+                                                                <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource TextSecondary}" IsVisible="{Binding IsPinging}" VerticalAlignment="Center" />
+
+                                                                <TextBlock Text="{Binding StatusText}"
+                                                                           Classes="mono"
+                                                                           FontSize="11.5"
+                                                                           Foreground="{DynamicResource TextSecondary}"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           VerticalAlignment="Center" />
+                                                            </StackPanel>
+
+                                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding PingText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource StatusSuccess}" IsVisible="{Binding IsLowPing}" />
+                                                                <TextBlock Text="{Binding PingText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource StatusWarning}" IsVisible="{Binding IsMediumPing}" />
+                                                                <TextBlock Text="{Binding PingText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource StatusError}" IsVisible="{Binding IsHighPing}" />
+                                                                <TextBlock Text="{Binding PingText}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" IsVisible="{Binding !IsOnline}" />
+                                                            </StackPanel>
+
+                                                            <Button Grid.Column="2"
+                                                                    Classes="primary"
+                                                                    MinHeight="32"
+                                                                    Padding="12,0"
+                                                                    FontSize="12.5"
+                                                                    Command="{Binding $parent[UserControl].((vm:HomeShowcaseViewModel)DataContext).OpenJoinServerModalCommand}"
+                                                                    CommandParameter="{Binding .}">
+                                                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                    <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="12" Foreground="{DynamicResource AccentForeground}" />
+                                                                    <TextBlock Text="{DynamicResource Loc.Common.PlayShort}" VerticalAlignment="Center" />
+                                                                </StackPanel>
+                                                            </Button>
+                                                        </Grid>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Grid>
+
+                            <Button Grid.Row="2"
+                                    Classes="ghost"
+                                    Margin="0,10,0,0"
+                                    MinHeight="34"
+                                    HorizontalAlignment="Stretch"
+                                    FontSize="13"
+                                    Command="{Binding OpenServersCommand}"
+                                    Content="{DynamicResource Loc.Showcase.AllServersBtn}" />
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Нижняя панель запуска с живым прогрессом и кнопками ИГРАТЬ / ОТМЕНА / ОСТАНОВИТЬ (скрывается в компактном режиме правой панели) -->
+                <Border Grid.Row="2"
+                        IsVisible="{Binding ShowBottomPlayDock}"
+                        Margin="0,16,0,0"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="14,12">
+                    <Grid>
+                        <!-- Состояние без сборок: сразу понятный старт вместо пустых прочерков и мёртвой кнопки «Играть» -->
+                        <Grid IsVisible="{Binding !HasSelectedInstance}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                            <Border Grid.Column="0"
+                                    Width="50"
+                                    Height="50"
+                                    CornerRadius="10"
+                                    Background="{DynamicResource BgCard}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconLayers}"
+                                                 Size="22"
+                                                 Foreground="{DynamicResource TextSecondary}"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center" />
+                            </Border>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                <TextBlock Text="{DynamicResource Loc.Launch.NoInstance}"
+                                           FontSize="16"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{DynamicResource Loc.Showcase.DockEmptySubtitle}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <Button Grid.Column="2"
+                                    Classes="play"
+                                    MinHeight="50"
+                                    MinWidth="220"
+                                    Padding="24,0"
+                                    FontSize="15.5"
+                                    VerticalAlignment="Center"
+                                    Command="{Binding CreateNewInstanceCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconPlus}"
+                                                     Size="18"
+                                                     StrokeThickness="2.2"
+                                                     Foreground="{DynamicResource AccentForeground}" />
+                                    <TextBlock Text="{DynamicResource Loc.Instances.CreateButton}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <!-- Обычное состояние с выбранной сборкой -->
+                        <Grid IsVisible="{Binding HasSelectedInstance}" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14">
+                        <ctrl:InstanceIcon Grid.Column="0"
+                                           IconSource="{Binding SelectedInstance.IconBitmap}"
+                                           LoaderSource="{Binding SelectedInstance.LoaderEmblem}"
+                                           IconSize="52"
+                                           BadgeSize="26"
+                                           IconCornerRadius="10"
+                                           VerticalAlignment="Center" />
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                            <TextBlock Text="{Binding SelectedInstance.Name, FallbackValue='—'}"
+                                       FontSize="16.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding SelectedInstance.Name}" />
+
+                            <TextBlock Text="{Binding SelectedInstance.FullVersionSummary, FallbackValue='—'}"
+                                       IsVisible="{Binding !IsLaunching}"
+                                       Classes="mono"
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextTrimming="CharacterEllipsis" />
+
+                            <StackPanel IsVisible="{Binding IsLaunching}" Spacing="4">
+                                <TextBlock Text="{Binding LaunchStatusText}"
+                                           Classes="mono"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource AccentPrimary}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <ProgressBar Minimum="0"
+                                             Maximum="100"
+                                             Value="{Binding LaunchProgressPercent}"
+                                             IsIndeterminate="{Binding IsLaunchProgressIndeterminate}"
+                                             Height="5"
+                                             Foreground="{DynamicResource AccentPrimary}" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <Button Grid.Column="2"
+                                Classes="ghost"
+                                MinHeight="48"
+                                Padding="12,0"
+                                IsVisible="{Binding ShowConsoleShortcut}"
+                                Command="{Binding OpenConsoleCommand}"
+                                ToolTip.Tip="{DynamicResource Loc.Downloads.TabConsole}"
+                                VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="18" />
+                        </Button>
+
+                        <Panel Grid.Column="3" VerticalAlignment="Center">
+                            <Button Classes="play"
+                                    IsVisible="{Binding IsIdlePlayState}"
+                                    MinHeight="52"
+                                    MinWidth="220"
+                                    Padding="28,0"
+                                    FontSize="17"
+                                    Command="{Binding PlayCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconPlay}"
+                                                     Size="18"
+                                                     StrokeThickness="2.2"
+                                                     Foreground="{DynamicResource AccentForeground}" />
+                                    <TextBlock Text="{DynamicResource Loc.Launch.Play}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button IsVisible="{Binding IsLaunching}"
+                                    MinHeight="52"
+                                    MinWidth="220"
+                                    Padding="24,0"
+                                    FontSize="15.5"
+                                    FontWeight="SemiBold"
+                                    Command="{Binding CancelOrStopCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                                    <TextBlock Text="{DynamicResource Loc.Common.Cancel}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button IsVisible="{Binding IsGameRunning}"
+                                    MinHeight="52"
+                                    MinWidth="220"
+                                    Padding="24,0"
+                                    FontSize="16"
+                                    FontWeight="Bold"
+                                    Background="{DynamicResource StatusError}"
+                                    BorderBrush="{DynamicResource StatusError}"
+                                    Foreground="{DynamicResource AccentForeground}"
+                                    Command="{Binding CancelOrStopCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" Foreground="{DynamicResource AccentForeground}" />
+                                    <TextBlock Text="{DynamicResource Loc.Launch.StopGame}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Panel>
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- Right active instance and recent instances panel -->
+            <Border Grid.Column="1"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1,0,0,0">
+                <Grid RowDefinitions="Auto,*">
+                    <Border Grid.Row="0"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,0,0,1"
+                            Padding="18,18,18,16">
+                        <StackPanel Spacing="14">
+                            <TextBlock Text="{DynamicResource Loc.Showcase.ActiveInstanceHeader}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextSecondary}" />
+
+                            <!-- Чистое состояние до создания первой сборки -->
+                            <StackPanel IsVisible="{Binding !HasSelectedInstance}" Spacing="12">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                    <Border Grid.Column="0"
+                                            Width="46"
+                                            Height="46"
+                                            CornerRadius="10"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconBox}"
+                                                         Size="20"
+                                                         Foreground="{DynamicResource TextSecondary}"
+                                                         HorizontalAlignment="Center"
+                                                         VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.NoInstanceTitle}"
+                                                   FontSize="15"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.NoInstanceSubtitle}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Spacing="8">
+                                    <Button Classes="play"
+                                            IsVisible="{Binding CompactPlayInSidebar}"
+                                            MinHeight="46"
+                                            MinWidth="0"
+                                            Padding="16,0"
+                                            FontSize="15"
+                                            HorizontalAlignment="Stretch"
+                                            Command="{Binding CreateNewInstanceCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="17" StrokeThickness="2.2" Foreground="{DynamicResource AccentForeground}" />
+                                            <TextBlock Text="{DynamicResource Loc.Instances.CreateButton}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button MinHeight="40"
+                                            Padding="12,0"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Left"
+                                            Command="{Binding ImportInstancesCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.Showcase.ImportFromLaunchers}" FontSize="13.5" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button MinHeight="40"
+                                            Padding="12,0"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Left"
+                                            Command="{Binding OpenCatalogCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconCompass}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.Showcase.BrowseCatalog}" FontSize="13.5" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button MinHeight="40"
+                                            Padding="12,0"
+                                            IsVisible="{Binding IsOfflineAccount}"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Left"
+                                            Command="{Binding OpenAccountsCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconUser}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.Showcase.SignInAccount}" FontSize="13.5" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- Обычное состояние с выбранной активной сборкой -->
+                            <StackPanel IsVisible="{Binding HasSelectedInstance}" Spacing="14">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                                <ctrl:InstanceIcon Grid.Column="0"
+                                                   IconSource="{Binding SelectedInstance.IconBitmap}"
+                                                   LoaderSource="{Binding SelectedInstance.LoaderEmblem}"
+                                                   IconSize="56"
+                                                   BadgeSize="26"
+                                                   IconCornerRadius="11"
+                                                   VerticalAlignment="Center" />
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="{Binding SelectedInstance.Name, FallbackValue='—'}"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding SelectedInstance.CompactMeta, FallbackValue='—'}"
+                                               Classes="mono"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBlock Text="{Binding SelectedInstance.TileSubMeta, FallbackValue='—'}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               Opacity="0.82"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Опциональный встроенный запуск прямо в правой карточке сборки (убирает нижнюю панель и дубли) -->
+                            <StackPanel IsVisible="{Binding CompactPlayInSidebar}" Spacing="8">
+                                <StackPanel IsVisible="{Binding IsLaunching}" Spacing="4">
+                                    <TextBlock Text="{Binding LaunchStatusText}"
+                                               Classes="mono"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource AccentPrimary}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <ProgressBar Minimum="0"
+                                                 Maximum="100"
+                                                 Value="{Binding LaunchProgressPercent}"
+                                                 IsIndeterminate="{Binding IsLaunchProgressIndeterminate}"
+                                                 Height="5"
+                                                 Foreground="{DynamicResource AccentPrimary}" />
+                                </StackPanel>
+
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <Panel Grid.Column="0">
+                                        <Button Classes="play"
+                                                IsVisible="{Binding IsIdlePlayState}"
+                                                MinHeight="48"
+                                                MinWidth="0"
+                                                Padding="18,0"
+                                                FontSize="16"
+                                                HorizontalAlignment="Stretch"
+                                                Command="{Binding PlayCommand}">
+                                            <StackPanel Orientation="Horizontal" Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <ctrl:LucideIcon Data="{StaticResource IconPlay}"
+                                                                 Size="17"
+                                                                 StrokeThickness="2.2"
+                                                                 Foreground="{DynamicResource AccentForeground}" />
+                                                <TextBlock Text="{DynamicResource Loc.Launch.Play}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button IsVisible="{Binding IsLaunching}"
+                                                MinHeight="48"
+                                                HorizontalAlignment="Stretch"
+                                                FontSize="14.5"
+                                                FontWeight="SemiBold"
+                                                Command="{Binding CancelOrStopCommand}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                                                <TextBlock Text="{DynamicResource Loc.Common.Cancel}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+
+                                        <Button IsVisible="{Binding IsGameRunning}"
+                                                MinHeight="48"
+                                                HorizontalAlignment="Stretch"
+                                                FontSize="15"
+                                                FontWeight="Bold"
+                                                Background="{DynamicResource StatusError}"
+                                                BorderBrush="{DynamicResource StatusError}"
+                                                Foreground="{DynamicResource AccentForeground}"
+                                                Command="{Binding CancelOrStopCommand}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" Foreground="{DynamicResource AccentForeground}" />
+                                                <TextBlock Text="{DynamicResource Loc.Launch.StopGame}" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Button>
+                                    </Panel>
+
+                                    <Button Grid.Column="1"
+                                            Classes="ghost"
+                                            Width="44"
+                                            Height="48"
+                                            MinHeight="48"
+                                            Padding="0"
+                                            IsVisible="{Binding ShowConsoleShortcut}"
+                                            Command="{Binding OpenConsoleCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Downloads.TabConsole}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="17" />
+                                    </Button>
+                                </Grid>
+                            </StackPanel>
+
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                                <Button Grid.Row="0" Grid.Column="0" MinHeight="38" Padding="10,0" HorizontalAlignment="Stretch" Command="{Binding OpenModsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.QuickMods}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Row="0" Grid.Column="1" MinHeight="38" Padding="10,0" HorizontalAlignment="Stretch" Command="{Binding OpenActiveInstanceCatalogCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.QuickContent}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Row="1" Grid.Column="0" MinHeight="38" Padding="10,0" HorizontalAlignment="Stretch" Command="{Binding OpenShadersCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconSparkles}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.QuickShaders}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Row="1" Grid.Column="1" MinHeight="38" Padding="10,0" HorizontalAlignment="Stretch" Command="{Binding OpenResourcePacksCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconImage}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.QuickTextures}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Row="2" Grid.Column="0" MinHeight="38" Padding="10,0" HorizontalAlignment="Stretch" Command="{Binding OpenFolderCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Instances.OpenFolder}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Row="2" Grid.Column="1" MinHeight="38" Padding="10,0" HorizontalAlignment="Stretch" Command="{Binding OpenInstanceSettingsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconSettings}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.QuickSettings}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="18,14,12,16">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,6,10">
+                            <TextBlock Grid.Column="0"
+                                       Text="{DynamicResource Loc.Showcase.YourInstancesHeader}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Classes="ghost"
+                                    MinHeight="28"
+                                    Padding="8,0"
+                                    FontSize="12.5"
+                                    IsVisible="{Binding HasQuickInstances}"
+                                    Command="{Binding OpenAllInstancesCommand}"
+                                    Content="{DynamicResource Loc.Showcase.AllShortBtn}" />
+                        </Grid>
+
+                        <Grid Grid.Row="1">
+                            <StackPanel IsVisible="{Binding !HasQuickInstances}"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Center"
+                                        Spacing="8"
+                                        Margin="8,0,14,0">
+                                <ctrl:LucideIcon Data="{StaticResource IconLayers}"
+                                                 Size="24"
+                                                 Foreground="{DynamicResource TextSecondary}"
+                                                 Opacity="0.45"
+                                                 HorizontalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource Loc.Showcase.EmptyInstancesTitle}"
+                                           FontSize="14"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           HorizontalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource Loc.Showcase.EmptyInstancesHint}"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           Opacity="0.72"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
+                                           MaxWidth="220" />
+                            </StackPanel>
+
+                            <ScrollViewer IsVisible="{Binding HasQuickInstances}"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding QuickInstances}" Margin="0,0,6,0">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:InstanceCardViewModel">
+                                        <Button Classes="quick-item"
+                                                Classes.selected="{Binding IsSelected}"
+                                                MinHeight="64"
+                                                Padding="10,8"
+                                                Margin="0,0,0,6"
+                                                Command="{Binding $parent[UserControl].((vm:HomeShowcaseViewModel)DataContext).SelectQuickInstanceCommand}"
+                                                CommandParameter="{Binding .}">
+                                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                                <ctrl:InstanceIcon Grid.Column="0"
+                                                                   IconSource="{Binding IconBitmap}"
+                                                                   LoaderSource="{Binding LoaderEmblem}"
+                                                                   IconSize="48"
+                                                                   BadgeSize="24"
+                                                                   IconCornerRadius="10"
+                                                                   VerticalAlignment="Center" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="14.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimary}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               ToolTip.Tip="{Binding Name}" />
+                                                    <TextBlock Text="{Binding CompactMeta}"
+                                                               Classes="mono"
+                                                               FontSize="12"
+                                                               Foreground="{DynamicResource TextSecondary}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <Button Grid.Row="2"
+                                IsVisible="{Binding HasQuickInstances}"
+                                Margin="0,10,6,0"
+                                MinHeight="42"
+                                HorizontalAlignment="Stretch"
+                                Command="{Binding CreateNewInstanceCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="16" />
+                                <TextBlock Text="{DynamicResource Loc.Instances.CreateButton}" FontSize="14" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Всплывающее окно «Добавить сервер» -->
+        <Grid IsVisible="{Binding IsAddServerModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="480"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    CornerRadius="14">
+                <StackPanel>
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="24,18,18,16">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Showcase.AddServerTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Classes="ghost" Width="36" Height="36" MinHeight="36" Padding="0" Command="{Binding CloseAddServerModalCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Margin="24,20" Spacing="14">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{DynamicResource Loc.Showcase.ServerNameLabel}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBox Text="{Binding NewServerName}" PlaceholderText="My Survival Server" />
+                        </StackPanel>
+
+                        <Grid ColumnDefinitions="*,120" ColumnSpacing="10">
+                            <StackPanel Grid.Column="0" Spacing="6">
+                                <TextBlock Text="{DynamicResource Loc.Showcase.ServerAddressLabel}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                                <TextBox Text="{Binding NewServerAddress}" PlaceholderText="play.example.com" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="{DynamicResource Loc.Settings.ProxyPort}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                                <TextBox Text="{Binding NewServerPortText}" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="{Binding AddServerError}"
+                                   IsVisible="{Binding AddServerError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Foreground="{DynamicResource StatusError}"
+                                   FontSize="13.5" />
+                    </StackPanel>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="24,14">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button MinHeight="40" Command="{Binding CloseAddServerModalCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                            <Button Classes="primary" MinHeight="40" Padding="22,0" Command="{Binding ConfirmAddServerCommand}" Content="{DynamicResource Loc.Showcase.AddServerTitle}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Слой перетаскиваемого «призрака» карточки сервера -->
+        <Canvas IsHitTestVisible="False">
+            <Border x:Name="ServerDragGhostHost"
+                    IsVisible="False"
+                    Opacity="0.94"
+                    CornerRadius="10"
+                    Padding="11"
+                    Background="{DynamicResource BgCard}"
+                    BorderBrush="{DynamicResource AccentPrimary}"
+                    BorderThickness="1.5">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0"
+                            Width="40"
+                            Height="40"
+                            Background="{DynamicResource BgBase}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            ClipToBounds="True"
+                            VerticalAlignment="Center">
+                        <Image x:Name="ServerDragGhostIcon"
+                               Stretch="UniformToFill"
+                               RenderOptions.BitmapInterpolationMode="HighQuality" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock x:Name="ServerDragGhostTitle"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="ServerDragGhostAddress"
+                                   Classes="mono"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Canvas>
+    </Grid>
+</UserControl>

@@ -1,0 +1,1415 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Wyden.Core.Interfaces;
+using Wyden.Core.Models;
+using Wyden.Infrastructure.Loaders;
+using Microsoft.Data.Sqlite;
+
+namespace Wyden.Infrastructure.Minecraft;
+
+/// <summary>
+/// Нативное ядро запуска Minecraft:
+/// Vanilla + Fabric + Forge (modern/legacy) + NeoForge (включая inheritsFrom-слияние, пост-процессоры, natives, ассеты и авто-Java).
+/// </summary>
+public sealed class VanillaGameLauncher : IGameLauncher
+{
+    private const string ResourcesBaseUrl = "https://resources.download.minecraft.net";
+    private const int MaxBufferedLogs = 3000;
+
+    private readonly IPathService _pathService;
+    private readonly ISettingsStore _settingsStore;
+    private readonly IMinecraftVersionCatalog _versionCatalog;
+    private readonly IDownloadManager _downloadManager;
+    private readonly IJavaManager _javaManager;
+    private readonly IModLoaderService _modLoaderService;
+    private readonly IAuthSessionService _authSessionService;
+    private readonly IInstanceRepository _instanceRepository;
+    private readonly IInstanceManifestService _manifestService;
+    private readonly IPresenceService _presenceService;
+    private readonly ISettingsSyncService _settingsSync;
+    private readonly ILauncherDatabase _database;
+
+    private readonly ConcurrentDictionary<string, Process> _runningProcesses = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, byte> _userKilledInstances = new(StringComparer.Ordinal);
+    private readonly object _logsLock = new();
+    private readonly List<GameLogLine> _recentLogs = [];
+
+    public VanillaGameLauncher(
+        IPathService pathService,
+        ISettingsStore settingsStore,
+        IMinecraftVersionCatalog versionCatalog,
+        IDownloadManager downloadManager,
+        IJavaManager javaManager,
+        IModLoaderService modLoaderService,
+        IAuthSessionService authSessionService,
+        IInstanceRepository instanceRepository,
+        IInstanceManifestService manifestService,
+        IPresenceService presenceService,
+        ISettingsSyncService settingsSync,
+        ILauncherDatabase database)
+    {
+        _pathService = pathService;
+        _settingsStore = settingsStore;
+        _versionCatalog = versionCatalog;
+        _downloadManager = downloadManager;
+        _javaManager = javaManager;
+        _modLoaderService = modLoaderService;
+        _authSessionService = authSessionService;
+        _instanceRepository = instanceRepository;
+        _manifestService = manifestService;
+        _presenceService = presenceService;
+        _settingsSync = settingsSync;
+        _database = database;
+    }
+
+    public event EventHandler<GameLogLine>? LogReceived;
+    public event EventHandler<GameLaunchProgress>? LaunchProgressChanged;
+    public event EventHandler<GameExitedEventArgs>? GameExited;
+
+    public bool IsRunning(string instanceId) =>
+        _runningProcesses.TryGetValue(instanceId, out var proc) && !proc.HasExited;
+
+    public IReadOnlyList<string> GetRunningInstanceIds() =>
+        _runningProcesses.Where(kv => !kv.Value.HasExited).Select(kv => kv.Key).ToList();
+
+    public IReadOnlyList<GameLogLine> GetRecentLogs()
+    {
+        lock (_logsLock)
+            return _recentLogs.ToList();
+    }
+
+    public void ClearLogs()
+    {
+        lock (_logsLock)
+            _recentLogs.Clear();
+    }
+
+    public Task KillAsync(string instanceId, CancellationToken ct = default)
+    {
+        if (_runningProcesses.TryGetValue(instanceId, out var proc))
+        {
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    _userKilledInstances[instanceId] = 1;
+                    EmitLauncherLog($"Принудительное завершение процесса (PID {proc.Id})...", GameLogLevel.Warn);
+                    proc.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception ex)
+            {
+                EmitLauncherLog($"Не удалось завершить процесс: {ex.Message}", GameLogLevel.Error);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public async Task LaunchAsync(GameLaunchOptions options, IProgress<string>? statusProgress = null, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var instance = options.Instance;
+        var account = options.Account;
+
+        if (IsRunning(instance.Id))
+            throw new InvalidOperationException($"Сборка «{instance.Name}» уже запущена.");
+
+        void Report(string stage, double percent, string? detail = null, bool indeterminate = false)
+        {
+            statusProgress?.Report(string.IsNullOrWhiteSpace(detail) ? stage : $"{stage} — {detail}");
+            LaunchProgressChanged?.Invoke(this, new GameLaunchProgress(instance.Id, stage, percent, detail, indeterminate));
+        }
+
+        var loaderSummary = instance.LoaderType == ModLoaderType.Vanilla
+            ? "Vanilla"
+            : $"{instance.LoaderType} {instance.LoaderVersion ?? "latest"}";
+        EmitLauncherLog($"Подготовка запуска «{instance.Name}» (Minecraft {instance.MinecraftVersion}, {loaderSummary}, аккаунт {account.Username})...");
+
+        // 1. Ensure isolated instance folders exist (named after instance name)
+        _pathService.EnsureDirectoriesExist();
+        var folderKey = _pathService.MigrateLegacyInstanceFolderIfNeeded(instance.Id, instance.Name, instance.FolderName);
+        if (!string.Equals(instance.FolderName, folderKey, StringComparison.Ordinal))
+            instance.FolderName = folderKey;
+
+        var gameDir = _pathService.GetInstanceGameDirectory(instance.EffectiveFolderKey);
+        ValidateFreeDiskSpace(gameDir);
+        Directory.CreateDirectory(gameDir);
+        Directory.CreateDirectory(Path.Combine(gameDir, "mods"));
+        Directory.CreateDirectory(Path.Combine(gameDir, "config"));
+        Directory.CreateDirectory(Path.Combine(gameDir, "saves"));
+        Directory.CreateDirectory(Path.Combine(gameDir, "resourcepacks"));
+        Directory.CreateDirectory(Path.Combine(gameDir, "shaderpacks"));
+        Directory.CreateDirectory(Path.Combine(gameDir, "screenshots"));
+        Directory.CreateDirectory(Path.Combine(gameDir, "logs"));
+
+        // 2. Fetch & parse base Mojang version metadata JSON
+        Report("Загрузка метаданных Mojang...", 4, instance.MinecraftVersion, indeterminate: true);
+        var baseVersionJsonPath = await _versionCatalog.EnsureVersionJsonAsync(instance.MinecraftVersion, ct).ConfigureAwait(false);
+        var baseVersionJsonText = await File.ReadAllTextAsync(baseVersionJsonPath, ct).ConfigureAwait(false);
+        var baseMeta = ParseVersionMetadata(baseVersionJsonText);
+        EmitLauncherLog($"Базовые метаданные загружены: {baseMeta.Id} (требуется Java {baseMeta.RequiredJavaMajor}).");
+
+        // 3. Resolve / auto-download Eclipse Temurin Java (also needed by Forge/NeoForge processors)
+        Report($"Проверка Java {baseMeta.RequiredJavaMajor}...", 10, null, indeterminate: true);
+        var javaExePath = await ResolveJavaExecutableAsync(instance, baseMeta.RequiredJavaMajor,
+            new Progress<double>(p => Report($"Загрузка Eclipse Temurin Java {baseMeta.RequiredJavaMajor}...", 10 + p * 0.16, $"{p:0}%")),
+            ct).ConfigureAwait(false);
+        EmitLauncherLog($"Java готова: {javaExePath}");
+
+        // 4. Download base Vanilla client JAR (required by Fabric classpath AND Forge/NeoForge processors)
+        Report("Проверка клиента Minecraft...", 27, $"{baseMeta.Id}.jar");
+        var baseVersionDir = Path.Combine(_pathService.VersionsDirectory, baseMeta.Id);
+        Directory.CreateDirectory(baseVersionDir);
+        var clientJarPath = Path.Combine(baseVersionDir, $"{baseMeta.Id}.jar");
+        if (!string.IsNullOrWhiteSpace(baseMeta.ClientJarUrl))
+        {
+            await _downloadManager.DownloadFileAsync(new DownloadTaskItem
+            {
+                Title = $"Minecraft {baseMeta.Id} client.jar",
+                Url = baseMeta.ClientJarUrl,
+                DestinationPath = clientJarPath,
+                ExpectedSha1 = baseMeta.ClientJarSha1,
+                TotalBytes = baseMeta.ClientJarSize
+            }, new Progress<double>(p => Report("Загрузка клиента Minecraft...", 27 + p * 0.06, $"{p:0}%")), ct).ConfigureAwait(false);
+        }
+
+        // 5. Install mod loader (Fabric / Forge / NeoForge) & merge inheritsFrom profile metadata
+        var versionMeta = baseMeta;
+        if (instance.LoaderType != ModLoaderType.Vanilla)
+        {
+            Report($"Подготовка загрузчика {instance.LoaderType}...", 34, instance.LoaderVersion ?? "latest", indeterminate: true);
+            var loaderResult = await _modLoaderService.EnsureInstalledAsync(
+                instance,
+                clientJarPath,
+                javaExePath,
+                new Progress<ModLoaderInstallProgress>(lp =>
+                    Report(lp.Stage, 34 + lp.Percent * 0.16, lp.Detail)),
+                msg => EmitLauncherLog(msg),
+                ct).ConfigureAwait(false);
+
+            var childJsonText = await File.ReadAllTextAsync(loaderResult.VersionJsonPath, ct).ConfigureAwait(false);
+            var childMeta = ParseVersionMetadata(childJsonText);
+            versionMeta = MergeWithParent(baseMeta, childMeta);
+
+            // Re-resolve Java if loader explicitly requires a newer major version than Vanilla
+            if (versionMeta.RequiredJavaMajor > baseMeta.RequiredJavaMajor)
+            {
+                EmitLauncherLog($"Загрузчик требует Java {versionMeta.RequiredJavaMajor} — обновляем runtime...");
+                javaExePath = await ResolveJavaExecutableAsync(instance, versionMeta.RequiredJavaMajor,
+                    new Progress<double>(p => Report($"Загрузка Eclipse Temurin Java {versionMeta.RequiredJavaMajor}...", 48, $"{p:0}%")),
+                    ct).ConfigureAwait(false);
+            }
+
+            EmitLauncherLog($"Профиль загрузчика готов: {versionMeta.Id} (MainClass: {versionMeta.MainClass}).");
+        }
+
+        var effectiveVersionDir = Path.Combine(_pathService.VersionsDirectory, versionMeta.Id);
+        Directory.CreateDirectory(effectiveVersionDir);
+
+        // 6. Evaluate merged libraries + download missing JARs + extract legacy Windows natives
+        Report("Проверка библиотек...", 52, null, indeterminate: true);
+        var classpathEntries = new List<string>();
+        var classpathSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var libraryDownloads = new List<DownloadTaskItem>();
+        var nativeJarsToExtract = new List<(string JarPath, IReadOnlyList<string> Excludes)>();
+
+        foreach (var lib in versionMeta.Libraries)
+        {
+            if (!lib.IsClientRequired)
+                continue;
+
+            if (!EvaluateRules(lib.Rules, hasCustomResolution: false, hasQuickPlayMultiplayer: false))
+                continue;
+
+            if (lib.Artifact is not null)
+            {
+                var dest = Path.Combine(_pathService.LibrariesDirectory, lib.Artifact.Path.Replace('/', Path.DirectorySeparatorChar));
+                if (!string.IsNullOrWhiteSpace(lib.Artifact.Url))
+                {
+                    libraryDownloads.Add(new DownloadTaskItem
+                    {
+                        Title = Path.GetFileName(dest),
+                        Url = lib.Artifact.Url,
+                        DestinationPath = dest,
+                        ExpectedSha1 = lib.Artifact.Sha1,
+                        TotalBytes = lib.Artifact.Size
+                    });
+                }
+
+                if (classpathSeen.Add(dest))
+                    classpathEntries.Add(dest);
+            }
+
+            if (lib.WindowsNativeArtifact is not null)
+            {
+                var dest = Path.Combine(_pathService.LibrariesDirectory, lib.WindowsNativeArtifact.Path.Replace('/', Path.DirectorySeparatorChar));
+                if (!string.IsNullOrWhiteSpace(lib.WindowsNativeArtifact.Url))
+                {
+                    libraryDownloads.Add(new DownloadTaskItem
+                    {
+                        Title = Path.GetFileName(dest),
+                        Url = lib.WindowsNativeArtifact.Url,
+                        DestinationPath = dest,
+                        ExpectedSha1 = lib.WindowsNativeArtifact.Sha1,
+                        TotalBytes = lib.WindowsNativeArtifact.Size
+                    });
+                }
+
+                nativeJarsToExtract.Add((dest, lib.ExtractExcludes));
+            }
+        }
+
+        if (libraryDownloads.Count > 0)
+        {
+            await _downloadManager.DownloadBatchAsync(
+                $"Библиотеки {versionMeta.Id}",
+                libraryDownloads,
+                new Progress<DownloadBatchProgress>(bp =>
+                    Report("Загрузка библиотек...", 52 + bp.Percentage * 0.18, $"{bp.CompletedFiles}/{bp.TotalFiles}")),
+                ct).ConfigureAwait(false);
+        }
+
+        var nativesDir = Path.Combine(effectiveVersionDir, "natives");
+        Directory.CreateDirectory(nativesDir);
+        if (nativeJarsToExtract.Count > 0)
+        {
+            Report("Распаковка нативных библиотек...", 71, $"{nativeJarsToExtract.Count} архивов");
+            await Task.Run(() => ExtractNatives(nativeJarsToExtract, nativesDir), ct).ConfigureAwait(false);
+        }
+
+        // Modern Forge (1.17+ BootstrapLauncher / ForgeBootstrap / ModLauncher) & NeoForge load patched client from libraries;
+        // placing raw vanilla client.jar on -cp causes duplicate module errors. Vanilla, Fabric, and legacy Forge DO need it on -cp.
+        if (RequiresVanillaClientJarOnClasspath(versionMeta) && classpathSeen.Add(clientJarPath))
+            classpathEntries.Add(clientJarPath);
+
+        // 7. Download asset index & missing asset objects
+        var gameAssetsPath = _pathService.AssetsDirectory;
+        if (versionMeta.AssetIndex is not null)
+        {
+            Report("Проверка индекса ассетов...", 73, versionMeta.AssetIndex.Id);
+            var indexPath = Path.Combine(_pathService.AssetsDirectory, "indexes", $"{versionMeta.AssetIndex.Id}.json");
+            await _downloadManager.DownloadFileAsync(new DownloadTaskItem
+            {
+                Title = $"Asset Index {versionMeta.AssetIndex.Id}",
+                Url = versionMeta.AssetIndex.Url,
+                DestinationPath = indexPath,
+                ExpectedSha1 = versionMeta.AssetIndex.Sha1,
+                TotalBytes = versionMeta.AssetIndex.Size
+            }, null, ct).ConfigureAwait(false);
+
+            var indexText = await File.ReadAllTextAsync(indexPath, ct).ConfigureAwait(false);
+            var (assetTasks, isVirtual, mapToResources, assetMap) = ParseAssetIndex(indexText, _pathService.AssetsDirectory);
+
+            if (assetTasks.Count > 0)
+            {
+                await _downloadManager.DownloadBatchAsync(
+                    $"Ассеты Minecraft {baseMeta.Id}",
+                    assetTasks,
+                    new Progress<DownloadBatchProgress>(bp =>
+                        Report("Загрузка ассетов...", 75 + bp.Percentage * 0.20, $"{bp.CompletedFiles}/{bp.TotalFiles}")),
+                    ct).ConfigureAwait(false);
+            }
+
+            if (isVirtual || mapToResources)
+            {
+                var targetAssetDir = mapToResources
+                    ? Path.Combine(gameDir, "resources")
+                    : Path.Combine(_pathService.AssetsDirectory, "virtual", versionMeta.AssetIndex.Id);
+                await Task.Run(() => MaterializeLegacyAssets(_pathService.AssetsDirectory, targetAssetDir, assetMap), ct).ConfigureAwait(false);
+                if (isVirtual)
+                    gameAssetsPath = targetAssetDir;
+            }
+        }
+
+        // 7. Run optional Pre-Launch command
+        var settings = _settingsStore.Current;
+        var preCmd = !string.IsNullOrWhiteSpace(instance.Overrides.PreLaunchCommand)
+            ? instance.Overrides.PreLaunchCommand
+            : settings.DefaultPreLaunchCommand;
+        if (!string.IsNullOrWhiteSpace(preCmd))
+        {
+            Report("Выполнение команды до запуска...", 96);
+            await RunHookCommandAsync(preCmd, gameDir, "Pre-Launch", ct).ConfigureAwait(false);
+        }
+
+        // 8. Refresh auth session (Microsoft DPAPI / Ely.by + authlib-injector) & build JVM + Game arguments
+        Report("Авторизация и подготовка запуска...", 97, account.Username);
+        var authSession = await _authSessionService
+            .PrepareLaunchSessionAsync(account, msg => EmitLauncherLog(msg), ct)
+            .ConfigureAwait(false);
+
+        Report("Запуск Minecraft...", 98, versionMeta.Id);
+        var requestedRamMb = Math.Max(512, instance.Overrides.AllocatedRamMb ?? settings.DefaultRamMb);
+        var ramMb = ClampRamToSystemLimits(requestedRamMb);
+        var winW = instance.Overrides.WindowWidth ?? settings.DefaultWindowWidth;
+        var winH = instance.Overrides.WindowHeight ?? settings.DefaultWindowHeight;
+        var extraJvmArgs = !string.IsNullOrWhiteSpace(instance.Overrides.AdditionalJvmArgs)
+            ? instance.Overrides.AdditionalJvmArgs
+            : settings.DefaultJvmArgs;
+
+        var quickPlayTarget = !string.IsNullOrWhiteSpace(options.QuickPlayServerAddress)
+            ? (options.QuickPlayServerPort is > 0 && options.QuickPlayServerPort != 25565
+                ? $"{options.QuickPlayServerAddress}:{options.QuickPlayServerPort}"
+                : $"{options.QuickPlayServerAddress}:25565")
+            : null;
+
+        var tokens = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["${auth_player_name}"] = authSession.Username,
+            ["${version_name}"] = versionMeta.Id,
+            ["${game_directory}"] = gameDir,
+            ["${assets_root}"] = _pathService.AssetsDirectory,
+            ["${game_assets}"] = gameAssetsPath,
+            ["${assets_index_name}"] = versionMeta.AssetIndex?.Id ?? "legacy",
+            ["${auth_uuid}"] = authSession.Uuid,
+            ["${auth_access_token}"] = authSession.AccessToken,
+            ["${clientid}"] = "0",
+            ["${auth_xuid}"] = authSession.Xuid,
+            ["${user_type}"] = authSession.UserType,
+            ["${user_properties}"] = "{}",
+            ["${version_type}"] = "Wyden",
+            ["${natives_directory}"] = nativesDir,
+            ["${launcher_name}"] = "Wyden",
+            ["${launcher_version}"] = "0.1.0-beta",
+            ["${classpath}"] = string.Join(Path.PathSeparator, classpathEntries),
+            ["${classpath_separator}"] = Path.PathSeparator.ToString(),
+            ["${library_directory}"] = _pathService.LibrariesDirectory,
+            ["${resolution_width}"] = winW.ToString(),
+            ["${resolution_height}"] = winH.ToString(),
+            ["${quickPlayMultiplayer}"] = quickPlayTarget ?? string.Empty
+        };
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = javaExePath,
+            WorkingDirectory = gameDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        // Memory + authlib-injector (-javaagent MUST come before -cp) + user JVM flags
+        var xms = Math.Min(512, Math.Max(256, ramMb / 2));
+        startInfo.ArgumentList.Add($"-Xms{xms}M");
+        startInfo.ArgumentList.Add($"-Xmx{ramMb}M");
+        startInfo.ArgumentList.Add("-Dfile.encoding=UTF-8");
+
+        if (!string.IsNullOrWhiteSpace(authSession.AuthlibInjectorJarPath) &&
+            !string.IsNullOrWhiteSpace(authSession.AuthlibApiUrl))
+        {
+            startInfo.ArgumentList.Add($"-javaagent:{authSession.AuthlibInjectorJarPath}={authSession.AuthlibApiUrl}");
+            if (!string.IsNullOrWhiteSpace(authSession.AuthlibPrefetchedBase64))
+                startInfo.ArgumentList.Add($"-Dauthlibinjector.yggdrasil.prefetched={authSession.AuthlibPrefetchedBase64}");
+            EmitLauncherLog($"Подключён authlib-injector для {authSession.AuthlibApiUrl}.");
+        }
+
+        foreach (var customArg in SplitCommandLineArgs(extraJvmArgs))
+            startInfo.ArgumentList.Add(customArg);
+
+        // Version JVM arguments (1.13+ or legacy fallback)
+        var hasQuickPlay = quickPlayTarget is not null;
+        if (versionMeta.JvmArgs.Count > 0)
+        {
+            foreach (var arg in ExpandArguments(versionMeta.JvmArgs, tokens, hasCustomResolution: true, hasQuickPlayMultiplayer: hasQuickPlay))
+                startInfo.ArgumentList.Add(arg);
+        }
+        else
+        {
+            startInfo.ArgumentList.Add($"-Djava.library.path={nativesDir}");
+            startInfo.ArgumentList.Add("-cp");
+            startInfo.ArgumentList.Add(tokens["${classpath}"]);
+        }
+
+        // Main class
+        startInfo.ArgumentList.Add(versionMeta.MainClass);
+
+        // Game arguments
+        var expandedGameArgs = versionMeta.GameArgs.Count > 0
+            ? ExpandArguments(versionMeta.GameArgs, tokens, hasCustomResolution: !settings.StartFullscreen, hasQuickPlayMultiplayer: hasQuickPlay)
+            : SplitCommandLineArgs(versionMeta.LegacyMinecraftArguments ?? string.Empty)
+                .Select(a => SubstituteTokens(a, tokens))
+                .ToList();
+
+        foreach (var arg in expandedGameArgs)
+            startInfo.ArgumentList.Add(arg);
+
+        if (settings.StartFullscreen && !expandedGameArgs.Contains("--fullscreen"))
+            startInfo.ArgumentList.Add("--fullscreen");
+
+        // Ensure quick-join server arguments work both on 1.20+ and older versions
+        if (!string.IsNullOrWhiteSpace(options.QuickPlayServerAddress))
+        {
+            var alreadyHasQuickPlay = expandedGameArgs.Contains("--quickPlayMultiplayer");
+            if (!alreadyHasQuickPlay)
+            {
+                if (IsVersionAtLeast(baseMeta.Id, 1, 20))
+                {
+                    startInfo.ArgumentList.Add("--quickPlayMultiplayer");
+                    startInfo.ArgumentList.Add(quickPlayTarget!);
+                }
+                else
+                {
+                    startInfo.ArgumentList.Add("--server");
+                    startInfo.ArgumentList.Add(options.QuickPlayServerAddress);
+                    startInfo.ArgumentList.Add("--port");
+                    startInfo.ArgumentList.Add((options.QuickPlayServerPort is > 0 ? options.QuickPlayServerPort.Value : 25565).ToString());
+                }
+            }
+        }
+
+        if (settings.DevVerboseLaunchLogging)
+        {
+            var sanitizedArgs = startInfo.ArgumentList.Select(a =>
+            {
+                var safe = authSession.AccessToken != "0" && a == authSession.AccessToken ? "***REDACTED_TOKEN***" : a;
+                return safe.Contains(' ') ? $"\"{safe}\"" : safe;
+            });
+            EmitLauncherLog($"[JVM] {javaExePath} {string.Join(' ', sanitizedArgs)}");
+        }
+
+        // 8.5. Apply shared settings sync (safe line-by-line options.txt merge + servers.dat) before starting the process
+        if (instance.SyncSettingsEnabled)
+        {
+            try
+            {
+                var syncProfile = await _settingsStore.LoadSyncProfileAsync(ct).ConfigureAwait(false);
+                await _settingsSync.ApplyToInstanceAsync(instance, syncProfile, ct).ConfigureAwait(false);
+                EmitLauncherLog("Синхронизация настроек применена (options.txt / servers.dat).");
+            }
+            catch (Exception ex)
+            {
+                EmitLauncherLog($"Предупреждение синхронизации настроек: {ex.Message}", GameLogLevel.Warn);
+            }
+        }
+
+        // 9. Start Minecraft process and wire live stdout/stderr streaming
+        var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
+        if (!process.Start())
+            throw new InvalidOperationException("Не удалось запустить процесс javaw.exe.");
+
+        var startedAt = DateTimeOffset.UtcNow;
+        _userKilledInstances.TryRemove(instance.Id, out _);
+        _runningProcesses[instance.Id] = process;
+        EmitLauncherLog($"Процесс Minecraft запущен (PID {process.Id}).");
+        Report("Игра запущена", 100, $"PID {process.Id}");
+
+        // Persist LastPlayedAt, instance.json manifest, presence & LaunchHistory row
+        instance.LastPlayedAt = startedAt;
+        _ = _instanceRepository.UpsertInstanceAsync(instance);
+        _ = _manifestService.SaveAsync(instance);
+        _ = _presenceService.UpdatePresenceAsync(new PresenceState(
+            string.IsNullOrWhiteSpace(options.QuickPlayServerAddress) ? PresenceActivityKind.PlayingInstance : PresenceActivityKind.PlayingServer,
+            instance.Name,
+            instance.MinecraftVersion,
+            options.QuickPlayServerAddress));
+        var historyId = await InsertLaunchHistoryAsync(instance.Id, account.Id, startedAt).ConfigureAwait(false);
+
+        process.OutputDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                EmitGameLog("STDOUT", e.Data);
+        };
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is not null)
+                EmitGameLog("STDERR", e.Data);
+        };
+
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var postCmd = !string.IsNullOrWhiteSpace(instance.Overrides.PostExitCommand)
+            ? instance.Overrides.PostExitCommand
+            : settings.DefaultPostExitCommand;
+
+        process.Exited += (_, _) =>
+        {
+            _runningProcesses.TryRemove(instance.Id, out _);
+            var wasKilledByUser = _userKilledInstances.TryRemove(instance.Id, out _);
+            var exitCode = 0;
+            try { exitCode = process.ExitCode; } catch { /* ignore */ }
+            var endedAt = DateTimeOffset.UtcNow;
+            var duration = endedAt - startedAt;
+            var isCrash = DetectRealCrash(gameDir, startedAt, exitCode, wasKilledByUser);
+
+            var level = isCrash ? GameLogLevel.Error : GameLogLevel.Launcher;
+            var suffix = wasKilledByUser
+                ? " (остановлено пользователем)"
+                : (!isCrash && exitCode != 0 ? " (окно закрыто)" : string.Empty);
+            EmitLauncherLog($"Процесс Minecraft завершился с кодом {exitCode}{suffix} (сессия: {(int)duration.TotalMinutes} мин {duration.Seconds} сек).", level);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _presenceService.UpdatePresenceAsync(new PresenceState(PresenceActivityKind.InLauncher)).ConfigureAwait(false);
+                    instance.TotalPlaySeconds += Math.Max(0, (long)duration.TotalSeconds);
+                    await _instanceRepository.UpsertInstanceAsync(instance).ConfigureAwait(false);
+                    await _manifestService.SaveAsync(instance).ConfigureAwait(false);
+                    if (historyId > 0)
+                        await UpdateLaunchHistoryExitAsync(historyId, endedAt, exitCode, isCrash).ConfigureAwait(false);
+
+                    if (instance.SyncSettingsEnabled)
+                    {
+                        var syncProfile = await _settingsStore.LoadSyncProfileAsync(CancellationToken.None).ConfigureAwait(false);
+                        await _settingsSync.PullFromInstanceAsync(instance, syncProfile, CancellationToken.None).ConfigureAwait(false);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(postCmd))
+                        await RunHookCommandAsync(postCmd, gameDir, "Post-Exit", CancellationToken.None).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Ignore post-exit persistence errors
+                }
+            });
+
+            process.Dispose();
+            GameExited?.Invoke(this, new GameExitedEventArgs(instance.Id, exitCode, duration, wasKilledByUser, isCrash));
+        };
+    }
+
+    private async Task<string> ResolveJavaExecutableAsync(
+        Instance instance,
+        int requiredMajor,
+        IProgress<double> downloadProgress,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(instance.Overrides.JavaExecutablePath) && File.Exists(instance.Overrides.JavaExecutablePath))
+            return instance.Overrides.JavaExecutablePath;
+
+        if (!string.IsNullOrWhiteSpace(_settingsStore.Current.CustomJavaPath) && File.Exists(_settingsStore.Current.CustomJavaPath))
+            return _settingsStore.Current.CustomJavaPath;
+
+        var runtime = await _javaManager.EnsureJavaMajorVersionAsync(requiredMajor, downloadProgress, ct).ConfigureAwait(false);
+        return runtime.ExecutablePath;
+    }
+
+    private async Task RunHookCommandAsync(string commandLine, string workingDir, string label, CancellationToken ct)
+    {
+        try
+        {
+            EmitLauncherLog($"[{label}] {commandLine}");
+            using var proc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c {commandLine}",
+                    WorkingDirectory = workingDir,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                }
+            };
+            if (proc.Start())
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(30));
+                await proc.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            EmitLauncherLog($"[{label}] Ошибка выполнения команды: {ex.Message}", GameLogLevel.Warn);
+        }
+    }
+
+    private void ValidateFreeDiskSpace(string targetPath)
+    {
+        try
+        {
+            var root = Path.GetPathRoot(Path.GetFullPath(targetPath));
+            if (string.IsNullOrWhiteSpace(root))
+                return;
+
+            var drive = new DriveInfo(root);
+            if (!drive.IsReady)
+                return;
+
+            var freeMb = drive.AvailableFreeSpace / (1024L * 1024L);
+            if (freeMb < 150)
+            {
+                throw new InvalidOperationException(
+                    $"Недостаточно свободного места на диске {drive.Name} (осталось {freeMb} МБ). Освободите минимум 500 МБ перед запуском Minecraft.");
+            }
+
+            if (freeMb < 1024)
+            {
+                EmitLauncherLog(
+                    $"Внимание: на диске {drive.Name} осталось мало свободного места ({freeMb} МБ).",
+                    GameLogLevel.Warn);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Ignore DriveInfo errors on virtual/network paths
+        }
+    }
+
+    private int ClampRamToSystemLimits(int requestedRamMb)
+    {
+        try
+        {
+            var totalBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+            if (totalBytes <= 0)
+                return requestedRamMb;
+
+            var totalMb = (int)(totalBytes / (1024L * 1024L));
+            if (totalMb < 2048)
+                return Math.Min(requestedRamMb, 1024);
+
+            var osReserveMb = Math.Clamp(totalMb / 6, 1024, 2048);
+            var safeMaxMb = Math.Max(1024, totalMb - osReserveMb);
+            if (requestedRamMb > safeMaxMb)
+            {
+                EmitLauncherLog(
+                    $"Выделено {requestedRamMb} МБ ОЗУ при {totalMb} МБ на ПК — автоматически ограничено до {safeMaxMb} МБ для стабильного запуска.",
+                    GameLogLevel.Warn);
+                return safeMaxMb;
+            }
+        }
+        catch
+        {
+            // Keep requested RAM if memory info is unavailable
+        }
+
+        return requestedRamMb;
+    }
+
+    private void EmitLauncherLog(string message, GameLogLevel level = GameLogLevel.Launcher)
+    {
+        var line = new GameLogLine(DateTimeOffset.Now, "WYDEN", $"[Wyden] {message}", level);
+        AppendAndBroadcast(line);
+    }
+
+    private void EmitGameLog(string stream, string rawLine)
+    {
+        var level = ClassifyLogLevel(stream, rawLine);
+        var line = new GameLogLine(DateTimeOffset.Now, stream, rawLine, level);
+        AppendAndBroadcast(line);
+    }
+
+    private void AppendAndBroadcast(GameLogLine line)
+    {
+        lock (_logsLock)
+        {
+            _recentLogs.Add(line);
+            if (_recentLogs.Count > MaxBufferedLogs)
+                _recentLogs.RemoveRange(0, _recentLogs.Count - MaxBufferedLogs);
+        }
+
+        LogReceived?.Invoke(this, line);
+    }
+
+    private static GameLogLevel ClassifyLogLevel(string stream, string line)
+    {
+        if (stream == "STDERR" ||
+            line.Contains("/ERROR]", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("/FATAL]", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("Exception", StringComparison.Ordinal) ||
+            line.Contains("Error:", StringComparison.OrdinalIgnoreCase))
+            return GameLogLevel.Error;
+
+        if (line.Contains("/WARN]", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("WARNING", StringComparison.OrdinalIgnoreCase))
+            return GameLogLevel.Warn;
+
+        return GameLogLevel.Info;
+    }
+
+    private async Task<long> InsertLaunchHistoryAsync(string instanceId, string accountId, DateTimeOffset startedAt)
+    {
+        try
+        {
+            await using var conn = new SqliteConnection(_database.ConnectionString);
+            await conn.OpenAsync().ConfigureAwait(false);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO launch_history(instance_id, account_id, started_at, crashed)
+                VALUES ($inst, $acc, $started, 0);
+                SELECT last_insert_rowid();
+                """;
+            cmd.Parameters.AddWithValue("$inst", instanceId);
+            cmd.Parameters.AddWithValue("$acc", accountId);
+            cmd.Parameters.AddWithValue("$started", startedAt.ToString("O"));
+            var res = await cmd.ExecuteScalarAsync().ConfigureAwait(false);
+            return Convert.ToInt64(res);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private async Task UpdateLaunchHistoryExitAsync(long historyId, DateTimeOffset endedAt, int exitCode, bool isCrash)
+    {
+        await using var conn = new SqliteConnection(_database.ConnectionString);
+        await conn.OpenAsync().ConfigureAwait(false);
+        await using var cmd = conn.CreateCommand();
+        cmd.CommandText = """
+            UPDATE launch_history
+            SET ended_at = $ended, exit_code = $code, crashed = $crashed
+            WHERE id = $id;
+            """;
+        cmd.Parameters.AddWithValue("$ended", endedAt.ToString("O"));
+        cmd.Parameters.AddWithValue("$code", exitCode);
+        cmd.Parameters.AddWithValue("$crashed", isCrash ? 1 : 0);
+        cmd.Parameters.AddWithValue("$id", historyId);
+        await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Отличает реальный краш игры от штатного закрытия окна (в том числе Alt+F4 / WM_CLOSE / кнопки «Остановить»).
+    /// </summary>
+    private bool DetectRealCrash(string gameDir, DateTimeOffset startedAt, int exitCode, bool wasKilledByUser)
+    {
+        if (wasKilledByUser || exitCode == 0)
+            return false;
+
+        // 1. Свежий файл crash-report за текущую сессию — однозначный краш.
+        try
+        {
+            var crashDir = Path.Combine(gameDir, "crash-reports");
+            if (Directory.Exists(crashDir))
+            {
+                var threshold = startedAt.UtcDateTime.AddSeconds(-2);
+                foreach (var file in Directory.EnumerateFiles(crashDir, "crash-*.txt"))
+                {
+                    if (File.GetLastWriteTimeUtc(file) >= threshold)
+                        return true;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore IO probe issues
+        }
+
+        // 2. Анализируем хвост буфера логов текущей сессии и latest.log.
+        var tailLines = new List<string>(80);
+        lock (_logsLock)
+        {
+            var startIdx = Math.Max(0, _recentLogs.Count - 80);
+            for (var i = startIdx; i < _recentLogs.Count; i++)
+            {
+                if (_recentLogs[i].Stream is "STDOUT" or "STDERR")
+                    tailLines.Add(_recentLogs[i].Line);
+            }
+        }
+
+        if (tailLines.Count == 0)
+        {
+            try
+            {
+                var latestLog = Path.Combine(gameDir, "logs", "latest.log");
+                if (File.Exists(latestLog))
+                    tailLines.AddRange(File.ReadLines(latestLog).TakeLast(80));
+            }
+            catch
+            {
+                // Ignore
+            }
+        }
+
+        var hasFatalMarker = tailLines.Any(line =>
+            line.Contains("---- Minecraft Crash Report ----", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("Game crashed!", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("OutOfMemoryError", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("MixinApplyError", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("ModResolutionException", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("UnsatisfiedLinkError", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("EXCEPTION_ACCESS_VIOLATION", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("A fatal error has been detected by the Java Runtime Environment", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("Incompatible mods found!", StringComparison.OrdinalIgnoreCase));
+
+        if (hasFatalMarker)
+            return true;
+
+        var hasCleanShutdown = tailLines.TakeLast(25).Any(line =>
+            line.Contains("Stopping!", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("Stopping server", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("Sound engine shutting down", StringComparison.OrdinalIgnoreCase));
+
+        if (hasCleanShutdown)
+            return false;
+
+        // 3. Типичные коды ручного закрытия окна Windows (Alt+F4 / WM_CLOSE / Ctrl+C / закрытие процесса):
+        // -1 (0xFFFFFFFF), -1073741510 (0xC000013A STATUS_CONTROL_C_EXIT), -805306369 (0xCFFFFFFF), 130 (SIGINT), 143 (SIGTERM), 255.
+        if (exitCode is -1 or -1073741510 or -805306369 or 130 or 143 or 255)
+            return false;
+
+        return true;
+    }
+
+    private static void ExtractNatives(List<(string JarPath, IReadOnlyList<string> Excludes)> nativeJars, string nativesDir)
+    {
+        foreach (var (jarPath, excludes) in nativeJars)
+        {
+            if (!File.Exists(jarPath)) continue;
+            try
+            {
+                using var zip = ZipFile.OpenRead(jarPath);
+                foreach (var entry in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(entry.Name))
+                        continue;
+
+                    var normalized = entry.FullName.Replace('\\', '/');
+                    if (normalized.StartsWith("META-INF/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    if (excludes.Any(ex => normalized.StartsWith(ex, StringComparison.OrdinalIgnoreCase)))
+                        continue;
+
+                    var targetPath = Path.Combine(nativesDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+                    var parent = Path.GetDirectoryName(targetPath);
+                    if (!string.IsNullOrWhiteSpace(parent))
+                        Directory.CreateDirectory(parent);
+
+                    if (!File.Exists(targetPath) || new FileInfo(targetPath).Length != entry.Length)
+                        entry.ExtractToFile(targetPath, overwrite: true);
+                }
+            }
+            catch
+            {
+                // Ignore non-critical locked native dlls already extracted
+            }
+        }
+    }
+
+    private static (List<DownloadTaskItem> Tasks, bool IsVirtual, bool MapToResources, Dictionary<string, string> KeyToHash) ParseAssetIndex(
+        string json,
+        string assetsDir)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var isVirtual = root.TryGetProperty("virtual", out var vp) && vp.ValueKind == JsonValueKind.True;
+        var mapToResources = root.TryGetProperty("map_to_resources", out var mp) && mp.ValueKind == JsonValueKind.True;
+
+        var tasks = new List<DownloadTaskItem>();
+        var seenHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var keyToHash = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (root.TryGetProperty("objects", out var objects) && objects.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in objects.EnumerateObject())
+            {
+                var hash = prop.Value.GetProperty("hash").GetString();
+                var size = prop.Value.TryGetProperty("size", out var sp) ? sp.GetInt64() : 0;
+                if (string.IsNullOrWhiteSpace(hash) || hash.Length < 2)
+                    continue;
+
+                keyToHash[prop.Name] = hash;
+                if (!seenHashes.Add(hash))
+                    continue;
+
+                var prefix = hash[..2];
+                var destPath = Path.Combine(assetsDir, "objects", prefix, hash);
+                tasks.Add(new DownloadTaskItem
+                {
+                    Title = prop.Name,
+                    Url = $"{ResourcesBaseUrl}/{prefix}/{hash}",
+                    DestinationPath = destPath,
+                    ExpectedSha1 = hash,
+                    TotalBytes = size
+                });
+            }
+        }
+
+        return (tasks, isVirtual, mapToResources, keyToHash);
+    }
+
+    private static void MaterializeLegacyAssets(string assetsDir, string targetDir, Dictionary<string, string> keyToHash)
+    {
+        Directory.CreateDirectory(targetDir);
+        foreach (var (key, hash) in keyToHash)
+        {
+            var src = Path.Combine(assetsDir, "objects", hash[..2], hash);
+            if (!File.Exists(src)) continue;
+
+            var dst = Path.Combine(targetDir, key.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(dst)) continue;
+
+            var parent = Path.GetDirectoryName(dst);
+            if (!string.IsNullOrWhiteSpace(parent))
+                Directory.CreateDirectory(parent);
+
+            File.Copy(src, dst, overwrite: false);
+        }
+    }
+
+    // --- Mojang / Mod Loader JSON Parsing, inheritsFrom Merging & Rule Evaluation ---
+
+    private sealed record ArtifactInfo(string Path, string Url, string? Sha1, long Size);
+    private sealed record AssetIndexInfo(string Id, string Url, string? Sha1, long Size);
+    private sealed record RuleInfo(string Action, string? OsName, string? OsArch, string? OsVersion, Dictionary<string, bool>? Features);
+    private sealed record ArgEntry(IReadOnlyList<string> Values, IReadOnlyList<RuleInfo> Rules);
+    private sealed record LibraryInfo(
+        string? MavenName,
+        ArtifactInfo? Artifact,
+        ArtifactInfo? WindowsNativeArtifact,
+        IReadOnlyList<RuleInfo> Rules,
+        IReadOnlyList<string> ExtractExcludes,
+        bool IsClientRequired);
+
+    private sealed record VersionMetadata(
+        string Id,
+        string MainClass,
+        int RequiredJavaMajor,
+        bool HasExplicitJavaVersion,
+        string? ClientJarUrl,
+        string? ClientJarSha1,
+        long ClientJarSize,
+        AssetIndexInfo? AssetIndex,
+        IReadOnlyList<LibraryInfo> Libraries,
+        IReadOnlyList<ArgEntry> JvmArgs,
+        IReadOnlyList<ArgEntry> GameArgs,
+        string? LegacyMinecraftArguments);
+
+    private static VersionMetadata MergeWithParent(VersionMetadata parent, VersionMetadata child)
+    {
+        // Child libraries take precedence over parent libraries with the same group:artifact[:classifier]
+        // (crucial for Fabric's newer ASM and Forge/NeoForge's overridden libs)
+        var mergedLibs = new List<LibraryInfo>();
+        var seenArtifactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddLibrary(LibraryInfo lib)
+        {
+            if (lib.Artifact is not null && lib.WindowsNativeArtifact is null && !string.IsNullOrWhiteSpace(lib.MavenName))
+            {
+                var dedupKey = MavenArtifactHelper.GetDeduplicationKey(lib.MavenName);
+                if (!string.IsNullOrWhiteSpace(dedupKey) && !seenArtifactKeys.Add(dedupKey))
+                    return;
+            }
+
+            mergedLibs.Add(lib);
+        }
+
+        foreach (var lib in child.Libraries) AddLibrary(lib);
+        foreach (var lib in parent.Libraries) AddLibrary(lib);
+
+        var mergedJvm = new List<ArgEntry>();
+        if (parent.JvmArgs.Count > 0 || child.JvmArgs.Count > 0)
+        {
+            if (parent.JvmArgs.Count > 0)
+            {
+                mergedJvm.AddRange(parent.JvmArgs);
+            }
+            else
+            {
+                // Base version was legacy (no arguments.jvm), but child added JVM args:
+                // synthesize standard natives + classpath args so JVM can still launch!
+                mergedJvm.Add(new ArgEntry(["-Djava.library.path=${natives_directory}"], []));
+                mergedJvm.Add(new ArgEntry(["-cp", "${classpath}"], []));
+            }
+
+            mergedJvm.AddRange(child.JvmArgs);
+        }
+
+        var mergedGame = new List<ArgEntry>();
+        if (parent.GameArgs.Count > 0 || child.GameArgs.Count > 0)
+        {
+            mergedGame.AddRange(parent.GameArgs);
+            mergedGame.AddRange(child.GameArgs);
+        }
+
+        var mergedLegacy = !string.IsNullOrWhiteSpace(child.LegacyMinecraftArguments)
+            ? child.LegacyMinecraftArguments
+            : parent.LegacyMinecraftArguments;
+
+        var javaMajor = child.HasExplicitJavaVersion
+            ? Math.Max(parent.RequiredJavaMajor, child.RequiredJavaMajor)
+            : parent.RequiredJavaMajor;
+
+        return new VersionMetadata(
+            Id: string.IsNullOrWhiteSpace(child.Id) ? parent.Id : child.Id,
+            MainClass: string.IsNullOrWhiteSpace(child.MainClass) ? parent.MainClass : child.MainClass,
+            RequiredJavaMajor: javaMajor,
+            HasExplicitJavaVersion: parent.HasExplicitJavaVersion || child.HasExplicitJavaVersion,
+            ClientJarUrl: child.ClientJarUrl ?? parent.ClientJarUrl,
+            ClientJarSha1: child.ClientJarSha1 ?? parent.ClientJarSha1,
+            ClientJarSize: child.ClientJarSize > 0 ? child.ClientJarSize : parent.ClientJarSize,
+            AssetIndex: child.AssetIndex ?? parent.AssetIndex,
+            Libraries: mergedLibs,
+            JvmArgs: mergedJvm,
+            GameArgs: mergedGame,
+            LegacyMinecraftArguments: mergedLegacy);
+    }
+
+    private static bool RequiresVanillaClientJarOnClasspath(VersionMetadata meta)
+    {
+        // Modern Forge (1.13+ ModLauncher / 1.17+ BootstrapLauncher / 1.21+ ForgeBootstrap)
+        // and NeoForge load the processor-patched Minecraft client JAR from libraries/.
+        // Adding vanilla client.jar to -cp causes duplicate module / SecureJarHandler failures.
+        if (meta.MainClass.Equals("cpw.mods.bootstraplauncher.BootstrapLauncher", StringComparison.Ordinal) ||
+            meta.MainClass.Equals("net.minecraftforge.bootstrap.ForgeBootstrap", StringComparison.Ordinal) ||
+            meta.MainClass.Equals("cpw.mods.modlauncher.Launcher", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static VersionMetadata ParseVersionMetadata(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var id = root.TryGetProperty("id", out var idProp) ? idProp.GetString() ?? "unknown" : "unknown";
+        var mainClass = root.TryGetProperty("mainClass", out var mcProp)
+            ? mcProp.GetString() ?? "net.minecraft.client.main.Main"
+            : string.Empty;
+
+        var javaMajor = 8;
+        var hasExplicitJava = false;
+        if (root.TryGetProperty("javaVersion", out var jv) && jv.TryGetProperty("majorVersion", out var mv))
+        {
+            javaMajor = mv.GetInt32();
+            hasExplicitJava = true;
+        }
+
+        string? clientUrl = null;
+        string? clientSha1 = null;
+        long clientSize = 0;
+        if (root.TryGetProperty("downloads", out var dl) && dl.TryGetProperty("client", out var clientDl))
+        {
+            clientUrl = clientDl.TryGetProperty("url", out var u) ? u.GetString() : null;
+            clientSha1 = clientDl.TryGetProperty("sha1", out var s) ? s.GetString() : null;
+            clientSize = clientDl.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
+        }
+
+        AssetIndexInfo? assetIndex = null;
+        if (root.TryGetProperty("assetIndex", out var ai))
+        {
+            assetIndex = new AssetIndexInfo(
+                ai.GetProperty("id").GetString() ?? "legacy",
+                ai.GetProperty("url").GetString() ?? string.Empty,
+                ai.TryGetProperty("sha1", out var s) ? s.GetString() : null,
+                ai.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0);
+        }
+
+        var libraries = new List<LibraryInfo>();
+        if (root.TryGetProperty("libraries", out var libs) && libs.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var libEl in libs.EnumerateArray())
+            {
+                var rules = ParseRules(libEl);
+                var mavenName = libEl.TryGetProperty("name", out var mavenNameProp) ? mavenNameProp.GetString() : null;
+                var isClientRequired = !libEl.TryGetProperty("clientreq", out var crProp) || crProp.ValueKind != JsonValueKind.False;
+
+                ArtifactInfo? artifact = null;
+                ArtifactInfo? winNative = null;
+
+                if (libEl.TryGetProperty("downloads", out var libDl))
+                {
+                    if (libDl.TryGetProperty("artifact", out var artEl))
+                        artifact = ParseArtifact(artEl);
+
+                    if (libEl.TryGetProperty("natives", out var natMap) &&
+                        natMap.TryGetProperty("windows", out var winKeyProp))
+                    {
+                        var winKey = (winKeyProp.GetString() ?? string.Empty).Replace("${arch}", "64");
+                        if (libDl.TryGetProperty("classifiers", out var classifiers) &&
+                            classifiers.TryGetProperty(winKey, out var natArtEl))
+                        {
+                            winNative = ParseArtifact(natArtEl);
+                        }
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(mavenName))
+                {
+                    // Fabric profile JSON & legacy Forge versionInfo put name + url + sha1 + size at top level
+                    var relPath = MavenArtifactHelper.ToRelativePath(mavenName);
+                    var baseUrl = libEl.TryGetProperty("url", out var urlProp) ? urlProp.GetString() : null;
+                    var sha1 = libEl.TryGetProperty("sha1", out var shaProp) ? shaProp.GetString() : null;
+                    var size = libEl.TryGetProperty("size", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number
+                        ? sizeProp.GetInt64()
+                        : 0;
+
+                    if (!string.IsNullOrWhiteSpace(relPath))
+                    {
+                        var fullUrl = MavenArtifactHelper.NormalizeMavenUrl(baseUrl, relPath);
+                        artifact = new ArtifactInfo(relPath, fullUrl, sha1, size);
+                    }
+                }
+
+                var excludes = new List<string>();
+                if (libEl.TryGetProperty("extract", out var extEl) &&
+                    extEl.TryGetProperty("exclude", out var excEl) &&
+                    excEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var ex in excEl.EnumerateArray())
+                    {
+                        var val = ex.GetString();
+                        if (!string.IsNullOrWhiteSpace(val)) excludes.Add(val);
+                    }
+                }
+
+                libraries.Add(new LibraryInfo(mavenName, artifact, winNative, rules, excludes, isClientRequired));
+            }
+        }
+
+        var jvmArgs = new List<ArgEntry>();
+        var gameArgs = new List<ArgEntry>();
+        if (root.TryGetProperty("arguments", out var argsEl))
+        {
+            if (argsEl.TryGetProperty("jvm", out var jvmEl) && jvmEl.ValueKind == JsonValueKind.Array)
+                jvmArgs.AddRange(ParseArgArray(jvmEl));
+            if (argsEl.TryGetProperty("game", out var gameEl) && gameEl.ValueKind == JsonValueKind.Array)
+                gameArgs.AddRange(ParseArgArray(gameEl));
+        }
+
+        var legacyArgs = root.TryGetProperty("minecraftArguments", out var legacyProp)
+            ? legacyProp.GetString()
+            : null;
+
+        return new VersionMetadata(
+            id,
+            mainClass,
+            javaMajor,
+            hasExplicitJava,
+            clientUrl,
+            clientSha1,
+            clientSize,
+            assetIndex,
+            libraries,
+            jvmArgs,
+            gameArgs,
+            legacyArgs);
+    }
+
+    private static ArtifactInfo? ParseArtifact(JsonElement el)
+    {
+        var path = el.TryGetProperty("path", out var p) ? p.GetString() : null;
+        var url = el.TryGetProperty("url", out var u) ? u.GetString() : null;
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var sha1 = el.TryGetProperty("sha1", out var s) ? s.GetString() : null;
+        var size = el.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
+        return new ArtifactInfo(path, url ?? string.Empty, sha1, size);
+    }
+
+    private static List<ArgEntry> ParseArgArray(JsonElement array)
+    {
+        var result = new List<ArgEntry>();
+        foreach (var el in array.EnumerateArray())
+        {
+            if (el.ValueKind == JsonValueKind.String)
+            {
+                var s = el.GetString();
+                if (!string.IsNullOrWhiteSpace(s))
+                    result.Add(new ArgEntry([s], []));
+            }
+            else if (el.ValueKind == JsonValueKind.Object)
+            {
+                var rules = ParseRules(el);
+                var vals = new List<string>();
+                if (el.TryGetProperty("value", out var valProp))
+                {
+                    if (valProp.ValueKind == JsonValueKind.String)
+                    {
+                        var s = valProp.GetString();
+                        if (!string.IsNullOrWhiteSpace(s)) vals.Add(s);
+                    }
+                    else if (valProp.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in valProp.EnumerateArray())
+                        {
+                            var s = item.GetString();
+                            if (!string.IsNullOrWhiteSpace(s)) vals.Add(s);
+                        }
+                    }
+                }
+
+                if (vals.Count > 0)
+                    result.Add(new ArgEntry(vals, rules));
+            }
+        }
+
+        return result;
+    }
+
+    private static List<RuleInfo> ParseRules(JsonElement parent)
+    {
+        var rules = new List<RuleInfo>();
+        if (!parent.TryGetProperty("rules", out var rulesEl) || rulesEl.ValueKind != JsonValueKind.Array)
+            return rules;
+
+        foreach (var r in rulesEl.EnumerateArray())
+        {
+            var action = r.TryGetProperty("action", out var actProp) ? actProp.GetString() ?? "allow" : "allow";
+            string? osName = null;
+            string? osArch = null;
+            string? osVer = null;
+
+            if (r.TryGetProperty("os", out var osEl) && osEl.ValueKind == JsonValueKind.Object)
+            {
+                osName = osEl.TryGetProperty("name", out var n) ? n.GetString() : null;
+                osArch = osEl.TryGetProperty("arch", out var a) ? a.GetString() : null;
+                osVer = osEl.TryGetProperty("version", out var v) ? v.GetString() : null;
+            }
+
+            Dictionary<string, bool>? features = null;
+            if (r.TryGetProperty("features", out var featEl) && featEl.ValueKind == JsonValueKind.Object)
+            {
+                features = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                foreach (var prop in featEl.EnumerateObject())
+                    features[prop.Name] = prop.Value.ValueKind == JsonValueKind.True;
+            }
+
+            rules.Add(new RuleInfo(action, osName, osArch, osVer, features));
+        }
+
+        return rules;
+    }
+
+    private static bool EvaluateRules(IReadOnlyList<RuleInfo> rules, bool hasCustomResolution, bool hasQuickPlayMultiplayer)
+    {
+        if (rules.Count == 0)
+            return true;
+
+        var allowed = false;
+        var winVersion = Environment.OSVersion.Version.ToString();
+
+        foreach (var rule in rules)
+        {
+            var matches = true;
+
+            if (!string.IsNullOrWhiteSpace(rule.OsName) &&
+                !string.Equals(rule.OsName, "windows", StringComparison.OrdinalIgnoreCase))
+                matches = false;
+
+            if (matches && !string.IsNullOrWhiteSpace(rule.OsArch) &&
+                string.Equals(rule.OsArch, "x86", StringComparison.OrdinalIgnoreCase))
+                matches = false;
+
+            if (matches && !string.IsNullOrWhiteSpace(rule.OsVersion))
+            {
+                try
+                {
+                    if (!Regex.IsMatch(winVersion, rule.OsVersion))
+                        matches = false;
+                }
+                catch
+                {
+                    // Ignore malformed regex
+                }
+            }
+
+            if (matches && rule.Features is not null)
+            {
+                foreach (var (feat, expected) in rule.Features)
+                {
+                    var actual = feat.ToLowerInvariant() switch
+                    {
+                        "has_custom_resolution" => hasCustomResolution,
+                        "is_quick_play_multiplayer" => hasQuickPlayMultiplayer,
+                        _ => false
+                    };
+                    if (actual != expected)
+                    {
+                        matches = false;
+                        break;
+                    }
+                }
+            }
+
+            if (matches)
+                allowed = string.Equals(rule.Action, "allow", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return allowed;
+    }
+
+    private static List<string> ExpandArguments(
+        IReadOnlyList<ArgEntry> entries,
+        Dictionary<string, string> tokens,
+        bool hasCustomResolution,
+        bool hasQuickPlayMultiplayer)
+    {
+        var result = new List<string>();
+        foreach (var entry in entries)
+        {
+            if (!EvaluateRules(entry.Rules, hasCustomResolution, hasQuickPlayMultiplayer))
+                continue;
+
+            foreach (var raw in entry.Values)
+            {
+                var replaced = SubstituteTokens(raw, tokens);
+                result.Add(replaced);
+            }
+        }
+
+        return result;
+    }
+
+    private static string SubstituteTokens(string input, Dictionary<string, string> tokens)
+    {
+        var output = input;
+        foreach (var (key, val) in tokens)
+        {
+            if (output.Contains(key, StringComparison.Ordinal))
+                output = output.Replace(key, val, StringComparison.Ordinal);
+        }
+
+        return output;
+    }
+
+    private static List<string> SplitCommandLineArgs(string input)
+    {
+        var args = new List<string>();
+        if (string.IsNullOrWhiteSpace(input))
+            return args;
+
+        var current = new StringBuilder();
+        var inQuotes = false;
+        foreach (var ch in input)
+        {
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+            }
+            else if (char.IsWhiteSpace(ch) && !inQuotes)
+            {
+                if (current.Length > 0)
+                {
+                    args.Add(current.ToString());
+                    current.Clear();
+                }
+            }
+            else
+            {
+                current.Append(ch);
+            }
+        }
+
+        if (current.Length > 0)
+            args.Add(current.ToString());
+
+        return args;
+    }
+
+    private static bool IsVersionAtLeast(string versionId, int targetMajor, int targetMinor)
+    {
+        var parts = versionId.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 && int.TryParse(parts[0], out var maj) && int.TryParse(parts[1], out var min))
+            return maj > targetMajor || (maj == targetMajor && min >= targetMinor);
+
+        // Snapshots like 24w.. / 25w.. are 1.20.5+
+        return versionId.Contains('w');
+    }
+}

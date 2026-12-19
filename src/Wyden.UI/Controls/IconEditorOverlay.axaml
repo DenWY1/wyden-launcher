@@ -1,0 +1,380 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Controls.IconEditorOverlay"
+             x:DataType="vm:IconEditorViewModel"
+             IsVisible="{Binding IsOpen}">
+
+    <Grid>
+        <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+
+        <Border Background="{DynamicResource BgSurface}"
+                BorderBrush="{DynamicResource BorderDefault}"
+                BorderThickness="1"
+                Width="880"
+                Height="648"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                CornerRadius="14">
+            <Grid RowDefinitions="Auto,*,Auto">
+
+                <!-- Шапка -->
+                <Border Grid.Row="0"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,0,1"
+                        Padding="24,16,18,16">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding Title}"
+                                   FontSize="19"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="1"
+                                Classes="ghost"
+                                Width="36"
+                                Height="36"
+                                MinHeight="36"
+                                Padding="0"
+                                Command="{Binding CloseCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- Тело: слева превью + действия, справа вкладки (Блоки / Предметы / Из модов) -->
+                <Grid Grid.Row="1" ColumnDefinitions="236,*">
+
+                    <!-- Левая панель превью -->
+                    <Border Grid.Column="0"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,0,1,0"
+                            Padding="22,22,22,20">
+                        <StackPanel Spacing="14" HorizontalAlignment="Stretch">
+                            <Border Width="148"
+                                    Height="148"
+                                    CornerRadius="18"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    ClipToBounds="True"
+                                    HorizontalAlignment="Center">
+                                <Image Source="{Binding PreviewImage}"
+                                       Stretch="UniformToFill"
+                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                            </Border>
+
+                            <TextBlock Text="{Binding SelectedIconLabel}"
+                                       FontSize="13.5"
+                                       FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       HorizontalAlignment="Center"
+                                       TextAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="190" />
+
+                            <!-- Масштабы в списке / плитке / панели -->
+                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,2,0,0">
+                                <Border Width="40" Height="40" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1">
+                                    <Image Source="{Binding PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                </Border>
+                                <Border Width="30" Height="30" CornerRadius="6" ClipToBounds="True" VerticalAlignment="Center" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1">
+                                    <Image Source="{Binding PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                </Border>
+                                <Border Width="22" Height="22" CornerRadius="5" ClipToBounds="True" VerticalAlignment="Center" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1">
+                                    <Image Source="{Binding PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                </Border>
+                            </StackPanel>
+
+                            <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,6" />
+
+                            <StackPanel Spacing="8">
+                                <Button HorizontalAlignment="Stretch"
+                                        MinHeight="40"
+                                        Command="{Binding RandomizeCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Instances.CreateRandomIcon}" FontSize="14" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button HorizontalAlignment="Stretch"
+                                        MinHeight="40"
+                                        Command="{Binding UploadCustomFileCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconUpload}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.IconEditor.CustomFile}" FontSize="14" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Правая область: вкладки + поиск + прокручиваемая сетка -->
+                    <Grid Grid.Column="1" RowDefinitions="Auto,*">
+
+                        <!-- Вкладки + строка поиска -->
+                        <Border Grid.Row="0"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="20,14,20,14">
+                            <Grid ColumnDefinitions="*,196" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button Classes="chip"
+                                            Classes.selected="{Binding IsTabBlocks}"
+                                            MinHeight="38"
+                                            Padding="14,0"
+                                            Command="{Binding SelectTabCommand}"
+                                            CommandParameter="0">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconBox}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.IconEditor.TabBlocks}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Classes="chip"
+                                            Classes.selected="{Binding IsTabItems}"
+                                            MinHeight="38"
+                                            Padding="14,0"
+                                            Command="{Binding SelectTabCommand}"
+                                            CommandParameter="1">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconSparkles}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.IconEditor.TabItems}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Classes="chip"
+                                            Classes.selected="{Binding IsTabModIcons}"
+                                            MinHeight="38"
+                                            Padding="14,0"
+                                            Command="{Binding SelectTabCommand}"
+                                            CommandParameter="2">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.IconEditor.TabMods}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <TextBox Grid.Column="1"
+                                         Text="{Binding SearchQuery}"
+                                         MinHeight="38"
+                                         FontSize="13.5"
+                                         VerticalAlignment="Center"
+                                         PlaceholderText="{DynamicResource Loc.IconEditor.SearchPlaceholder}" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Прокручиваемое содержимое выбранной вкладки -->
+                        <ScrollViewer Grid.Row="1"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="20,16,16,20" Spacing="16">
+
+                                <!-- Цвет фона (для блоков и предметов Minecraft) -->
+                                <StackPanel Spacing="8" IsVisible="{Binding ShowBackgroundPicker}">
+                                    <TextBlock Text="{DynamicResource Loc.IconEditor.Background}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <ItemsControl ItemsSource="{Binding Backgrounds}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:BgSwatchItem">
+                                                <Button Classes="card-select"
+                                                        Classes.selected="{Binding IsSelected}"
+                                                        Width="36"
+                                                        Height="36"
+                                                        MinHeight="36"
+                                                        Padding="2"
+                                                        CornerRadius="8"
+                                                        Background="{DynamicResource BgTransparentDark}"
+                                                        Margin="0,0,7,7"
+                                                        Command="{Binding $parent[UserControl].((vm:IconEditorViewModel)DataContext).SelectBackgroundCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        ToolTip.Tip="{Binding Label}">
+                                                    <Border Background="{Binding Brush}" CornerRadius="5" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Вкладка 0: Изометрические блоки Minecraft из client.jar -->
+                                <StackPanel Spacing="10" IsVisible="{Binding IsTabBlocks}">
+                                    <TextBlock Text="{DynamicResource Loc.IconEditor.BlocksHeader}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <ItemsControl ItemsSource="{Binding FilteredBlocks}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:VoxelModelItem">
+                                                <Button Classes="card-select"
+                                                        Classes.selected="{Binding IsSelected}"
+                                                        Width="76"
+                                                        Height="76"
+                                                        MinHeight="76"
+                                                        Padding="5"
+                                                        CornerRadius="10"
+                                                        Margin="0,0,8,8"
+                                                        Command="{Binding $parent[UserControl].((vm:IconEditorViewModel)DataContext).SelectModelCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        ToolTip.Tip="{Binding Label}">
+                                                    <Image Source="{Binding Preview}"
+                                                           Stretch="Uniform"
+                                                           RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Вкладка 1: Пиксель-арт предметы Minecraft 16×16 из client.jar -->
+                                <StackPanel Spacing="10" IsVisible="{Binding IsTabItems}">
+                                    <TextBlock Text="{DynamicResource Loc.IconEditor.ItemsHeader}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondary}" />
+                                    <ItemsControl ItemsSource="{Binding FilteredItems}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:VoxelModelItem">
+                                                <Button Classes="card-select"
+                                                        Classes.selected="{Binding IsSelected}"
+                                                        Width="76"
+                                                        Height="76"
+                                                        MinHeight="76"
+                                                        Padding="6"
+                                                        CornerRadius="10"
+                                                        Margin="0,0,8,8"
+                                                        Command="{Binding $parent[UserControl].((vm:IconEditorViewModel)DataContext).SelectModelCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        ToolTip.Tip="{Binding Label}">
+                                                    <Image Source="{Binding Preview}"
+                                                           Stretch="Uniform"
+                                                           RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- Вкладка 2: Иконки установленных модов (Modrinth / CurseForge / .jar) -->
+                                <StackPanel Spacing="12" IsVisible="{Binding IsTabModIcons}">
+                                    <TextBlock Text="{DynamicResource Loc.IconEditor.ModsHeader}"
+                                               FontSize="13"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondary}" />
+
+                                    <Border Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="20"
+                                            IsVisible="{Binding IsLoadingModIcons}">
+                                        <TextBlock Text="{DynamicResource Loc.IconEditor.ModsLoading}"
+                                                   FontSize="14"
+                                                   Foreground="{DynamicResource TextSecondary}"
+                                                   HorizontalAlignment="Center" />
+                                    </Border>
+
+                                    <Border Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="24"
+                                            IsVisible="{Binding IsModIconsEmpty}">
+                                        <StackPanel Spacing="6" HorizontalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource Loc.IconEditor.ModsEmptyTitle}"
+                                                       FontSize="14.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       HorizontalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource Loc.IconEditor.ModsEmptyDesc}"
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       TextWrapping="Wrap"
+                                                       TextAlignment="Center"
+                                                       MaxWidth="420" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding FilteredModIcons}"
+                                                  IsVisible="{Binding HasModIcons}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ModIconOptionItem">
+                                                <Button Classes="card-select"
+                                                        Classes.selected="{Binding IsSelected}"
+                                                        Width="112"
+                                                        Height="104"
+                                                        MinHeight="104"
+                                                        Padding="8"
+                                                        CornerRadius="10"
+                                                        Margin="0,0,8,8"
+                                                        Command="{Binding $parent[UserControl].((vm:IconEditorViewModel)DataContext).SelectModIconCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        ToolTip.Tip="{Binding TooltipText}">
+                                                    <StackPanel Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <Border Width="58" Height="58" CornerRadius="10" ClipToBounds="True" HorizontalAlignment="Center">
+                                                            <Image Source="{Binding Preview}"
+                                                                   Stretch="UniformToFill"
+                                                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextPrimary}"
+                                                                   HorizontalAlignment="Center"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   MaxWidth="96" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+
+                <!-- Футер -->
+                <Border Grid.Row="2"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,1,0,0"
+                        Padding="24,14">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0"
+                                   Classes="secondary"
+                                   FontSize="13"
+                                   Text="{DynamicResource Loc.IconEditor.FormatsHint}"
+                                   VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button MinHeight="40" Command="{Binding CloseCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                            <Button Classes="primary" MinHeight="40" Padding="22,0" Command="{Binding SaveCommand}" Content="{DynamicResource Loc.Common.Save}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

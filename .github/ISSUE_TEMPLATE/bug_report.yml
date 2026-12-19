@@ -1,0 +1,55 @@
+name: Bug Report
+description: Report a crash, launch error, or UI issue in Wyden Launcher
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping test Wyden Launcher! Please include `launcher.log` (**Settings → About → Open logs folder**) whenever possible.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create Fabric 1.21.4 instance
+        2. Click Play
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Wyden version & Windows version
+      description: You can copy this from Settings → About → Copy system info
+      placeholder: "Wyden Launcher 0.1.0-beta / Windows 11 x64"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: account_type
+    attributes:
+      label: Account type
+      options:
+        - Microsoft
+        - Ely.by / Yggdrasil
+        - Offline
+        - Not applicable
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log output (launcher.log or crash report)
+      render: text

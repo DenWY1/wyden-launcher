@@ -1,0 +1,6 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <FontFamily x:Key="AppFontFamily">avares://WyDen/Assets/Fonts#IBM Plex Sans, avares://Avalonia.Fonts.Inter/Assets#Inter, Segoe UI</FontFamily>
+    <FontFamily x:Key="BrandFontFamily">avares://WyDen/Assets/Fonts#Tektur, avares://WyDen/Assets/Fonts#IBM Plex Sans, Segoe UI</FontFamily>
+    <FontFamily x:Key="MonoFontFamily">avares://WyDen/Assets/Fonts#JetBrains Mono, Consolas</FontFamily>
+</ResourceDictionary>

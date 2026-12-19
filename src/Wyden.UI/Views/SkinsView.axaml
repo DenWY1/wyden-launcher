@@ -1,0 +1,560 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.SkinsView"
+             x:DataType="vm:SkinsViewModel">
+
+    <Grid>
+        <!-- Обновлённая студия скинов и плащей: цельная 3D-витрина слева + богатая библиотека скинов и плащей справа -->
+        <Grid ColumnDefinitions="386,*" Margin="26,20,26,20" ColumnSpacing="22">
+
+            <!-- ЛЕВАЯ ПАНЕЛЬ: обрамлённая 3D-витрина активного персонажа -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="16">
+                <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
+                    <!-- Шапка витрины: ник и тихое управление камерой -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding Username}"
+                                       FontSize="19"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{DynamicResource Loc.Skins.RotateHint}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                            <Button Classes="ghost"
+                                    Width="32"
+                                    Height="32"
+                                    MinHeight="32"
+                                    Padding="0"
+                                    Command="{Binding ToggleStageWalkCommand}"
+                                    ToolTip.Tip="{DynamicResource Loc.Showcase.WalkTooltip}">
+                                <Panel>
+                                    <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="14" IsVisible="{Binding !StageIsWalking}" />
+                                    <ctrl:LucideIcon Data="{StaticResource IconPause}" Size="14" Foreground="{DynamicResource TextPrimary}" IsVisible="{Binding StageIsWalking}" />
+                                </Panel>
+                            </Button>
+                            <Button Classes="ghost"
+                                    Classes.selected="{Binding StageAutoRotate}"
+                                    Width="32"
+                                    Height="32"
+                                    MinHeight="32"
+                                    Padding="0"
+                                    Command="{Binding ToggleStageAutoRotateCommand}"
+                                    ToolTip.Tip="{DynamicResource Loc.Showcase.OrbitTooltip}">
+                                <ctrl:LucideIcon Data="{StaticResource IconRotate3D}" Size="14" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Быстрый переключатель модели рук Classic / Slim прямо на сцене -->
+                    <Border Grid.Row="1"
+                            Background="{DynamicResource BgBase}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="3"
+                            Margin="0,0,0,6">
+                        <Grid ColumnDefinitions="*,*">
+                            <Button Grid.Column="0"
+                                    Classes="seg"
+                                    Classes.selected="{Binding IsClassicModel}"
+                                    HorizontalAlignment="Stretch"
+                                    Command="{Binding SetActiveClassicCommand}"
+                                    Content="{DynamicResource Loc.Skins.ClassicHands}" />
+                            <Button Grid.Column="1"
+                                    Classes="seg"
+                                    Classes.selected="{Binding IsSlimModel}"
+                                    HorizontalAlignment="Stretch"
+                                    Command="{Binding SetActiveSlimCommand}"
+                                    Content="{DynamicResource Loc.Skins.SlimHands}" />
+                        </Grid>
+                    </Border>
+
+                    <!-- 3D-персонаж -->
+                    <ctrl:MinecraftCharacter3DControl Grid.Row="2"
+                                                      x:Name="StudioCharacter"
+                                                      SkinTexture="{Binding ActiveSkinTexture}"
+                                                      CapeTexture="{Binding ActiveCapeTexture}"
+                                                      IsSlim="{Binding IsSlimModel}"
+                                                      IsWalking="{Binding StageIsWalking}"
+                                                      AutoRotate="{Binding StageAutoRotate}"
+                                                      ShowPedestal="False"
+                                                      InitialZoom="0.80"
+                                                      CenterYFraction="0.51"
+                                                      HorizontalAlignment="Stretch"
+                                                      VerticalAlignment="Stretch" />
+
+                    <Border Grid.Row="3" Height="1" Background="{DynamicResource BorderDefault}" Margin="0,6,0,12" />
+
+                    <!-- Кнопки действий -->
+                    <StackPanel Grid.Row="4" Spacing="10">
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                            <Button Grid.Column="0"
+                                    Classes="primary"
+                                    MinHeight="42"
+                                    Padding="12,0"
+                                    HorizontalAlignment="Stretch"
+                                    Command="{Binding ImportSkinPngCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconUpload}" Size="15" Foreground="{DynamicResource AccentForeground}" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.UploadPng}" FontSize="13.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Column="1"
+                                    MinHeight="42"
+                                    Padding="12,0"
+                                    HorizontalAlignment="Stretch"
+                                    Command="{Binding OpenCustomizeActiveSkinCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconEdit}" Size="15" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.Customize}" FontSize="13.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock Text="{Binding AccountBehaviorHint}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   Opacity="0.80"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ПРАВАЯ ПАНЕЛЬ: Сохранённые скины + Плащи (прямо здесь!) + Стандартные скины -->
+            <ScrollViewer Grid.Column="1"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="24" Margin="0,0,6,18">
+
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock Classes="page-title" Text="{DynamicResource Loc.Skins.Title}" />
+                            <TextBlock Classes="secondary"
+                                       Text="{DynamicResource Loc.Skins.HeaderHint}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,4,0,0">
+                            <Button IsVisible="{Binding IsElyByAccount}"
+                                    MinHeight="38"
+                                    Padding="14,0"
+                                    Command="{Binding OpenElyBySkinsCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconGlobe}" Size="15" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.OpenElyBySkins}" FontSize="13.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button IsVisible="{Binding IsOnlineAccount}"
+                                    IsEnabled="{Binding !IsSyncingProfile}"
+                                    MinHeight="38"
+                                    Padding="14,0"
+                                    Command="{Binding SyncOnlineProfileCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="15" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.SyncProfileBtn}" FontSize="13.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="{Binding StatusMessage}"
+                               IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                               Foreground="{DynamicResource StatusSuccess}"
+                               FontSize="14" />
+
+                    <!-- Секция 1: Сохранённые скины + плитка Drag-and-Drop -->
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource Loc.Skins.SavedSection}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   LetterSpacing="0.7"
+                                   Foreground="{DynamicResource TextSecondary}" />
+
+                        <WrapPanel Orientation="Horizontal">
+                            <Button x:Name="DropSkinTile"
+                                    DragDrop.AllowDrop="True"
+                                    Width="166"
+                                    Height="208"
+                                    Margin="0,0,12,12"
+                                    Padding="14"
+                                    CornerRadius="12"
+                                    Background="{DynamicResource BgSurface}"
+                                    BorderBrush="{DynamicResource BorderHover}"
+                                    BorderThickness="1"
+                                    Command="{Binding ImportSkinPngCommand}">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+                                    <Border Width="42"
+                                            Height="42"
+                                            CornerRadius="10"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="20" />
+                                    </Border>
+                                    <TextBlock Text="{DynamicResource Loc.Skins.AddSkin}"
+                                               FontSize="14.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.DropPngHint}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Button>
+
+                            <ItemsControl ItemsSource="{Binding SavedSkins}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SkinEntryViewModel">
+                                        <Border Classes="item-card"
+                                                Classes.selected="{Binding IsSelected}"
+                                                Width="166"
+                                                Height="208"
+                                                Padding="10"
+                                                CornerRadius="12"
+                                                Margin="0,0,12,12">
+                                            <Grid RowDefinitions="*,Auto">
+                                                <Button Grid.Row="0"
+                                                        Classes="ghost"
+                                                        Padding="0"
+                                                        HorizontalAlignment="Stretch"
+                                                        VerticalAlignment="Stretch"
+                                                        Command="{Binding $parent[UserControl].((vm:SkinsViewModel)DataContext).SelectSkinCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        ToolTip.Tip="{Binding Name}">
+                                                    <Image Source="{Binding FullBodyPreview}"
+                                                           Stretch="Uniform"
+                                                           RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                </Button>
+
+                                                <Border Grid.Row="0"
+                                                        IsVisible="{Binding IsSelected}"
+                                                        Width="22"
+                                                        Height="22"
+                                                        CornerRadius="11"
+                                                        Background="{DynamicResource AccentPrimary}"
+                                                        HorizontalAlignment="Right"
+                                                        VerticalAlignment="Top"
+                                                        Margin="2">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconCheck}"
+                                                                     Size="13"
+                                                                     StrokeThickness="2.4"
+                                                                     Foreground="{DynamicResource AccentForeground}" />
+                                                </Border>
+
+                                                <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="2,6,0,0">
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding Name}"
+                                                               FontSize="13"
+                                                               FontWeight="Medium"
+                                                               Foreground="{DynamicResource TextPrimary}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"
+                                                               ToolTip.Tip="{Binding Name}" />
+                                                    <Button Grid.Column="1"
+                                                            Classes="ghost"
+                                                            Width="26"
+                                                            Height="26"
+                                                            MinHeight="26"
+                                                            Padding="0"
+                                                            Command="{Binding $parent[UserControl].((vm:SkinsViewModel)DataContext).OpenCustomizeForSkinCommand}"
+                                                            CommandParameter="{Binding .}">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconEdit}" Size="13" />
+                                                    </Button>
+                                                    <Button Grid.Column="2"
+                                                            Classes="danger-ghost"
+                                                            Width="26"
+                                                            Height="26"
+                                                            MinHeight="26"
+                                                            Padding="0"
+                                                            Command="{Binding $parent[UserControl].((vm:SkinsViewModel)DataContext).DeleteSkinCommand}"
+                                                            CommandParameter="{Binding .}">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="13" />
+                                                    </Button>
+                                                </Grid>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <!-- Секция 2: Плащи (выбор в один клик прямо на экране!) -->
+                    <StackPanel Spacing="10">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{DynamicResource Loc.Skins.CapesSection}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       LetterSpacing="0.7"
+                                       Foreground="{DynamicResource TextSecondary}" />
+                            <TextBlock IsVisible="{Binding IsMicrosoftAccount}"
+                                       Text="{DynamicResource Loc.Skins.MsCapesHint}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <ItemsControl ItemsSource="{Binding Capes}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:CapeEntryViewModel">
+                                    <Button Classes="card-select"
+                                            Classes.selected="{Binding IsSelected}"
+                                            Width="104"
+                                            Height="174"
+                                            Padding="10,10,10,8"
+                                            CornerRadius="10"
+                                            Margin="0,0,10,10"
+                                            Command="{Binding $parent[UserControl].((vm:SkinsViewModel)DataContext).SelectCapeDirectlyCommand}"
+                                            CommandParameter="{Binding .}"
+                                            ToolTip.Tip="{Binding Name}">
+                                        <Grid RowDefinitions="128,Auto" RowSpacing="8">
+                                            <Border Grid.Row="0"
+                                                    IsVisible="{Binding HasTexture}"
+                                                    Width="80"
+                                                    Height="128"
+                                                    HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
+                                                    CornerRadius="5"
+                                                    ClipToBounds="True">
+                                                <Image Source="{Binding Preview}"
+                                                       Stretch="Uniform"
+                                                       RenderOptions.BitmapInterpolationMode="None" />
+                                            </Border>
+                                            <StackPanel Grid.Row="0"
+                                                        IsVisible="{Binding !HasTexture}"
+                                                        VerticalAlignment="Center"
+                                                        HorizontalAlignment="Center">
+                                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="22" Foreground="{DynamicResource TextSecondary}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Row="1"
+                                                       Text="{Binding Name}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       HorizontalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Секция 3: Стандартные скины -->
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource Loc.Skins.DefaultSection}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   LetterSpacing="0.7"
+                                   Foreground="{DynamicResource TextSecondary}" />
+
+                        <ItemsControl ItemsSource="{Binding DefaultSkins}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SkinEntryViewModel">
+                                    <Border Classes="item-card"
+                                            Classes.selected="{Binding IsSelected}"
+                                            Width="166"
+                                            Height="208"
+                                            Padding="10"
+                                            CornerRadius="12"
+                                            Margin="0,0,12,12">
+                                        <Grid RowDefinitions="*,Auto">
+                                            <Button Grid.Row="0"
+                                                    Classes="ghost"
+                                                    Padding="0"
+                                                    HorizontalAlignment="Stretch"
+                                                    VerticalAlignment="Stretch"
+                                                    Command="{Binding $parent[UserControl].((vm:SkinsViewModel)DataContext).SelectSkinCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <Image Source="{Binding FullBodyPreview}"
+                                                       Stretch="Uniform"
+                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                            </Button>
+
+                                            <Border Grid.Row="0"
+                                                    IsVisible="{Binding IsSelected}"
+                                                    Width="22"
+                                                    Height="22"
+                                                    CornerRadius="11"
+                                                    Background="{DynamicResource AccentPrimary}"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Top"
+                                                    Margin="2">
+                                                <ctrl:LucideIcon Data="{StaticResource IconCheck}"
+                                                                 Size="13"
+                                                                 StrokeThickness="2.4"
+                                                                 Foreground="{DynamicResource AccentForeground}" />
+                                            </Border>
+
+                                            <TextBlock Grid.Row="1"
+                                                       Text="{Binding Name}"
+                                                       FontSize="13.5"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       HorizontalAlignment="Center"
+                                                       Margin="0,6,0,2" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- Модальное окно «Настройка скина» -->
+        <Grid IsVisible="{Binding IsEditorOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="760"
+                    MaxHeight="660"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    CornerRadius="14">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="24,18,18,16">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Skins.EditorTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Classes="ghost" Width="36" Height="36" MinHeight="36" Padding="0" Command="{Binding CloseEditorCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="280,*" ColumnSpacing="22" Margin="24,20">
+                        <Grid Grid.Column="0" RowDefinitions="*,Auto">
+                            <ctrl:MinecraftCharacter3DControl Grid.Row="0"
+                                                              SkinTexture="{Binding DraftSkinTexture}"
+                                                              CapeTexture="{Binding DraftCapeTexture}"
+                                                              IsSlim="{Binding DraftIsSlim}"
+                                                              IsWalking="{Binding DraftIsWalking}"
+                                                              InitialZoom="0.80"
+                                                              CenterYFraction="0.52"
+                                                              MinHeight="340"
+                                                              HorizontalAlignment="Stretch"
+                                                              VerticalAlignment="Stretch" />
+
+                            <Border Grid.Row="1" Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                <StackPanel Orientation="Horizontal" Spacing="2">
+                                    <Button Classes="seg" Classes.selected="{Binding DraftIsIdle}" Command="{Binding SetDraftIdleCommand}" Content="{DynamicResource Loc.Skins.PoseIdle}" />
+                                    <Button Classes="seg" Classes.selected="{Binding DraftIsWalking}" Command="{Binding SetDraftWalkCommand}" Content="{DynamicResource Loc.Skins.PoseWalk}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="18">
+                                <StackPanel Spacing="6" IsVisible="{Binding !IsEditingBuiltIn}">
+                                    <TextBlock Text="{DynamicResource Loc.Common.Name}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBox Text="{Binding DraftSkinName}" />
+                                </StackPanel>
+
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{DynamicResource Loc.Skins.Texture}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                    <Button HorizontalAlignment="Left" MinHeight="40" Command="{Binding ReplaceDraftTextureCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconUpload}" Size="15" />
+                                            <TextBlock Text="{DynamicResource Loc.Skins.ReplaceTexture}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{DynamicResource Loc.Skins.ArmModel}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                    <Border Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3" HorizontalAlignment="Left">
+                                        <StackPanel Orientation="Horizontal" Spacing="2">
+                                            <Button Classes="seg" Classes.selected="{Binding DraftIsClassic}" Command="{Binding SetDraftClassicCommand}" Content="{DynamicResource Loc.Skins.ClassicHands}" />
+                                            <Button Classes="seg" Classes.selected="{Binding DraftIsSlim}" Command="{Binding SetDraftSlimCommand}" Content="{DynamicResource Loc.Skins.SlimHands}" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="{DynamicResource Loc.Skins.CapesSection}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                    <ItemsControl ItemsSource="{Binding Capes}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:CapeEntryViewModel">
+                                                <Button Classes="card-select"
+                                                        Classes.selected="{Binding IsDraftSelected}"
+                                                        Width="84"
+                                                        Height="128"
+                                                        Padding="6"
+                                                        Margin="0,0,8,8"
+                                                        Command="{Binding $parent[UserControl].((vm:SkinsViewModel)DataContext).SelectDraftCapeCommand}"
+                                                        CommandParameter="{Binding .}"
+                                                        ToolTip.Tip="{Binding Name}">
+                                                    <Grid>
+                                                        <Border IsVisible="{Binding HasTexture}"
+                                                                Width="70"
+                                                                Height="112"
+                                                                HorizontalAlignment="Center"
+                                                                VerticalAlignment="Center"
+                                                                CornerRadius="5"
+                                                                ClipToBounds="True">
+                                                            <Image Source="{Binding Preview}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="None" />
+                                                        </Border>
+                                                        <StackPanel IsVisible="{Binding !HasTexture}" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="4">
+                                                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="18" Foreground="{DynamicResource TextSecondary}" />
+                                                            <TextBlock Text="{Binding Name}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="24,14">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button MinHeight="40" Command="{Binding CloseEditorCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                            <Button Classes="primary" MinHeight="40" Padding="22,0" Command="{Binding SaveEditorCommand}" Content="{DynamicResource Loc.Common.Save}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,33 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Neutral charcoal dark theme -->
+    <Color x:Key="BgBaseColor">#111316</Color>
+    <Color x:Key="BgSurfaceColor">#17191E</Color>
+    <Color x:Key="BgCardColor">#1E2128</Color>
+    <Color x:Key="BgHoverColor">#262A33</Color>
+    <Color x:Key="BorderDefaultColor">#282C35</Color>
+    <Color x:Key="BorderHoverColor">#393F4D</Color>
+    <Color x:Key="TextPrimaryColor">#F1F3F5</Color>
+    <Color x:Key="TextSecondaryColor">#8E95A2</Color>
+
+    <SolidColorBrush x:Key="BgBase" Color="{StaticResource BgBaseColor}" />
+    <SolidColorBrush x:Key="BgSurface" Color="{StaticResource BgSurfaceColor}" />
+    <SolidColorBrush x:Key="BgCard" Color="{StaticResource BgCardColor}" />
+    <SolidColorBrush x:Key="BgHover" Color="{StaticResource BgHoverColor}" />
+    <SolidColorBrush x:Key="BgTransparentDark" Color="#001E2128" />
+    <SolidColorBrush x:Key="BorderTransparentDark" Color="#00282C35" />
+    <SolidColorBrush x:Key="BorderDefault" Color="{StaticResource BorderDefaultColor}" />
+    <SolidColorBrush x:Key="BorderHover" Color="{StaticResource BorderHoverColor}" />
+    <SolidColorBrush x:Key="TextPrimary" Color="{StaticResource TextPrimaryColor}" />
+    <SolidColorBrush x:Key="TextSecondary" Color="{StaticResource TextSecondaryColor}" />
+
+    <SolidColorBrush x:Key="AccentForeground" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="StatusSuccess" Color="#22C55E" />
+    <SolidColorBrush x:Key="StatusWarning" Color="#F59E0B" />
+    <SolidColorBrush x:Key="StatusError" Color="#EF4444" />
+    <SolidColorBrush x:Key="StatusDanger" Color="#EF4444" />
+    <SolidColorBrush x:Key="DangerHover" Color="#DC2626" />
+    <SolidColorBrush x:Key="DangerTint" Color="#2F181C" />
+    <SolidColorBrush x:Key="DangerTintHover" Color="#421E24" />
+    <SolidColorBrush x:Key="DangerTintBorder" Color="#722A34" />
+</ResourceDictionary>

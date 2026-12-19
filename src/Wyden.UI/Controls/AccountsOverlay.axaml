@@ -1,0 +1,698 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Controls.AccountsOverlay"
+             x:DataType="vm:AccountsViewModel"
+             IsVisible="{Binding IsOpen}">
+
+    <Grid>
+        <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+
+        <!-- Основное всплывающее окно управления аккаунтами -->
+        <Border Background="{DynamicResource BgSurface}"
+                BorderBrush="{DynamicResource BorderDefault}"
+                BorderThickness="1"
+                Width="716"
+                MaxHeight="640"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                CornerRadius="14">
+            <Grid RowDefinitions="Auto,*,Auto">
+
+                <!-- Шапка с иконкой, заголовком и кнопкой закрытия -->
+                <Border Grid.Row="0"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,0,1"
+                        Padding="24,18,20,18">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                        <Border Grid.Column="0"
+                                Width="42"
+                                Height="42"
+                                CornerRadius="10"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconUser}" Size="20" Foreground="{DynamicResource TextPrimary}" />
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{DynamicResource Loc.Accounts.Title}"
+                                       FontSize="20"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" />
+                            <TextBlock Classes="secondary"
+                                       FontSize="13"
+                                       Text="{DynamicResource Loc.Accounts.HeaderDesc}" />
+                        </StackPanel>
+
+                        <Button Grid.Column="2"
+                                Classes="ghost"
+                                Width="36"
+                                Height="36"
+                                MinHeight="36"
+                                Padding="0"
+                                CornerRadius="10"
+                                VerticalAlignment="Center"
+                                Command="{Binding CloseOverlayCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- Тело: 3 крупные плитки добавления аккаунта + список сохранённых профилей -->
+                <ScrollViewer Grid.Row="1"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="24,20,24,20" Spacing="22">
+
+                        <!-- Секция 1: Добавить аккаунт -->
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="{DynamicResource Loc.Accounts.AddSectionTitle}"
+                                       FontSize="14.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}" />
+
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                <!-- Плитка 1: Microsoft -->
+                                <Button Grid.Column="0"
+                                        Classes="primary"
+                                        Height="116"
+                                        MinHeight="116"
+                                        Padding="14,16"
+                                        CornerRadius="12"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        Command="{Binding OpenMicrosoftModalCommand}">
+                                    <StackPanel Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Grid Width="26"
+                                              Height="26"
+                                              RowDefinitions="*,*"
+                                              ColumnDefinitions="*,*"
+                                              RowSpacing="2.5"
+                                              ColumnSpacing="2.5"
+                                              HorizontalAlignment="Center">
+                                            <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource BrandMsRed}" />
+                                            <Border Grid.Row="0" Grid.Column="1" Background="{StaticResource BrandMsGreen}" />
+                                            <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource BrandMsBlue}" />
+                                            <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource BrandMsYellow}" />
+                                        </Grid>
+
+                                        <StackPanel Spacing="2" HorizontalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource Loc.Accounts.SignInMicrosoft}"
+                                                       FontSize="14"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentForeground}"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource Loc.Accounts.MicrosoftTileSub}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource AccentForeground}"
+                                                       Opacity="0.82"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Плитка 2: Ely.by -->
+                                <Button Grid.Column="1"
+                                        Classes="elyby"
+                                        Height="116"
+                                        MinHeight="116"
+                                        Padding="14,16"
+                                        CornerRadius="12"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        Command="{Binding OpenElyByModalCommand}">
+                                    <StackPanel Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Border Width="28"
+                                                Height="28"
+                                                CornerRadius="6"
+                                                Background="{DynamicResource AccentForeground}"
+                                                HorizontalAlignment="Center">
+                                            <Canvas Width="28" Height="28">
+                                                <Border Canvas.Left="7" Canvas.Top="5.5" Width="14" Height="3.4" Background="{StaticResource BrandElyFill}" />
+                                                <Border Canvas.Left="7" Canvas.Top="12.3" Width="11.5" Height="3.4" Background="{StaticResource BrandElyFill}" />
+                                                <Border Canvas.Left="7" Canvas.Top="19.1" Width="14" Height="3.4" Background="{StaticResource BrandElyFill}" />
+                                                <Border Canvas.Left="7" Canvas.Top="5.5" Width="3.8" Height="17" Background="{StaticResource BrandElyFill}" />
+                                            </Canvas>
+                                        </Border>
+
+                                        <StackPanel Spacing="2" HorizontalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource Loc.Accounts.SignInElyBy}"
+                                                       FontSize="14"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentForeground}"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource Loc.Accounts.ElyByTileSub}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource AccentForeground}"
+                                                       Opacity="0.84"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Button>
+
+                                <!-- Плитка 3: Оффлайн-ник -->
+                                <Button Grid.Column="2"
+                                        Height="116"
+                                        MinHeight="116"
+                                        Padding="14,16"
+                                        CornerRadius="12"
+                                        Background="{DynamicResource BgCard}"
+                                        BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="1"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Center"
+                                        VerticalContentAlignment="Center"
+                                        Command="{Binding OpenOfflineModalCommand}">
+                                    <StackPanel Spacing="9" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconUser}"
+                                                         Size="26"
+                                                         Foreground="{DynamicResource TextPrimary}"
+                                                         HorizontalAlignment="Center" />
+
+                                        <StackPanel Spacing="2" HorizontalAlignment="Center">
+                                            <TextBlock Text="{DynamicResource Loc.Accounts.AddOffline}"
+                                                       FontSize="14"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource Loc.Accounts.OfflineTileSub}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       HorizontalAlignment="Center"
+                                                       TextAlignment="Center" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </StackPanel>
+
+                        <Border Height="1" Background="{DynamicResource BorderDefault}" />
+
+                        <!-- Секция 2: Ваши аккаунты -->
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{DynamicResource Loc.Accounts.YourAccountsTitle}"
+                                           FontSize="14.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{DynamicResource Loc.Accounts.SavedAccountsSub}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource TextSecondary}"
+                                               VerticalAlignment="Center" />
+                                    <Border Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="7,1"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SavedAccountsCount}"
+                                                   Classes="mono"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                    </Border>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <ItemsControl ItemsSource="{Binding Accounts}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:AccountRowViewModel">
+                                        <Border Background="{DynamicResource BgCard}"
+                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="12"
+                                                Padding="14,12"
+                                                Margin="0,0,0,10">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+
+                                                <!-- Аватар с индикатором активности -->
+                                                <Panel Grid.Column="0" Width="54" Height="54" VerticalAlignment="Center">
+                                                    <Border Width="52"
+                                                            Height="52"
+                                                            Background="{DynamicResource BgBase}"
+                                                            BorderBrush="{DynamicResource BorderDefault}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="10"
+                                                            ClipToBounds="True"
+                                                            HorizontalAlignment="Left"
+                                                            VerticalAlignment="Bottom">
+                                                        <Image Source="{Binding Avatar}"
+                                                               Stretch="UniformToFill"
+                                                               RenderOptions.BitmapInterpolationMode="None" />
+                                                    </Border>
+                                                    <Border Width="12"
+                                                            Height="12"
+                                                            CornerRadius="6"
+                                                            Background="{DynamicResource AccentPrimary}"
+                                                            BorderBrush="{DynamicResource BgCard}"
+                                                            BorderThickness="2"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Top"
+                                                            IsVisible="{Binding IsActive}" />
+                                                </Panel>
+
+                                                <!-- Имя, бейдж активности, бейдж провайдера с логотипом, UUID -->
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{Binding Username}"
+                                                                   FontSize="16"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimary}"
+                                                                   VerticalAlignment="Center" />
+
+                                                        <Border Classes="tag-accent"
+                                                                Padding="8,2"
+                                                                CornerRadius="6"
+                                                                IsVisible="{Binding IsActive}"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{DynamicResource Loc.Accounts.ActiveBadge}"
+                                                                       FontSize="11.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource AccentForeground}" />
+                                                        </Border>
+
+                                                        <!-- Чип провайдера с мини-логотипом -->
+                                                        <Border Background="{DynamicResource BgSurface}"
+                                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                                BorderThickness="1"
+                                                                CornerRadius="6"
+                                                                Padding="7,2"
+                                                                VerticalAlignment="Center">
+                                                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                                <Grid Width="11"
+                                                                      Height="11"
+                                                                      RowDefinitions="*,*"
+                                                                      ColumnDefinitions="*,*"
+                                                                      RowSpacing="1.5"
+                                                                      ColumnSpacing="1.5"
+                                                                      IsVisible="{Binding IsMicrosoft}"
+                                                                      VerticalAlignment="Center">
+                                                                    <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource BrandMsRed}" />
+                                                                    <Border Grid.Row="0" Grid.Column="1" Background="{StaticResource BrandMsGreen}" />
+                                                                    <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource BrandMsBlue}" />
+                                                                    <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource BrandMsYellow}" />
+                                                                </Grid>
+
+                                                                <Border Width="12"
+                                                                        Height="12"
+                                                                        CornerRadius="3"
+                                                                        Background="{StaticResource BrandElyFill}"
+                                                                        IsVisible="{Binding IsElyBy}"
+                                                                        VerticalAlignment="Center">
+                                                                    <TextBlock Text="E"
+                                                                               FontSize="8.5"
+                                                                               FontWeight="Bold"
+                                                                               Foreground="{DynamicResource AccentForeground}"
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center" />
+                                                                </Border>
+
+                                                                <TextBlock Text="{Binding ProviderLabel}"
+                                                                           FontSize="11.5"
+                                                                           Foreground="{DynamicResource TextSecondary}"
+                                                                           VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </StackPanel>
+
+                                                    <Panel ToolTip.Tip="{Binding Uuid}">
+                                                        <TextBlock Text="{Binding CapabilitiesSummary}"
+                                                                   IsVisible="{Binding !IsSessionExpired}"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding CapabilitiesSummary}"
+                                                                   IsVisible="{Binding IsSessionExpired}"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource StatusWarning}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </Panel>
+                                                </StackPanel>
+
+                                                <!-- Действия: Выбрать (если неактивен) / Обновить сессию / Удалить -->
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <Button MinHeight="36"
+                                                            Padding="14,0"
+                                                            FontSize="13"
+                                                            IsVisible="{Binding !IsActive}"
+                                                            Command="{Binding $parent[UserControl].((vm:AccountsViewModel)DataContext).ActivateAccountCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            Content="{DynamicResource Loc.Accounts.SelectAction}" />
+
+                                                    <Button Width="36"
+                                                            Height="36"
+                                                            MinHeight="36"
+                                                            Padding="0"
+                                                            CornerRadius="8"
+                                                            IsVisible="{Binding IsOnlineAccount}"
+                                                            IsEnabled="{Binding !$parent[UserControl].((vm:AccountsViewModel)DataContext).IsRefreshingAccount}"
+                                                            Command="{Binding $parent[UserControl].((vm:AccountsViewModel)DataContext).RefreshAccountSessionCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            ToolTip.Tip="{DynamicResource Loc.Accounts.RefreshSessionTooltip}">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="15" />
+                                                    </Button>
+
+                                                    <Button Classes="danger-ghost"
+                                                            Width="36"
+                                                            Height="36"
+                                                            MinHeight="36"
+                                                            Padding="0"
+                                                            CornerRadius="8"
+                                                            Command="{Binding $parent[UserControl].((vm:AccountsViewModel)DataContext).DeleteAccountCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            ToolTip.Tip="{DynamicResource Loc.Common.Delete}">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="15" />
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Футер: статус / DPAPI-подсказка + акцентная кнопка «Готово» -->
+                <Border Grid.Row="2"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,1,0,0"
+                        Padding="24,14">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                        <Panel Grid.Column="0" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal"
+                                        Spacing="7"
+                                        IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNullOrEmpty}}"
+                                        VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconShield}" Size="14" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource Loc.Accounts.SecurityFooterHint}"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+
+                            <Panel IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <TextBlock Text="{Binding StatusMessage}"
+                                           IsVisible="{Binding !IsStatusError}"
+                                           Foreground="{DynamicResource StatusSuccess}"
+                                           FontSize="13"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding StatusMessage}"
+                                           IsVisible="{Binding IsStatusError}"
+                                           Foreground="{DynamicResource StatusError}"
+                                           FontSize="13"
+                                           TextWrapping="Wrap" />
+                            </Panel>
+                        </Panel>
+
+                        <Button Grid.Column="1"
+                                Classes="primary"
+                                MinHeight="40"
+                                Padding="24,0"
+                                Command="{Binding CloseOverlayCommand}"
+                                Content="{DynamicResource Loc.Common.Done}" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Под-окно: Новый оффлайн-профиль -->
+        <Grid IsVisible="{Binding IsOfflineModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.72" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="448"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="24"
+                    CornerRadius="14">
+                <StackPanel Spacing="16">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <Border Grid.Column="0"
+                                Width="38"
+                                Height="38"
+                                CornerRadius="9"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1">
+                            <ctrl:LucideIcon Data="{StaticResource IconUser}" Size="18" Foreground="{DynamicResource TextPrimary}" />
+                        </Border>
+                        <TextBlock Grid.Column="1"
+                                   Classes="section-title"
+                                   Text="{DynamicResource Loc.Accounts.NewOfflineTitle}"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseSubModalsCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                        </Button>
+                    </Grid>
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Accounts.NicknamePrompt}" TextWrapping="Wrap" />
+                        <TextBox Text="{Binding NewOfflineUsername}" PlaceholderText="Steve_2026" />
+                        <TextBlock Classes="secondary" FontSize="12" Opacity="0.85" Text="{DynamicResource Loc.Accounts.OfflineLimitsHint}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding IsStatusError}" Foreground="{DynamicResource StatusError}" FontSize="13" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button MinHeight="40" Padding="16,0" Command="{Binding CloseSubModalsCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                        <Button Classes="primary" MinHeight="40" Padding="20,0" Command="{Binding AddOfflineAccountCommand}" Content="{DynamicResource Loc.Common.Create}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Под-окно: Живая авторизация Microsoft (Live Device Code / Custom Azure App) -->
+        <Grid IsVisible="{Binding IsMicrosoftStubOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.72" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="508"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="24"
+                    CornerRadius="14">
+                <StackPanel Spacing="16">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <Border Grid.Column="0"
+                                Width="40"
+                                Height="40"
+                                CornerRadius="10"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1">
+                            <Grid Width="18" Height="18" RowDefinitions="*,*" ColumnDefinitions="*,*" RowSpacing="2" ColumnSpacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource BrandMsRed}" />
+                                <Border Grid.Row="0" Grid.Column="1" Background="{StaticResource BrandMsGreen}" />
+                                <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource BrandMsBlue}" />
+                                <Border Grid.Row="1" Grid.Column="1" Background="{StaticResource BrandMsYellow}" />
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                            <TextBlock Classes="section-title" Text="{DynamicResource Loc.Accounts.SignInMicrosoft}" />
+                            <TextBlock Text="{Binding MicrosoftModeLabel}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseSubModalsCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                        </Button>
+                    </Grid>
+
+                    <TextBlock Classes="secondary" Text="{DynamicResource Loc.Accounts.MicrosoftStubBody}" TextWrapping="Wrap" FontSize="13.5" />
+
+                    <!-- Карточка с кодом подтверждения -->
+                    <Border IsVisible="{Binding HasMicrosoftCode}"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="18,18">
+                        <StackPanel Spacing="14" HorizontalAlignment="Center">
+                            <SelectableTextBlock Text="{Binding MicrosoftUserCode}"
+                                                 FontFamily="{StaticResource MonoFontFamily}"
+                                                 FontSize="30"
+                                                 FontWeight="Bold"
+                                                 LetterSpacing="5"
+                                                 Foreground="{DynamicResource TextPrimary}"
+                                                 HorizontalAlignment="Center" />
+
+                            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                                <Button MinHeight="40" Padding="16,0" Command="{Binding CopyMicrosoftCodeCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="14" />
+                                        <TextBlock Text="{DynamicResource Loc.Accounts.MsCopyCode}" IsVisible="{Binding !IsMicrosoftCodeCopied}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource Loc.Accounts.MsCodeCopied}" IsVisible="{Binding IsMicrosoftCodeCopied}" Foreground="{DynamicResource StatusSuccess}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Classes="primary" MinHeight="40" Padding="18,0" Command="{Binding OpenMicrosoftVerificationUrlCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconExternalLink}" Size="14" Foreground="{DynamicResource AccentForeground}" />
+                                        <TextBlock Text="{DynamicResource Loc.Accounts.MsOpenBrowser}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Прогресс опроса -->
+                    <StackPanel Spacing="8" IsVisible="{Binding IsMicrosoftBusy}">
+                        <ProgressBar IsIndeterminate="True" Height="4" CornerRadius="2" />
+                        <TextBlock Text="{Binding MicrosoftStatusText}"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   HorizontalAlignment="Center"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- Ошибка XSTS / 404 / сети -->
+                    <Border IsVisible="{Binding HasMicrosoftError}"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource StatusError}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,10">
+                        <TextBlock Text="{Binding MicrosoftErrorText}"
+                                   Foreground="{DynamicResource StatusError}"
+                                   FontSize="13"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button MinHeight="40" Padding="16,0" Command="{Binding CloseSubModalsCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                        <Button Classes="primary"
+                                MinHeight="40"
+                                Padding="18,0"
+                                IsVisible="{Binding HasMicrosoftError}"
+                                Command="{Binding StartMicrosoftDeviceFlowCommand}"
+                                Content="{DynamicResource Loc.Accounts.MsRetry}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Под-окно: Живая авторизация Ely.by и сторонних Yggdrasil-серверов -->
+        <Grid IsVisible="{Binding IsElyByStubOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.72" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="492"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Padding="24"
+                    CornerRadius="14">
+                <StackPanel Spacing="14">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <Border Grid.Column="0"
+                                Width="40"
+                                Height="40"
+                                CornerRadius="10"
+                                Background="{StaticResource BrandElyFill}">
+                            <Border Width="22"
+                                    Height="22"
+                                    CornerRadius="5"
+                                    Background="{DynamicResource AccentForeground}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center">
+                                <Canvas Width="22" Height="22">
+                                    <Border Canvas.Left="5.5" Canvas.Top="4" Width="11" Height="2.8" Background="{StaticResource BrandElyFill}" />
+                                    <Border Canvas.Left="5.5" Canvas.Top="9.6" Width="9" Height="2.8" Background="{StaticResource BrandElyFill}" />
+                                    <Border Canvas.Left="5.5" Canvas.Top="15.2" Width="11" Height="2.8" Background="{StaticResource BrandElyFill}" />
+                                    <Border Canvas.Left="5.5" Canvas.Top="4" Width="3" Height="14" Background="{StaticResource BrandElyFill}" />
+                                </Canvas>
+                            </Border>
+                        </Border>
+                        <TextBlock Grid.Column="1" Classes="section-title" Text="Ely.by / Yggdrasil" VerticalAlignment="Center" />
+                        <Button Grid.Column="2" Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseSubModalsCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Выбор пресета: Ely.by или свой сервер -->
+                    <Border Background="{DynamicResource BgBase}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="3"
+                            HorizontalAlignment="Left">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button Classes="seg"
+                                    Classes.selected="{Binding IsElyByPreset}"
+                                    MinHeight="34"
+                                    Command="{Binding SetYggdrasilPresetCommand}"
+                                    CommandParameter="elyby"
+                                    Content="{DynamicResource Loc.Accounts.YggPresetElyBy}" />
+                            <Button Classes="seg"
+                                    Classes.selected="{Binding IsCustomYggdrasilPreset}"
+                                    MinHeight="34"
+                                    Command="{Binding SetYggdrasilPresetCommand}"
+                                    CommandParameter="custom"
+                                    Content="{DynamicResource Loc.Accounts.YggPresetCustom}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- URL сервера (редактируемый для Custom Yggdrasil) -->
+                    <StackPanel Spacing="6" IsVisible="{Binding IsCustomYggdrasilPreset}">
+                        <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Accounts.YggServerUrl}" />
+                        <TextBox Text="{Binding ElyByCustomUrl}"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 PlaceholderText="https://auth.example.com/api/yggdrasil" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Accounts.YggLoginLabel}" />
+                        <TextBox Text="{Binding YggdrasilLogin}" PlaceholderText="player@example.com" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Accounts.YggPasswordLabel}" />
+                        <TextBox Text="{Binding YggdrasilPassword}" PasswordChar="•" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                        <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Accounts.YggTotpLabel}" />
+                        <TextBox Text="{Binding YggdrasilTotpCode}"
+                                 FontFamily="{StaticResource MonoFontFamily}"
+                                 PlaceholderText="{DynamicResource Loc.Accounts.YggTotpPlaceholder}" />
+                    </StackPanel>
+
+                    <TextBlock Classes="secondary" FontSize="12" Text="{DynamicResource Loc.Accounts.ElyByStubBody}" TextWrapping="Wrap" />
+
+                    <Border IsVisible="{Binding HasYggdrasilError}"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource StatusError}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,10">
+                        <TextBlock Text="{Binding YggdrasilErrorText}"
+                                   Foreground="{DynamicResource StatusError}"
+                                   FontSize="12.5"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <ProgressBar IsVisible="{Binding IsYggdrasilBusy}" IsIndeterminate="True" Height="4" CornerRadius="2" />
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button MinHeight="40" Padding="16,0" Command="{Binding CloseSubModalsCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
+                        <Button Classes="elyby"
+                                MinHeight="40"
+                                Padding="20,0"
+                                IsEnabled="{Binding !IsYggdrasilBusy}"
+                                Command="{Binding SignInYggdrasilCommand}"
+                                Content="{DynamicResource Loc.Accounts.YggSignInBtn}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

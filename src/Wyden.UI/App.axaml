@@ -1,0 +1,62 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:views="using:Wyden.UI.Views"
+             x:Class="Wyden.UI.App"
+             RequestedThemeVariant="Dark">
+
+    <Application.DataTemplates>
+        <DataTemplate x:DataType="vm:HomeInstancesViewModel">
+            <views:HomeInstancesView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:HomeShowcaseViewModel">
+            <views:HomeShowcaseView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:InstanceDetailViewModel">
+            <views:InstanceDetailView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:CatalogViewModel">
+            <views:CatalogView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:ServersViewModel">
+            <views:ServersView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:SkinsViewModel">
+            <views:SkinsView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:ScreenshotsViewModel">
+            <views:ScreenshotsView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:AccountsViewModel">
+            <views:AccountsView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:DownloadsViewModel">
+            <views:DownloadsView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:SettingsViewModel">
+            <views:SettingsView />
+        </DataTemplate>
+        <DataTemplate x:DataType="vm:ServerHostViewModel">
+            <views:ServerHostView />
+        </DataTemplate>
+    </Application.DataTemplates>
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://WyDen/Themes/Typography.axaml" />
+                <ResourceInclude Source="avares://WyDen/Themes/Icons.axaml" />
+                <ResourceInclude Source="avares://WyDen/Themes/ThemeSwatches.axaml" />
+                <ResourceInclude Source="avares://WyDen/Themes/PureOnyx.axaml" />
+                <ResourceInclude Source="avares://WyDen/Themes/AccentBlue.axaml" />
+                <ResourceInclude Source="avares://WyDen/Localization/Strings.ru.axaml" />
+                <ResourceInclude Source="avares://WyDen/Themes/Controls.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="avares://WyDen/Themes/FlatStyles.axaml" />
+    </Application.Styles>
+</Application>

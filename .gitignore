@@ -1,0 +1,41 @@
+# Build outputs
+bin/
+obj/
+out/
+publish/
+dist/
+installer/output/
+installer/staging/
+
+# IDE and editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.swp
+*~
+
+# Local agent / tooling directories and separate website project
+.agents/
+website/
+node_modules/
+
+# OS and log files
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log
+
+# Local secrets and test data
+Directory.Build.secrets.props
+*.secrets.props
+*.pfx
+*.snk
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal

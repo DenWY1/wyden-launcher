@@ -1,0 +1,908 @@
+using System.IO.Compression;
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+
+namespace Wyden.UI.Rendering;
+
+public enum McIconCategory
+{
+    Block = 0,
+    Item = 1
+}
+
+public sealed record McIconDefinition(
+    string Id,
+    string Label,
+    McIconCategory Category,
+    string TopOrItemTexture,
+    string? LeftTexture = null,
+    string? RightTexture = null,
+    string? LeftOverlayTexture = null,
+    string? RightOverlayTexture = null,
+    uint? TopTintRgb = null,
+    uint? OverlayTintRgb = null,
+    double BlockHeightScale = 1.0);
+
+/// <summary>
+/// Рендерер аутентичных иконок сборок прямо из оригинальных 16×16 текстур локального Minecraft client.jar:
+/// - Изометрические 3D-блоки с точным пиксельным nearest-neighbor сэмплингом, 2x SSAA краёв и каноничным освещением граней (1.0 / 0.80 / 0.62)
+/// - Чёткие пиксель-арт предметы 16×16 с мягкой подложкой-тенью
+/// - Поддержка анимированных полос текстур (берётся верхний квадрат) и биомной окраски травы (#79C05A)
+/// </summary>
+public static class MinecraftClientIconRenderer
+{
+    private const uint PlainsGrassTint = 0x79C05Au;
+
+    public static IReadOnlyList<McIconDefinition> Definitions { get; } =
+    [
+        // Isometric block icons rendered from client.jar textures
+        new("grass", "Блок травы", McIconCategory.Block, "grass_block_top.png", "grass_block_side.png", "grass_block_side.png", "grass_block_side_overlay.png", "grass_block_side_overlay.png", PlainsGrassTint, PlainsGrassTint),
+        new("crafting", "Верстак", McIconCategory.Block, "crafting_table_top.png", "crafting_table_front.png", "crafting_table_side.png"),
+        new("furnace", "Печь", McIconCategory.Block, "furnace_top.png", "furnace_front_on.png", "furnace_side.png"),
+        new("blast_furnace", "Плавильная печь", McIconCategory.Block, "blast_furnace_top.png", "blast_furnace_front_on.png", "blast_furnace_side.png"),
+        new("smoker", "Коптильня", McIconCategory.Block, "smoker_top.png", "smoker_front_on.png", "smoker_side.png"),
+        new("smithing", "Стол кузнеца", McIconCategory.Block, "smithing_table_top.png", "smithing_table_front.png", "smithing_table_side.png"),
+        new("crafter", "Сборщик", McIconCategory.Block, "crafter_top.png", "crafter_north.png", "crafter_east.png"),
+        new("barrel", "Бочка", McIconCategory.Block, "barrel_top.png", "barrel_side.png", "barrel_side.png"),
+        new("bookshelf", "Книжная полка", McIconCategory.Block, "oak_planks.png", "bookshelf.png", "bookshelf.png"),
+        new("chiseled_bookshelf", "Резная полка", McIconCategory.Block, "chiseled_bookshelf_top.png", "chiseled_bookshelf_occupied.png", "chiseled_bookshelf_side.png"),
+        new("tnt", "Динамит", McIconCategory.Block, "tnt_top.png", "tnt_side.png", "tnt_side.png"),
+        new("enchant", "Стол чар", McIconCategory.Block, "enchanting_table_top.png", "enchanting_table_side.png", "enchanting_table_side.png", BlockHeightScale: 0.75),
+        new("command", "Командный блок", McIconCategory.Block, "command_block_side.png", "command_block_front.png", "command_block_side.png"),
+        new("repeating_command", "Цикличный блок", McIconCategory.Block, "repeating_command_block_side.png", "repeating_command_block_front.png", "repeating_command_block_side.png"),
+        new("diamond", "Алмазная руда", McIconCategory.Block, "diamond_ore.png", "diamond_ore.png", "diamond_ore.png"),
+        new("deepslate_diamond", "Глубинный алмаз", McIconCategory.Block, "deepslate_diamond_ore.png", "deepslate_diamond_ore.png", "deepslate_diamond_ore.png"),
+        new("emerald", "Изумрудная руда", McIconCategory.Block, "emerald_ore.png", "emerald_ore.png", "emerald_ore.png"),
+        new("gold", "Золотой блок", McIconCategory.Block, "gold_block.png", "gold_block.png", "gold_block.png"),
+        new("redstone", "Блок редстоуна", McIconCategory.Block, "redstone_block.png", "redstone_block.png", "redstone_block.png"),
+        new("netherite", "Незеритовый блок", McIconCategory.Block, "netherite_block.png", "netherite_block.png", "netherite_block.png"),
+        new("ancient_debris", "Древние обломки", McIconCategory.Block, "ancient_debris_top.png", "ancient_debris_side.png", "ancient_debris_side.png"),
+        new("amethyst", "Аметист", McIconCategory.Block, "amethyst_block.png", "amethyst_block.png", "amethyst_block.png"),
+        new("copper", "Медный блок", McIconCategory.Block, "copper_block.png", "copper_block.png", "copper_block.png"),
+        new("obsidian", "Обсидиан", McIconCategory.Block, "obsidian.png", "obsidian.png", "obsidian.png"),
+        new("crying_obsidian", "Плачущий обсидиан", McIconCategory.Block, "crying_obsidian.png", "crying_obsidian.png", "crying_obsidian.png"),
+        new("glowstone", "Светокамень", McIconCategory.Block, "glowstone.png", "glowstone.png", "glowstone.png"),
+        new("sea_lantern", "Морской фонарь", McIconCategory.Block, "sea_lantern.png", "sea_lantern.png", "sea_lantern.png"),
+        new("magma", "Магма", McIconCategory.Block, "magma.png", "magma.png", "magma.png"),
+        new("slime", "Блок слизи", McIconCategory.Block, "slime_block.png", "slime_block.png", "slime_block.png"),
+        new("pumpkin", "Светильник Джека", McIconCategory.Block, "pumpkin_top.png", "jack_o_lantern.png", "pumpkin_side.png"),
+        new("jukebox", "Проигрыватель", McIconCategory.Block, "jukebox_top.png", "jukebox_side.png", "jukebox_side.png"),
+        new("spawner", "Спавнер", McIconCategory.Block, "spawner.png", "spawner.png", "spawner.png"),
+        new("trial_spawner", "Спавнер испытаний", McIconCategory.Block, "trial_spawner_top_active.png", "trial_spawner_side_active.png", "trial_spawner_side_active.png"),
+        new("vault", "Хранилище", McIconCategory.Block, "vault_top.png", "vault_front_on.png", "vault_side_on.png"),
+        new("sculk_catalyst", "Скалк-катализатор", McIconCategory.Block, "sculk_catalyst_top.png", "sculk_catalyst_side.png", "sculk_catalyst_side.png"),
+        new("lodestone", "Магнетит", McIconCategory.Block, "lodestone_top.png", "lodestone_side.png", "lodestone_side.png"),
+        new("respawn_anchor", "Якорь возрождения", McIconCategory.Block, "respawn_anchor_top.png", "respawn_anchor_side4.png", "respawn_anchor_side4.png"),
+        new("target", "Мишень", McIconCategory.Block, "target_top.png", "target_side.png", "target_side.png"),
+        new("beehive", "Улей", McIconCategory.Block, "beehive_end.png", "beehive_front_honey.png", "beehive_side.png"),
+        new("moss", "Блок мха", McIconCategory.Block, "moss_block.png", "moss_block.png", "moss_block.png"),
+        new("beacon", "Маяк", McIconCategory.Block, "beacon.png", "beacon.png", "beacon.png"),
+
+        // 16x16 pixel-art item icons extracted from client.jar
+        new("sword", "Алмазный меч", McIconCategory.Item, "diamond_sword.png"),
+        new("netherite_sword", "Незеритовый меч", McIconCategory.Item, "netherite_sword.png"),
+        new("pickaxe", "Алмазная кирка", McIconCategory.Item, "diamond_pickaxe.png"),
+        new("netherite_pickaxe", "Незеритовая кирка", McIconCategory.Item, "netherite_pickaxe.png"),
+        new("mace", "Булава", McIconCategory.Item, "mace.png"),
+        new("trident", "Трезубец", McIconCategory.Item, "trident.png"),
+        new("elytra", "Элитры", McIconCategory.Item, "elytra.png"),
+        new("totem", "Тотем бессмертия", McIconCategory.Item, "totem_of_undying.png"),
+        new("ender_pearl", "Жемчуг Края", McIconCategory.Item, "ender_pearl.png"),
+        new("ender_eye", "Око Края", McIconCategory.Item, "ender_eye.png"),
+        new("nether_star", "Звезда Незера", McIconCategory.Item, "nether_star.png"),
+        new("heart_of_the_sea", "Сердце моря", McIconCategory.Item, "heart_of_the_sea.png"),
+        new("diamond_gem", "Алмаз", McIconCategory.Item, "diamond.png"),
+        new("emerald_gem", "Изумруд", McIconCategory.Item, "emerald.png"),
+        new("amethyst_shard", "Осколок аметиста", McIconCategory.Item, "amethyst_shard.png"),
+        new("echo_shard", "Осколок эха", McIconCategory.Item, "echo_shard.png"),
+        new("golden_apple", "Золотое яблоко", McIconCategory.Item, "golden_apple.png"),
+        new("enchanted_book", "Зачарованная книга", McIconCategory.Item, "enchanted_book.png"),
+        new("compass", "Компас", McIconCategory.Item, "compass_16.png"),
+        new("clock", "Часы", McIconCategory.Item, "clock_00.png"),
+        new("lantern", "Фонарь", McIconCategory.Item, "lantern.png"),
+        new("soul_lantern", "Фонарь душ", McIconCategory.Item, "soul_lantern.png"),
+        new("campfire", "Костёр", McIconCategory.Item, "campfire.png"),
+        new("music_disc", "Пластинка", McIconCategory.Item, "music_disc_pigstep.png")
+    ];
+
+    private static readonly Dictionary<string, McIconDefinition> DefById =
+        Definitions.ToDictionary(d => d.Id, StringComparer.OrdinalIgnoreCase);
+
+    private static string? _versionsDirectory;
+    private static string? _cacheDirectory;
+    private static string? _discoveredJarPath;
+    private static bool _jarSearched;
+
+    public static void ConfigureDirectories(string versionsDirectory, string cacheDirectory)
+    {
+        _versionsDirectory = versionsDirectory;
+        _cacheDirectory = Path.Combine(cacheDirectory, "mc-icons-v3");
+        ResetJarDiscovery();
+    }
+
+    public static void ResetJarDiscovery()
+    {
+        _jarSearched = false;
+        _discoveredJarPath = null;
+    }
+
+    public static bool HasLocalMinecraftJar() => !string.IsNullOrWhiteSpace(FindBestClientJar());
+
+    public static McIconDefinition? GetDefinition(string id) =>
+        DefById.TryGetValue(id, out var def) ? def : null;
+
+    /// <summary>
+    /// Возвращает прозрачный 160×160 PNG-битмап выбранного блока или предмета из локального client.jar
+    /// (с дисковым кэшем в cache/mc-icons-v1/ для мгновенного старта).
+    /// </summary>
+    public static Bitmap? TryRenderOrLoadCached(string id, int size = 160)
+    {
+        if (!DefById.TryGetValue(id, out var def))
+            return null;
+
+        // 1. Fast path: load already-rendered PNG from disk cache
+        string? cachePath = null;
+        if (!string.IsNullOrWhiteSpace(_cacheDirectory))
+        {
+            cachePath = Path.Combine(_cacheDirectory, $"{def.Id}_{size}.png");
+            if (File.Exists(cachePath))
+            {
+                try
+                {
+                    using var fs = File.OpenRead(cachePath);
+                    return new Bitmap(fs);
+                }
+                catch
+                {
+                    // Re-render if cache corrupted
+                }
+            }
+        }
+
+        // 2. Render from newest local client.jar
+        var jarPath = FindBestClientJar();
+        if (string.IsNullOrWhiteSpace(jarPath))
+            return null;
+
+        try
+        {
+            using var zip = ZipFile.OpenRead(jarPath);
+            WriteableBitmap? rendered = def.Id switch
+            {
+                "beacon" => RenderBeaconBlock(zip, size),
+                "enchant" => RenderEnchantingTableBlock(zip, size),
+                _ => def.Category == McIconCategory.Block
+                    ? RenderIsometricBlock(zip, def, size)
+                    : RenderPixelItem(zip, def, size)
+            };
+
+            if (rendered is null)
+                return null;
+
+            if (!string.IsNullOrWhiteSpace(cachePath))
+            {
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+                    rendered.Save(cachePath, PngBitmapEncoderOptions.Default);
+                }
+                catch
+                {
+                    // Non-critical cache write error
+                }
+            }
+
+            return rendered;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string? FindBestClientJar()
+    {
+        if (_jarSearched && (_discoveredJarPath is null || File.Exists(_discoveredJarPath)))
+            return _discoveredJarPath;
+
+        _jarSearched = true;
+
+        var searchDirs = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_versionsDirectory) && Directory.Exists(_versionsDirectory))
+            searchDirs.Add(_versionsDirectory);
+
+        var vanillaVersions = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            ".minecraft",
+            "versions");
+        if (Directory.Exists(vanillaVersions) &&
+            !searchDirs.Any(d => string.Equals(d, vanillaVersions, StringComparison.OrdinalIgnoreCase)))
+        {
+            searchDirs.Add(vanillaVersions);
+        }
+
+        if (searchDirs.Count == 0)
+            return null;
+
+        // Pick the newest downloaded Vanilla client JAR that contains Minecraft block textures
+        var candidates = new List<FileInfo>();
+        foreach (var dir in searchDirs)
+        {
+            try
+            {
+                candidates.AddRange(
+                    Directory.EnumerateFiles(dir, "*.jar", SearchOption.AllDirectories)
+                        .Select(p => new FileInfo(p))
+                        .Where(fi => fi.Length > 10 * 1024 * 1024));
+            }
+            catch
+            {
+                // Skip unreadable directories
+            }
+        }
+
+        foreach (var fi in candidates.OrderByDescending(fi => fi.LastWriteTimeUtc))
+        {
+            try
+            {
+                using var zip = ZipFile.OpenRead(fi.FullName);
+                if (zip.GetEntry("assets/minecraft/textures/block/grass_block_top.png") is not null)
+                {
+                    _discoveredJarPath = fi.FullName;
+                    return _discoveredJarPath;
+                }
+            }
+            catch
+            {
+                // Skip invalid archive
+            }
+        }
+
+        return null;
+    }
+
+    private static WriteableBitmap? RenderIsometricBlock(ZipArchive zip, McIconDefinition def, int size)
+    {
+        var topTex = LoadJarSquareTexture(zip, "block", def.TopOrItemTexture);
+        var leftTex = LoadJarSquareTexture(zip, "block", def.LeftTexture ?? def.TopOrItemTexture) ?? topTex;
+        var rightTex = LoadJarSquareTexture(zip, "block", def.RightTexture ?? def.LeftTexture ?? def.TopOrItemTexture) ?? leftTex;
+
+        if (topTex is null || leftTex is null || rightTex is null)
+            return null;
+
+        if (def.TopTintRgb.HasValue)
+            topTex = ApplyTint(topTex, def.TopTintRgb.Value);
+
+        if (!string.IsNullOrWhiteSpace(def.LeftOverlayTexture))
+        {
+            var ovL = LoadJarSquareTexture(zip, "block", def.LeftOverlayTexture);
+            if (ovL is not null)
+            {
+                if (def.OverlayTintRgb.HasValue) ovL = ApplyTint(ovL, def.OverlayTintRgb.Value);
+                leftTex = CompositeOverlay(leftTex, ovL);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(def.RightOverlayTexture))
+        {
+            var ovR = LoadJarSquareTexture(zip, "block", def.RightOverlayTexture);
+            if (ovR is not null)
+            {
+                if (def.OverlayTintRgb.HasValue) ovR = ApplyTint(ovR, def.OverlayTintRgb.Value);
+                rightTex = CompositeOverlay(rightTex, ovR);
+            }
+        }
+
+        // Render at 2x supersampling for ultra-crisp diagonal cube silhouette while keeping 100% sharp nearest-neighbor texels!
+        var ss = size * 2;
+        var buf = new uint[ss * ss];
+
+        // Canonical isometric cube parameters:
+        // Edge length L gives horizontal width = 2 * L * cos(30°) = 1.732 * L, total height = 2 * L
+        var cx = ss * 0.50;
+        var hScale = Math.Clamp(def.BlockHeightScale, 0.4, 1.0);
+        var L = ss * 0.39;
+        var dx = L * 0.8660254037844386; // L * cos(30°)
+        var dy = L * 0.5;                // L * sin(30°)
+        var sideH = L * hScale;
+
+        // Center vertically accounting for block height (e.g. enchanting table 0.75 sits neatly centered)
+        var totalHeight = dy * 2.0 + sideH;
+        var topPeakY = (ss - totalHeight) * 0.5;
+
+        // 7 projected vertices of the isometric block:
+        // Top diamond: P0 (top), P1 (right), P2 (front-center), P3 (left)
+        var p0x = cx;      var p0y = topPeakY;
+        var p1x = cx + dx; var p1y = topPeakY + dy;
+        var p2x = cx;      var p2y = topPeakY + 2 * dy;
+        var p3x = cx - dx; var p3y = topPeakY + dy;
+
+        // Bottom vertices shifted down by sideH:
+        var b1x = p1x;     var b1y = p1y + sideH;
+        var b2x = p2x;     var b2y = p2y + sideH;
+        var b3x = p3x;     var b3y = p3y + sideH;
+
+        // Draw faces with exact Minecraft inventory directional shading (Top=1.00, Left=0.80, Right=0.62)
+        // Top face: u goes P3 -> P0 (or P0 -> P1), v goes P0 -> P3 so crafting table/enchanting/grass align naturally
+        RasterizeParallelogram(buf, ss, p0x, p0y, p1x - p0x, p1y - p0y, p3x - p0x, p3y - p0y, topTex, 1.00, 1.0);
+        // Left face (front-left): origin P3, u = P2 - P3, v = B3 - P3 (y runs top-to-bottom of texture)
+        RasterizeParallelogram(buf, ss, p3x, p3y, p2x - p3x, p2y - p3y, b3x - p3x, b3y - p3y, leftTex, 0.80, hScale);
+        // Right face (front-right): origin P2, u = P1 - P2, v = B2 - P2
+        RasterizeParallelogram(buf, ss, p2x, p2y, p1x - p2x, p1y - p2y, b2x - p2x, b2y - p2y, rightTex, 0.62, hScale);
+
+        // Downsample 2x -> 1x cleanly (smooths ONLY outer diagonal cube edges; interior texels stay razor-sharp!)
+        var finalPixels = Downsample2x(buf, ss, size);
+        return CreateWriteableBitmap(finalPixels, size, size);
+    }
+
+    /// <summary>
+    /// Аутентичный 3D-рендер Маяка: обсидиановое основание (1..15, h=3/16) + светящийся кристалл beacon.png (3..13, y=3..14/16)
+    /// + внешний стеклянный куб glass.png (0..16) с лёгкой прозрачностью граней.
+    /// </summary>
+    private static WriteableBitmap? RenderBeaconBlock(ZipArchive zip, int size)
+    {
+        var glassTex = LoadJarSquareTexture(zip, "block", "glass.png");
+        var obsidianTex = LoadJarSquareTexture(zip, "block", "obsidian.png");
+        var coreTex = LoadJarSquareTexture(zip, "block", "beacon.png");
+        if (glassTex is null || obsidianTex is null || coreTex is null)
+            return null;
+
+        // Add subtle translucent cyan-white glass pane fill so outer cube reads crisply on dark & colored cards
+        var tintedGlass = EnhanceGlassTexture(glassTex);
+
+        var ss = size * 2;
+        var buf = new uint[ss * ss];
+        var cx = ss * 0.50;
+        var L = ss * 0.39;
+        var dx = L * 0.8660254037844386;
+        var dy = L * 0.5;
+        var baseTopY = (ss - 2.0 * L) * 0.5;
+
+        // 1. Subtle back glass tint so the hollow cube depth reads clearly
+        DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
+            0.0, 0.0, 0.0, 1.0, 1.0, 1.0,
+            tintedGlass, tintedGlass, tintedGlass,
+            shadeTop: 0.90, shadeLeft: 0.72, shadeRight: 0.58, drawOnlyBackTint: true);
+
+        // 2. Obsidian pedestal at bottom [1/16..15/16, 0..3/16, 1/16..15/16]
+        DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
+            1.0 / 16.0, 0.0, 1.0 / 16.0,
+            15.0 / 16.0, 3.0 / 16.0, 15.0 / 16.0,
+            obsidianTex, obsidianTex, obsidianTex,
+            shadeTop: 1.00, shadeLeft: 0.80, shadeRight: 0.62);
+
+        // 3. Glowing inner beacon core [3/16..13/16, 3/16..14/16, 3/16..13/16]
+        DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
+            3.0 / 16.0, 3.0 / 16.0, 3.0 / 16.0,
+            13.0 / 16.0, 14.0 / 16.0, 13.0 / 16.0,
+            coreTex, coreTex, coreTex,
+            shadeTop: 1.00, shadeLeft: 0.92, shadeRight: 0.80);
+
+        // 4. Outer glass frame shell [0..1, 0..1, 0..1]
+        DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
+            0.0, 0.0, 0.0, 1.0, 1.0, 1.0,
+            tintedGlass, tintedGlass, tintedGlass,
+            shadeTop: 1.00, shadeLeft: 0.86, shadeRight: 0.74);
+
+        var finalPixels = Downsample2x(buf, ss, size);
+        return CreateWriteableBitmap(finalPixels, size, size);
+    }
+
+    /// <summary>
+    /// Аутентичный 3D-рендер Стола зачарований (высота 12/16) с парящей раскрытой книгой (entity/enchanting_table_book.png),
+    /// развёрнутой страницами к зрителю.
+    /// </summary>
+    private static WriteableBitmap? RenderEnchantingTableBlock(ZipArchive zip, int size)
+    {
+        var topTex = LoadJarSquareTexture(zip, "block", "enchanting_table_top.png");
+        var sideTex = LoadJarSquareTexture(zip, "block", "enchanting_table_side.png");
+        var bookSheet = LoadJarRawTexture(zip, "entity", "enchanting_table_book.png");
+        if (topTex is null || sideTex is null)
+            return null;
+
+        var ss = size * 2;
+        var buf = new uint[ss * ss];
+        var cx = ss * 0.50;
+        var L = ss * 0.36;
+        var dx = L * 0.8660254037844386;
+        var dy = L * 0.5;
+        // Shift slightly down so floating book above top face fits dead-center vertically inside icon
+        var baseTopY = (ss - 2.0 * L) * 0.5 + L * 0.09;
+
+        // 1. Enchanting table base (height 0..0.75, sampling bottom 75% of side texture)
+        DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
+            0.0, 0.0, 0.0, 1.0, 0.75, 1.0,
+            topTex, sideTex, sideTex,
+            shadeTop: 1.00, shadeLeft: 0.80, shadeRight: 0.62,
+            sideVStart: 0.25, sideVRatio: 0.75);
+
+        // 2. Floating open enchanting book above the crimson cloth, tilted cleanly toward the viewer
+        if (bookSheet is not null)
+        {
+            var coverTex = CropSubTexture(bookSheet, 0, 1, 6, 9);   // brown leather + gold trim corners
+            var leftPageTex = CropSubTexture(bookSheet, 1, 11, 5, 8);  // cream parchment with dark runes
+            var rightPageTex = CropSubTexture(bookSheet, 7, 11, 5, 8); // second open page with runes
+            var pageEdgeTex = CropSubTexture(bookSheet, 1, 10, 5, 1);  // warm page stack edge
+            var spineTex = CropSubTexture(bookSheet, 12, 1, 2, 9);     // leather spine strip
+
+            (double sx, double sy) Proj(double x, double y, double z) =>
+                (cx + (x - z) * dx, baseTopY + (x + z) * dy + (1.0 - y) * L);
+
+            // Book frame in world coordinates above center of table (0.5, 0.96, 0.5):
+            // Camera looks from (+1, +, +1) -> toward camera is fwd=(+0.707, 0, +0.707), screen-right is rt=(+0.707, 0, -0.707)
+            const double invSqrt2 = 0.7071067811865476;
+            const double bx = 0.50;
+            const double by = 1.04;
+            const double bz = 0.50;
+
+            // Spine runs from top-back (v=0) to bottom-front (v=1), tilted 26° toward camera so open pages face viewer
+            const double halfH = 0.21;
+            const double tiltFwd = 0.16;
+            const double tiltY = -0.10;
+            const double wingW = 0.29;
+            const double wingLift = 0.085;
+            const double coverDrop = -0.055;
+
+            // Spine endpoints (top-back and bottom-front)
+            var spTop = (x: bx - tiltFwd * invSqrt2, y: by - tiltY, z: bz - tiltFwd * invSqrt2);
+            var spBot = (x: bx + tiltFwd * invSqrt2, y: by + tiltY, z: bz + tiltFwd * invSqrt2);
+
+            // Right/Left wing vectors (slightly lifted in a gentle open V)
+            var rtVec = (x: wingW * invSqrt2, y: wingLift, z: -wingW * invSqrt2);
+            var lfVec = (x: -wingW * invSqrt2, y: wingLift, z: wingW * invSqrt2);
+
+            // Cover vectors slightly wider & lower underneath pages
+            var covRt = (x: (wingW + 0.045) * invSqrt2, y: wingLift - 0.015, z: -(wingW + 0.045) * invSqrt2);
+            var covLf = (x: -(wingW + 0.045) * invSqrt2, y: wingLift - 0.015, z: (wingW + 0.045) * invSqrt2);
+            var covTop = (x: spTop.x - 0.02 * invSqrt2, y: spTop.y + coverDrop, z: spTop.z - 0.02 * invSqrt2);
+            var covBot = (x: spBot.x + 0.02 * invSqrt2, y: spBot.y + coverDrop, z: spBot.z + 0.02 * invSqrt2);
+
+            void DrawQuad3D(
+                (double x, double y, double z) o,
+                (double x, double y, double z) uEnd,
+                (double x, double y, double z) vEnd,
+                PixelTexture tex,
+                double shade)
+            {
+                var pO = Proj(o.x, o.y, o.z);
+                var pU = Proj(uEnd.x, uEnd.y, uEnd.z);
+                var pV = Proj(vEnd.x, vEnd.y, vEnd.z);
+                RasterizeParallelogram(buf, ss, pO.sx, pO.sy, pU.sx - pO.sx, pU.sy - pO.sy, pV.sx - pO.sx, pV.sy - pO.sy, tex, shade, 1.0);
+            }
+
+            // A. Left & Right leather covers (visible golden-cornered rim underneath the open pages)
+            var covLfTipTop = (covTop.x + covLf.x, covTop.y + covLf.y, covTop.z + covLf.z);
+            var covRtTipTop = (covTop.x + covRt.x, covTop.y + covRt.y, covTop.z + covRt.z);
+            DrawQuad3D(covLfTipTop, covTop, (covLfTipTop.Item1 + (covBot.x - covTop.x), covLfTipTop.Item2 + (covBot.y - covTop.y), covLfTipTop.Item3 + (covBot.z - covTop.z)), coverTex, 0.88);
+            DrawQuad3D(covTop, covRtTipTop, covBot, coverTex, 0.74);
+
+            // B. Front page-block edge thickness (between cover and top open page surface, visible along front edge)
+            var lfTipBot = (spBot.x + lfVec.x, spBot.y + lfVec.y, spBot.z + lfVec.z);
+            var rtTipBot = (spBot.x + rtVec.x, spBot.y + rtVec.y, spBot.z + rtVec.z);
+            var lfEdgeBot = (lfTipBot.Item1, lfTipBot.Item2 + coverDrop + 0.015, lfTipBot.Item3);
+            var rtEdgeBot = (rtTipBot.Item1, rtTipBot.Item2 + coverDrop + 0.015, rtTipBot.Item3);
+            var spEdgeBot = (spBot.x, spBot.y + coverDrop + 0.015, spBot.z);
+            DrawQuad3D(lfTipBot, spBot, lfEdgeBot, pageEdgeTex, 0.78);
+            DrawQuad3D(spBot, rtTipBot, spEdgeBot, pageEdgeTex, 0.68);
+
+            // C. Open Left & Right parchment pages facing the viewer!
+            var lfTipTop = (spTop.x + lfVec.x, spTop.y + lfVec.y, spTop.z + lfVec.z);
+            var rtTipTop = (spTop.x + rtVec.x, spTop.y + rtVec.y, spTop.z + rtVec.z);
+            DrawQuad3D(lfTipTop, spTop, lfTipBot, leftPageTex, 0.98);
+            DrawQuad3D(spTop, rtTipTop, spBot, rightPageTex, 0.88);
+
+            // D. Subtle center spine crease line so both open pages separate crisply
+            var creaseOff = 0.016 * invSqrt2;
+            var crO = (spTop.x - creaseOff, spTop.y - 0.005, spTop.z + creaseOff);
+            var crU = (spTop.x + creaseOff, spTop.y - 0.005, spTop.z - creaseOff);
+            var crV = (spBot.x - creaseOff, spBot.y - 0.005, spBot.z + creaseOff);
+            DrawQuad3D(crO, crU, crV, spineTex, 0.55);
+            _ = halfH;
+            _ = rtEdgeBot;
+        }
+
+        var finalPixels = Downsample2x(buf, ss, size);
+        return CreateWriteableBitmap(finalPixels, size, size);
+    }
+
+    private static void DrawIsoBox(
+        uint[] buf,
+        int ss,
+        double cx,
+        double baseTopY,
+        double L,
+        double dx,
+        double dy,
+        double x0, double y0, double z0,
+        double x1, double y1, double z1,
+        PixelTexture topTex,
+        PixelTexture leftTex,
+        PixelTexture rightTex,
+        double shadeTop,
+        double shadeLeft,
+        double shadeRight,
+        double sideVStart = 0.0,
+        double sideVRatio = 1.0,
+        bool drawOnlyBackTint = false)
+    {
+        (double sx, double sy) Proj(double x, double y, double z) =>
+            (cx + (x - z) * dx, baseTopY + (x + z) * dy + (1.0 - y) * L);
+
+        var t00 = Proj(x0, y1, z0); // top-back
+        var t10 = Proj(x1, y1, z0); // top-right
+        var t11 = Proj(x1, y1, z1); // top-front
+        var t01 = Proj(x0, y1, z1); // top-left
+
+        var b01 = Proj(x0, y0, z1); // bottom-left
+        var b11 = Proj(x1, y0, z1); // bottom-front
+
+        if (drawOnlyBackTint)
+        {
+            var b00 = Proj(x0, y0, z0);
+            var b10 = Proj(x1, y0, z0);
+            var subtlePane = new PixelTexture(1, 1, [0x22C8E8F4u]);
+            // Back-left & back-right interior glass depth tint
+            RasterizeParallelogram(buf, ss, t00.sx, t00.sy, t01.sx - t00.sx, t01.sy - t00.sy, b00.sx - t00.sx, b00.sy - t00.sy, subtlePane, shadeLeft, 1.0);
+            RasterizeParallelogram(buf, ss, t00.sx, t00.sy, t10.sx - t00.sx, t10.sy - t00.sy, b00.sx - t00.sx, b00.sy - t00.sy, subtlePane, shadeRight, 1.0);
+            RasterizeParallelogram(buf, ss, b00.sx, b00.sy, b10.sx - b00.sx, b10.sy - b00.sy, b01.sx - b00.sx, b01.sy - b00.sy, subtlePane, shadeTop, 1.0);
+            return;
+        }
+
+        // Top face (y = y1)
+        RasterizeParallelogram(buf, ss, t00.sx, t00.sy, t10.sx - t00.sx, t10.sy - t00.sy, t01.sx - t00.sx, t01.sy - t00.sy, topTex, shadeTop, 1.0);
+        // Front-left face (z = z1)
+        RasterizeParallelogram(buf, ss, t01.sx, t01.sy, t11.sx - t01.sx, t11.sy - t01.sy, b01.sx - t01.sx, b01.sy - t01.sy, leftTex, shadeLeft, sideVRatio, sideVStart);
+        // Front-right face (x = x1)
+        RasterizeParallelogram(buf, ss, t11.sx, t11.sy, t10.sx - t11.sx, t10.sy - t11.sy, b11.sx - t11.sx, b11.sy - t11.sy, rightTex, shadeRight, sideVRatio, sideVStart);
+    }
+
+    private static PixelTexture EnhanceGlassTexture(PixelTexture glass)
+    {
+        var outPx = new uint[glass.Pixels.Length];
+        for (var i = 0; i < glass.Pixels.Length; i++)
+        {
+            var c = glass.Pixels[i];
+            var a = (c >> 24) & 0xFF;
+            if (a == 0)
+            {
+                // Very subtle translucent cyan-white glass sheen across interior pane
+                outPx[i] = 0x1CDCF4FFu;
+            }
+            else
+            {
+                // Keep crisp glass border frame slightly translucent so core & obsidian stay vivid
+                var na = (uint)Math.Clamp((int)(a * 0.84), 0, 255);
+                outPx[i] = (na << 24) | (c & 0x00FFFFFFu);
+            }
+        }
+        return new PixelTexture(glass.Width, glass.Height, outPx);
+    }
+
+    private static PixelTexture CropSubTexture(PixelTexture src, int rx, int ry, int rw, int rh)
+    {
+        var outPx = new uint[rw * rh];
+        for (var y = 0; y < rh; y++)
+        {
+            var sy = Math.Clamp(ry + y, 0, src.Height - 1);
+            for (var x = 0; x < rw; x++)
+            {
+                var sx = Math.Clamp(rx + x, 0, src.Width - 1);
+                outPx[y * rw + x] = src.Pixels[sy * src.Width + sx];
+            }
+        }
+        return new PixelTexture(rw, rh, outPx);
+    }
+
+    private static PixelTexture? LoadJarRawTexture(ZipArchive zip, string folder, string fileName) =>
+        LoadJarTextureInternal(zip, folder, fileName, cropToSquare: false);
+
+    private static PixelTexture? LoadJarSquareTexture(ZipArchive zip, string folder, string fileName) =>
+        LoadJarTextureInternal(zip, folder, fileName, cropToSquare: true);
+
+    private static PixelTexture? LoadJarTextureInternal(ZipArchive zip, string folder, string fileName, bool cropToSquare)
+    {
+        var entry = zip.GetEntry($"assets/minecraft/textures/{folder}/{fileName}");
+        if (entry is null) return null;
+
+        try
+        {
+            using var stream = entry.Open();
+            using var ms = new MemoryStream();
+            stream.CopyTo(ms);
+            ms.Position = 0;
+
+            using var bmp = new Bitmap(ms);
+            var w = bmp.PixelSize.Width;
+            var h = bmp.PixelSize.Height;
+            if (w <= 0 || h <= 0) return null;
+
+            // Animated Minecraft strips (magma, command_block, sea_lantern) are W x (W*N): crop top W x W frame!
+            var cropH = cropToSquare && h > w ? w : h;
+
+            // Draw into RenderTargetBitmap so Skia converts ANY PNG color type (Gray8, GrayAlpha, Indexed8, RGB24, RGBA32)
+            // cleanly into 32-bit Bgra8888 Premul, then unpremultiply back to exact RGBA pixels!
+            using var rtb = new RenderTargetBitmap(new PixelSize(w, cropH), new Vector(96, 96));
+            using (var ctx = rtb.CreateDrawingContext())
+            {
+                ctx.DrawImage(bmp, new Rect(0, 0, w, cropH), new Rect(0, 0, w, cropH));
+            }
+
+            using var wb = new WriteableBitmap(new PixelSize(w, cropH), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            using (var fb = wb.Lock())
+            {
+                rtb.CopyPixels(new PixelRect(0, 0, w, cropH), fb.Address, fb.RowBytes * cropH, fb.RowBytes);
+            }
+
+            var pixels = new uint[w * cropH];
+            using (var fb = wb.Lock())
+            {
+                var row = new int[w];
+                for (var y = 0; y < cropH; y++)
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(IntPtr.Add(fb.Address, y * fb.RowBytes), row, 0, w);
+                    for (var x = 0; x < w; x++)
+                    {
+                        var px = unchecked((uint)row[x]);
+                        var a = (px >> 24) & 0xFF;
+                        if (a == 0)
+                        {
+                            pixels[y * w + x] = 0;
+                        }
+                        else if (a == 255)
+                        {
+                            pixels[y * w + x] = px;
+                        }
+                        else
+                        {
+                            var r = Math.Min(255u, (((px >> 16) & 0xFF) * 255u + (a >> 1)) / a);
+                            var g = Math.Min(255u, (((px >> 8) & 0xFF) * 255u + (a >> 1)) / a);
+                            var b = Math.Min(255u, ((px & 0xFF) * 255u + (a >> 1)) / a);
+                            pixels[y * w + x] = (a << 24) | (r << 16) | (g << 8) | b;
+                        }
+                    }
+                }
+            }
+
+            return new PixelTexture(w, cropH, pixels);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static WriteableBitmap? RenderPixelItem(ZipArchive zip, McIconDefinition def, int size)
+    {
+        var tex = LoadJarSquareTexture(zip, "item", def.TopOrItemTexture);
+        if (tex is null)
+            return null;
+
+        // Compute largest integer pixel multiplier that fits with clean ~13% padding around the 16x16 item
+        var targetInner = (int)(size * 0.74);
+        var scale = Math.Max(1, targetInner / tex.Width);
+        var drawW = tex.Width * scale;
+        var drawH = tex.Height * scale;
+        var offX = (size - drawW) / 2;
+        var offY = (size - drawH) / 2;
+
+        var buf = new uint[size * size];
+
+        // 1. Subtle crisp pixel drop-shadow (offset +scale/2 right & down, 28% black) for authentic Minecraft inventory pop
+        var shOff = Math.Max(2, scale / 2);
+        for (var ty = 0; ty < tex.Height; ty++)
+        {
+            for (var tx = 0; tx < tex.Width; tx++)
+            {
+                var c = tex.Pixels[ty * tex.Width + tx];
+                var a = (c >> 24) & 0xFF;
+                if (a < 20) continue;
+
+                var sa = (uint)(a * 0.28);
+                var shadowPixel = sa << 24; // premultiplied black
+
+                for (var py = 0; py < scale; py++)
+                {
+                    var dy = offY + ty * scale + py + shOff;
+                    if ((uint)dy >= (uint)size) continue;
+                    for (var px = 0; px < scale; px++)
+                    {
+                        var dx = offX + tx * scale + px + shOff;
+                        if ((uint)dx >= (uint)size) continue;
+                        buf[dy * size + dx] = BlendOverPremul(buf[dy * size + dx], shadowPixel);
+                    }
+                }
+            }
+        }
+
+        // 2. Crisp nearest-neighbor 16x16 item sprite on top
+        for (var ty = 0; ty < tex.Height; ty++)
+        {
+            for (var tx = 0; tx < tex.Width; tx++)
+            {
+                var c = tex.Pixels[ty * tex.Width + tx];
+                var a = (c >> 24) & 0xFF;
+                if (a == 0) continue;
+
+                var premul = ToPremul(c);
+                for (var py = 0; py < scale; py++)
+                {
+                    var dy = offY + ty * scale + py;
+                    if ((uint)dy >= (uint)size) continue;
+                    for (var px = 0; px < scale; px++)
+                    {
+                        var dx = offX + tx * scale + px;
+                        if ((uint)dx >= (uint)size) continue;
+                        buf[dy * size + dx] = BlendOverPremul(buf[dy * size + dx], premul);
+                    }
+                }
+            }
+        }
+
+        return CreateWriteableBitmap(buf, size, size);
+    }
+
+    private static void RasterizeParallelogram(
+        uint[] dst,
+        int size,
+        double ox, double oy,
+        double ux, double uy,
+        double vx, double vy,
+        PixelTexture tex,
+        double shade,
+        double vTexRatio,
+        double? vStartOverride = null)
+    {
+        var det = ux * vy - uy * vx;
+        if (Math.Abs(det) < 1e-6) return;
+
+        var minX = Math.Max(0, (int)Math.Floor(Math.Min(Math.Min(ox, ox + ux), Math.Min(ox + vx, ox + ux + vx))) - 1);
+        var maxX = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(Math.Max(ox, ox + ux), Math.Max(ox + vx, ox + ux + vx))) + 1);
+        var minY = Math.Max(0, (int)Math.Floor(Math.Min(Math.Min(oy, oy + uy), Math.Min(oy + vy, oy + uy + vy))) - 1);
+        var maxY = Math.Min(size - 1, (int)Math.Ceiling(Math.Max(Math.Max(oy, oy + uy), Math.Max(oy + vy, oy + uy + vy))) + 1);
+
+        var invDet = 1.0 / det;
+        var texW = tex.Width;
+        var texH = tex.Height;
+
+        // For partial-height blocks (like enchanting table 0.75), sample bottom 75% of side texture just like Minecraft!
+        var vStart = vStartOverride ?? (1.0 - vTexRatio);
+
+        for (var y = minY; y <= maxY; y++)
+        {
+            var py = y + 0.5 - oy;
+            for (var x = minX; x <= maxX; x++)
+            {
+                var px = x + 0.5 - ox;
+                var u = (px * vy - py * vx) * invDet;
+                var v = (ux * py - uy * px) * invDet;
+
+                if (u < 0.0 || u >= 1.0 || v < 0.0 || v >= 1.0)
+                    continue;
+
+                var tx = Math.Clamp((int)(u * texW), 0, texW - 1);
+                var ty = Math.Clamp((int)((vStart + v * vTexRatio) * texH), 0, texH - 1);
+                var raw = tex.Pixels[ty * texW + tx];
+                var a = (raw >> 24) & 0xFF;
+                if (a == 0) continue;
+
+                var r = (uint)Math.Clamp((int)(((raw >> 16) & 0xFF) * shade), 0, 255);
+                var g = (uint)Math.Clamp((int)(((raw >> 8) & 0xFF) * shade), 0, 255);
+                var b = (uint)Math.Clamp((int)((raw & 0xFF) * shade), 0, 255);
+
+                var shaded = (a << 24) | (r << 16) | (g << 8) | b;
+                var premul = ToPremul(shaded);
+                dst[y * size + x] = BlendOverPremul(dst[y * size + x], premul);
+            }
+        }
+    }
+
+        // Legacy duplicate LoadJarSquareTexture removed — unified in LoadJarTextureInternal above
+
+    private static PixelTexture ApplyTint(PixelTexture src, uint tintRgb)
+    {
+        var tr = (tintRgb >> 16) & 0xFF;
+        var tg = (tintRgb >> 8) & 0xFF;
+        var tb = tintRgb & 0xFF;
+
+        var outPx = new uint[src.Pixels.Length];
+        for (var i = 0; i < src.Pixels.Length; i++)
+        {
+            var c = src.Pixels[i];
+            var a = (c >> 24) & 0xFF;
+            var r = (((c >> 16) & 0xFF) * tr) / 255u;
+            var g = (((c >> 8) & 0xFF) * tg) / 255u;
+            var b = ((c & 0xFF) * tb) / 255u;
+            outPx[i] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
+        return new PixelTexture(src.Width, src.Height, outPx);
+    }
+
+    private static PixelTexture CompositeOverlay(PixelTexture baseTex, PixelTexture overlay)
+    {
+        if (baseTex.Width != overlay.Width || baseTex.Height != overlay.Height)
+            return baseTex;
+
+        var outPx = new uint[baseTex.Pixels.Length];
+        for (var i = 0; i < outPx.Length; i++)
+        {
+            var bg = baseTex.Pixels[i];
+            var fg = overlay.Pixels[i];
+            var fa = (fg >> 24) & 0xFF;
+            if (fa == 0) { outPx[i] = bg; continue; }
+            if (fa == 255) { outPx[i] = fg; continue; }
+
+            var inv = 255u - fa;
+            var r = (((fg >> 16) & 0xFF) * fa + ((bg >> 16) & 0xFF) * inv) / 255u;
+            var g = (((fg >> 8) & 0xFF) * fa + ((bg >> 8) & 0xFF) * inv) / 255u;
+            var b = ((fg & 0xFF) * fa + (bg & 0xFF) * inv) / 255u;
+            var a = Math.Min(255u, fa + ((bg >> 24) & 0xFF) * inv / 255u);
+            outPx[i] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+
+        return new PixelTexture(baseTex.Width, baseTex.Height, outPx);
+    }
+
+    private static uint[] Downsample2x(uint[] src, int srcSize, int dstSize)
+    {
+        var dst = new uint[dstSize * dstSize];
+        for (var y = 0; y < dstSize; y++)
+        {
+            var sy = y * 2;
+            for (var x = 0; x < dstSize; x++)
+            {
+                var sx = x * 2;
+                var c0 = src[sy * srcSize + sx];
+                var c1 = src[sy * srcSize + sx + 1];
+                var c2 = src[(sy + 1) * srcSize + sx];
+                var c3 = src[(sy + 1) * srcSize + sx + 1];
+
+                var a = (((c0 >> 24) & 0xFF) + ((c1 >> 24) & 0xFF) + ((c2 >> 24) & 0xFF) + ((c3 >> 24) & 0xFF) + 2) >> 2;
+                var r = (((c0 >> 16) & 0xFF) + ((c1 >> 16) & 0xFF) + ((c2 >> 16) & 0xFF) + ((c3 >> 16) & 0xFF) + 2) >> 2;
+                var g = (((c0 >> 8) & 0xFF) + ((c1 >> 8) & 0xFF) + ((c2 >> 8) & 0xFF) + ((c3 >> 8) & 0xFF) + 2) >> 2;
+                var b = ((c0 & 0xFF) + (c1 & 0xFF) + (c2 & 0xFF) + (c3 & 0xFF) + 2) >> 2;
+                dst[y * dstSize + x] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+        }
+        return dst;
+    }
+
+    private static uint ToPremul(uint bgra)
+    {
+        var a = (bgra >> 24) & 0xFF;
+        if (a == 255) return bgra;
+        if (a == 0) return 0;
+        var r = (((bgra >> 16) & 0xFF) * a + 127) / 255u;
+        var g = (((bgra >> 8) & 0xFF) * a + 127) / 255u;
+        var b = ((bgra & 0xFF) * a + 127) / 255u;
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static uint BlendOverPremul(uint dst, uint src)
+    {
+        var sa = (src >> 24) & 0xFF;
+        if (sa == 0) return dst;
+        if (sa == 255) return src;
+        var inv = 255u - sa;
+        var a = Math.Min(255u, sa + (((dst >> 24) & 0xFF) * inv + 127) / 255u);
+        var r = Math.Min(255u, ((src >> 16) & 0xFF) + (((dst >> 16) & 0xFF) * inv + 127) / 255u);
+        var g = Math.Min(255u, ((src >> 8) & 0xFF) + (((dst >> 8) & 0xFF) * inv + 127) / 255u);
+        var b = Math.Min(255u, (src & 0xFF) + ((dst & 0xFF) * inv + 127) / 255u);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static WriteableBitmap CreateWriteableBitmap(uint[] premulBgra, int w, int h)
+    {
+        var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var fb = wb.Lock();
+        var row = new int[w];
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+                row[x] = unchecked((int)premulBgra[y * w + x]);
+            System.Runtime.InteropServices.Marshal.Copy(row, 0, IntPtr.Add(fb.Address, y * fb.RowBytes), w);
+        }
+        return wb;
+    }
+}

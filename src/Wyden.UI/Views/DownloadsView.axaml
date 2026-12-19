@@ -1,0 +1,327 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.DownloadsView"
+             x:DataType="vm:DownloadsViewModel">
+
+    <Grid RowDefinitions="Auto,*" Margin="26,20,26,20">
+
+        <!-- Шапка + переключатель «Консоль игры» / «Загрузки и Java» -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" Margin="0,0,0,16">
+            <TextBlock Grid.Column="0"
+                       Classes="page-title"
+                       Text="{DynamicResource Loc.Downloads.Title}"
+                       VerticalAlignment="Center" />
+
+            <Border Grid.Column="2"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="3"
+                    VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="2">
+                    <Button Classes="seg"
+                            Classes.selected="{Binding IsTabConsole}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="0"
+                            Content="{DynamicResource Loc.Downloads.TabConsole}" />
+                    <Button Classes="seg"
+                            Classes.selected="{Binding IsTabDownloads}"
+                            Command="{Binding SelectTabCommand}"
+                            CommandParameter="1"
+                            Content="{DynamicResource Loc.Downloads.TabDownloadsJava}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Контент вкладок -->
+        <Grid Grid.Row="1">
+
+            <!-- ВКЛАДКА 0: ЖИВАЯ КОНСОЛЬ ИГРЫ (stdout + stderr) -->
+            <Grid RowDefinitions="Auto,*" IsVisible="{Binding IsTabConsole}">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,12">
+                    <TextBox Grid.Column="0"
+                             Text="{Binding LogSearchQuery}"
+                             PlaceholderText="{DynamicResource Loc.Downloads.SearchLogsPlaceholder}" />
+
+                    <Border Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="3">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <Button Classes="seg" Classes.selected="{Binding IsFilterAll}" MinHeight="38" Command="{Binding SetLogFilterCommand}" CommandParameter="0" Content="{DynamicResource Loc.Common.All}" />
+                            <Button Classes="seg" Classes.selected="{Binding IsFilterInfo}" MinHeight="38" Command="{Binding SetLogFilterCommand}" CommandParameter="1" Content="INFO" />
+                            <Button Classes="seg" Classes.selected="{Binding IsFilterWarn}" MinHeight="38" Command="{Binding SetLogFilterCommand}" CommandParameter="2" Content="WARN" />
+                            <Button Classes="seg" Classes.selected="{Binding IsFilterError}" MinHeight="38" Command="{Binding SetLogFilterCommand}" CommandParameter="3" Content="ERROR" />
+                        </StackPanel>
+                    </Border>
+
+                    <CheckBox Grid.Column="2"
+                              IsChecked="{Binding AutoScroll}"
+                              Content="{DynamicResource Loc.Downloads.AutoScroll}"
+                              FontSize="13.5"
+                              Margin="4,0"
+                              VerticalAlignment="Center" />
+
+                    <Button Grid.Column="3"
+                            Padding="12,0"
+                            Command="{Binding AnalyzeCrashCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Crash.AnalyzeBtnTooltip}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconBug}" Size="15" />
+                            <TextBlock Text="{DynamicResource Loc.Crash.AnalyzeBtn}" FontSize="13.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="4"
+                            Padding="12,0"
+                            Click="OnCopyLogsClick"
+                            ToolTip.Tip="{DynamicResource Loc.Downloads.CopyLog}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="15" />
+                            <TextBlock Text="{Binding CopyStatusMessage}"
+                                       IsVisible="{Binding CopyStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource StatusSuccess}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Grid.Column="5"
+                            Padding="12,0"
+                            Command="{Binding ClearConsoleCommand}"
+                            ToolTip.Tip="{DynamicResource Loc.Downloads.ClearLog}">
+                        <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="15" />
+                    </Button>
+
+                    <Button Grid.Column="6"
+                            IsVisible="{Binding HasRunningGame}"
+                            Background="{DynamicResource StatusError}"
+                            BorderBrush="{DynamicResource StatusError}"
+                            Foreground="{DynamicResource AccentForeground}"
+                            FontWeight="SemiBold"
+                            Command="{Binding KillRunningGamesCommand}"
+                            Content="{DynamicResource Loc.Launch.StopGame}" />
+                </Grid>
+
+                <!-- Моноширинная область логов -->
+                <Border Grid.Row="1"
+                        Background="{DynamicResource BgSurface}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="14,10">
+                    <Grid>
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" IsVisible="{Binding IsLogsEmpty}">
+                            <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="28" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{DynamicResource Loc.Downloads.ConsoleEmptyTitle}" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
+                            <TextBlock Classes="secondary" Text="{DynamicResource Loc.Downloads.ConsoleEmptyDesc}" HorizontalAlignment="Center" />
+                        </StackPanel>
+
+                        <ScrollViewer x:Name="ConsoleScrollViewer"
+                                      IsVisible="{Binding !IsLogsEmpty}"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding FilteredLogs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ConsoleLogEntryViewModel">
+                                        <Grid ColumnDefinitions="64,38,*" Margin="0,1">
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding TimeText}"
+                                                       Classes="mono"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       Opacity="0.72" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding LevelTag}"
+                                                       Classes="mono"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       IsVisible="{Binding IsInfo}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding LevelTag}"
+                                                       Classes="mono"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource StatusWarning}"
+                                                       IsVisible="{Binding IsWarn}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding LevelTag}"
+                                                       Classes="mono"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource StatusError}"
+                                                       IsVisible="{Binding IsError}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding LevelTag}"
+                                                       Classes="mono"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource AccentPrimary}"
+                                                       IsVisible="{Binding IsLauncher}" />
+
+                                            <SelectableTextBlock Grid.Column="2"
+                                                                 Text="{Binding Text}"
+                                                                 FontFamily="{StaticResource MonoFontFamily}"
+                                                                 FontSize="12.5"
+                                                                 Foreground="{DynamicResource TextPrimary}"
+                                                                 IsVisible="{Binding IsInfo}" />
+                                            <SelectableTextBlock Grid.Column="2"
+                                                                 Text="{Binding Text}"
+                                                                 FontFamily="{StaticResource MonoFontFamily}"
+                                                                 FontSize="12.5"
+                                                                 Foreground="{DynamicResource StatusWarning}"
+                                                                 IsVisible="{Binding IsWarn}" />
+                                            <SelectableTextBlock Grid.Column="2"
+                                                                 Text="{Binding Text}"
+                                                                 FontFamily="{StaticResource MonoFontFamily}"
+                                                                 FontSize="12.5"
+                                                                 Foreground="{DynamicResource StatusError}"
+                                                                 IsVisible="{Binding IsError}" />
+                                            <SelectableTextBlock Grid.Column="2"
+                                                                 Text="{Binding Text}"
+                                                                 FontFamily="{StaticResource MonoFontFamily}"
+                                                                 FontSize="12.5"
+                                                                 Foreground="{DynamicResource AccentPrimary}"
+                                                                 IsVisible="{Binding IsLauncher}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- ВКЛАДКА 1: ОЧЕРЕДЬ ЗАГРУЗОК И JAVA RUNTIME -->
+            <ScrollViewer IsVisible="{Binding IsTabDownloads}"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="22" Margin="0,0,6,20">
+
+                    <!-- Текущий пакет загрузок -->
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource AccentPrimary}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="18"
+                            IsVisible="{Binding HasActiveBatch}">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{Binding ActiveBatchTitle}" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Grid.Column="1" Text="{Binding ActiveBatchStats}" Classes="mono" FontSize="13" Foreground="{DynamicResource TextSecondary}" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100" Value="{Binding ActiveBatchPercent}" Height="8" Foreground="{DynamicResource AccentPrimary}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Раздел Java Runtime (Eclipse Temurin + Системные) -->
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="20">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Downloads.JavaSectionTitle}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Downloads.JavaSectionDesc}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button MinHeight="36" Padding="12,0" FontSize="13" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallTemurinMajorCommand}" CommandParameter="25" Content="+ Java 25" />
+                                    <Button MinHeight="36" Padding="12,0" FontSize="13" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallTemurinMajorCommand}" CommandParameter="21" Content="+ Java 21" />
+                                    <Button MinHeight="36" Padding="12,0" FontSize="13" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallTemurinMajorCommand}" CommandParameter="17" Content="+ Java 17" />
+                                    <Button MinHeight="36" Padding="12,0" FontSize="13" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallTemurinMajorCommand}" CommandParameter="8" Content="+ Java 8" />
+                                    <Button MinHeight="36" Padding="10,0" IsEnabled="{Binding !IsScanningJava}" Command="{Binding RefreshJavaRuntimesCommand}" ToolTip.Tip="{DynamicResource Loc.Common.Refresh}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="15" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Text="{Binding JavaStatusMessage}"
+                                       IsVisible="{Binding JavaStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Classes="mono"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource AccentPrimary}" />
+
+                            <ItemsControl ItemsSource="{Binding JavaRuntimes}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:JavaRuntimeRowViewModel">
+                                        <Border Background="{DynamicResource BgCard}"
+                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12,10"
+                                                Margin="0,0,0,8">
+                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                <Border Grid.Column="0" Classes="tag-accent" Padding="9,3" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding MajorBadge}" Classes="mono" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentForeground}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                    <TextBlock Text="{Binding ExecutablePath}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <Border Grid.Column="2" Classes="tag" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding SourceBadge}" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Раздел очереди файлов -->
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="20">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Downloads.QueueSectionTitle}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                <Button Grid.Column="1" Classes="ghost" MinHeight="34" Padding="12,0" FontSize="13" Command="{Binding ClearCompletedDownloadsCommand}" Content="{DynamicResource Loc.Downloads.ClearCompleted}" />
+                            </Grid>
+
+                            <TextBlock Classes="secondary"
+                                       Text="{DynamicResource Loc.Downloads.QueueEmptyDesc}"
+                                       IsVisible="{Binding IsDownloadsEmpty}" />
+
+                            <ItemsControl ItemsSource="{Binding DownloadTasks}" IsVisible="{Binding !IsDownloadsEmpty}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DownloadTaskRowViewModel">
+                                        <Border Background="{DynamicResource BgCard}"
+                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="12,10"
+                                                Margin="0,0,0,8">
+                                            <Grid RowDefinitions="Auto,Auto" RowSpacing="6">
+                                                <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                                                    <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding StatusLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource StatusSuccess}" IsVisible="{Binding IsCompleted}" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding StatusLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource StatusError}" IsVisible="{Binding IsFailed}" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding StatusLabel}" Classes="mono" FontSize="12" Foreground="{DynamicResource AccentPrimary}" IsVisible="{Binding IsRunning}" />
+                                                </Grid>
+                                                <ProgressBar Grid.Row="1"
+                                                             Minimum="0"
+                                                             Maximum="100"
+                                                             Value="{Binding ProgressPercent}"
+                                                             Height="4"
+                                                             IsVisible="{Binding IsRunning}"
+                                                             Foreground="{DynamicResource AccentPrimary}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

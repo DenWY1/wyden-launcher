@@ -1,0 +1,692 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Wyden.UI.ViewModels"
+        xmlns:ctrl="using:Wyden.UI.Controls"
+        x:Class="Wyden.UI.Views.SocialChatWindow"
+        x:DataType="vm:HomeShowcaseViewModel"
+        Title="{DynamicResource Loc.Social.ChatWindowTitle}"
+        Icon="avares://WyDen/Assets/Brand/wyden.ico"
+        Width="820"
+        Height="560"
+        MinWidth="680"
+        MinHeight="440"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        WindowDecorations="BorderOnly"
+        Background="{DynamicResource BgSurface}">
+
+    <Border BorderBrush="{DynamicResource BorderDefault}"
+            BorderThickness="1"
+            Background="{DynamicResource BgSurface}">
+        <Grid RowDefinitions="40,*">
+
+            <!-- Собственный плоский TitleBar отдельного окна чата (40px) -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource BgBase}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="0,0,0,1"
+                    PointerPressed="OnTitleBarPointerPressed"
+                    DoubleTapped="OnTitleBarDoubleTapped">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <StackPanel Grid.Column="0"
+                                Orientation="Horizontal"
+                                Spacing="9"
+                                Margin="14,0,0,0"
+                                VerticalAlignment="Center">
+                        <ctrl:WydenLogoMark Variant="Cube" Size="22" />
+                        <TextBlock Text="{DynamicResource Loc.Social.WindowTitle}"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}"
+                                   VerticalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource Loc.Social.DevBadge}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   Opacity="0.78"
+                                   VerticalAlignment="Center"
+                                   Margin="2,1,0,0" />
+                    </StackPanel>
+
+                    <Border Grid.Column="1" Background="Transparent" />
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal">
+                        <Button Classes="caption"
+                                Height="40"
+                                Click="OnMinimizeClick"
+                                ToolTip.Tip="{DynamicResource Loc.Window.Minimize}">
+                            <ctrl:LucideIcon Data="{StaticResource IconMinimize}" Size="15" />
+                        </Button>
+                        <Button Classes="caption"
+                                Height="40"
+                                Click="OnMaximizeRestoreClick"
+                                ToolTip.Tip="{DynamicResource Loc.Window.Maximize}">
+                            <ctrl:LucideIcon x:Name="MaximizeIcon" Data="{StaticResource IconMaximize}" Size="14" />
+                        </Button>
+                        <Button Classes="caption close"
+                                Height="40"
+                                Click="OnCloseClick"
+                                ToolTip.Tip="{DynamicResource Loc.Window.Close}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="15" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 2-колоночный мессенджер в стиле Discord / Steam -->
+            <Grid Grid.Row="1" ColumnDefinitions="240,*">
+
+                <!-- Левая колонка: статус, добавление друга и список диалогов -->
+                <Border Grid.Column="0"
+                        Background="{DynamicResource BgBase}"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,1,0">
+                    <Grid RowDefinitions="Auto,*,Auto">
+                        <Border Grid.Row="0"
+                                Height="54"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="12,0">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                                <Button Grid.Column="0"
+                                        Classes="ghost"
+                                        MinHeight="34"
+                                        Padding="6,0"
+                                        HorizontalAlignment="Left"
+                                        Command="{Binding CycleMySocialStatusCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Social.ChangeStatusTooltip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <Panel Width="26" Height="26" VerticalAlignment="Center">
+                                            <Border Width="26" Height="26" CornerRadius="6" ClipToBounds="True">
+                                                <Image Source="{Binding MyAvatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                            </Border>
+                                            <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusSuccess}" BorderBrush="{DynamicResource BgBase}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsMyStatusOnline}" />
+                                            <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusWarning}" BorderBrush="{DynamicResource BgBase}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsMyStatusDnd}" />
+                                            <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BgBase}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsMyStatusInvisible}" />
+                                        </Panel>
+                                        <TextBlock Text="{Binding MySocialStatusLabel}" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Grid.Column="1"
+                                        Classes="ghost"
+                                        Classes.selected="{Binding IsChatAddFriendView}"
+                                        Width="32"
+                                        Height="32"
+                                        MinHeight="32"
+                                        Padding="0"
+                                        Command="{Binding ToggleChatAddFriendViewCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Social.AddFriendTooltip}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="16" />
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <ScrollViewer Grid.Row="1"
+                                      Padding="8,10"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="{DynamicResource Loc.Social.EmptyFriends}"
+                                           IsVisible="{Binding !HasDevFriends}"
+                                           Classes="secondary"
+                                           FontSize="12.5"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap"
+                                           Margin="10,24" />
+
+                                <ItemsControl ItemsSource="{Binding DevFriends}" IsVisible="{Binding HasDevFriends}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:SocialFriendViewModel">
+                                            <Button Classes="settings-tab"
+                                                    Classes.active="{Binding IsSelected}"
+                                                    MinHeight="48"
+                                                    Padding="8,6"
+                                                    Margin="0,0,0,2"
+                                                    Opacity="{Binding RowOpacity}"
+                                                    Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).OpenFriendChatCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                                    <Panel Grid.Column="0" Width="32" Height="32" VerticalAlignment="Center">
+                                                        <Border Width="32" Height="32" CornerRadius="6" ClipToBounds="True">
+                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                                        </Border>
+                                                        <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource StatusSuccess}" BorderBrush="{DynamicResource BgBase}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsOnlineOrInGame}" />
+                                                        <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource StatusWarning}" BorderBrush="{DynamicResource BgBase}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsDnd}" />
+                                                        <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BgBase}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding IsOffline}" />
+                                                    </Panel>
+
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                        <TextBlock Text="{Binding Username}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding ActivityText}" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+
+                                                    <Border Grid.Column="2"
+                                                            IsVisible="{Binding HasUnread}"
+                                                            Background="{DynamicResource AccentPrimary}"
+                                                            CornerRadius="8"
+                                                            MinWidth="18"
+                                                            Padding="5,1"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding UnreadCount}" Classes="mono" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AccentForeground}" HorizontalAlignment="Center" />
+                                                    </Border>
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+
+                        <Border Grid.Row="2"
+                                IsVisible="{Binding HasBlockedFriends}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,1,0,0"
+                                Padding="8,8">
+                            <Button Classes="ghost"
+                                    MinHeight="34"
+                                    HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left"
+                                    Padding="10,0"
+                                    FontSize="12.5"
+                                    Command="{Binding OpenBlockedListInChatCommand}"
+                                    Content="{Binding BlockedSectionLabel}" />
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <!-- Правая область: активный диалог ИЛИ встроенная панель «Добавить в друзья» -->
+                <Panel Grid.Column="1" Background="{DynamicResource BgSurface}">
+
+                    <!-- Режим 1: лента сообщений активного диалога -->
+                    <Grid IsVisible="{Binding ShowActiveChatPane}" RowDefinitions="Auto,*,Auto">
+                        <Border Grid.Row="0"
+                                Height="54"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="18,0,14,0">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                <Panel Grid.Column="0" Width="32" Height="32" VerticalAlignment="Center">
+                                    <Border Width="32" Height="32" CornerRadius="7" ClipToBounds="True">
+                                        <Image Source="{Binding SelectedFriend.Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                    </Border>
+                                    <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource StatusSuccess}" BorderBrush="{DynamicResource BgSurface}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding SelectedFriend.IsOnlineOrInGame}" />
+                                    <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource StatusWarning}" BorderBrush="{DynamicResource BgSurface}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding SelectedFriend.IsDnd}" />
+                                    <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BgSurface}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsVisible="{Binding SelectedFriend.IsOffline}" />
+                                </Panel>
+
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                    <TextBlock Text="{Binding SelectedFriend.Username}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding SelectedFriend.ActivityText}" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <Button MinHeight="34"
+                                            Padding="12,0"
+                                            FontSize="12.5"
+                                            Command="{Binding InviteFriendToActiveInstanceCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Social.InviteTooltip}"
+                                            Content="{DynamicResource Loc.Social.InviteBtn}" />
+
+                                    <Button Classes="ghost"
+                                            Width="34"
+                                            Height="34"
+                                            MinHeight="34"
+                                            Padding="0"
+                                            Command="{Binding BlockFriendCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Social.BlockBtn}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconBan}" Size="15" />
+                                    </Button>
+
+                                    <Button Classes="danger-ghost"
+                                            Width="34"
+                                            Height="34"
+                                            MinHeight="34"
+                                            Padding="0"
+                                            Command="{Binding RemoveFriendCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.Social.RemoveFriendBtn}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="15" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Message feed -->
+                        <ScrollViewer Grid.Row="1"
+                                      x:Name="MessagesScroller"
+                                      Background="{DynamicResource BgSurface}"
+                                      Padding="20,16"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding SelectedFriend.Messages}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SocialChatMessageViewModel">
+                                        <Grid ColumnDefinitions="36,*" ColumnSpacing="12" Margin="0,0,0,14">
+                                            <Border Grid.Column="0"
+                                                    Width="34"
+                                                    Height="34"
+                                                    CornerRadius="7"
+                                                    ClipToBounds="True"
+                                                    VerticalAlignment="Top"
+                                                    Margin="0,2,0,0">
+                                                <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                            </Border>
+
+                                            <StackPanel Grid.Column="1" Spacing="4">
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{Binding SenderName}"
+                                                               IsVisible="{Binding IsIncoming}"
+                                                               FontSize="13.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimary}" />
+                                                    <TextBlock Text="{Binding SenderName}"
+                                                               IsVisible="{Binding IsOutgoing}"
+                                                               FontSize="13.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentPrimary}" />
+                                                    <TextBlock Text="{Binding TimeLabel}"
+                                                               Classes="mono"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextSecondary}"
+                                                               Opacity="0.72"
+                                                               VerticalAlignment="Center" />
+                                                </StackPanel>
+
+                                                <SelectableTextBlock Text="{Binding Text}"
+                                                                     IsVisible="{Binding !IsInviteCard}"
+                                                                     FontSize="14"
+                                                                     Foreground="{DynamicResource TextPrimary}"
+                                                                     TextWrapping="Wrap" />
+
+                                                <Border IsVisible="{Binding IsInviteCard}"
+                                                        HorizontalAlignment="Left"
+                                                        MinWidth="260"
+                                                        MaxWidth="360"
+                                                        Background="{DynamicResource BgCard}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        ClipToBounds="True">
+                                                    <Grid ColumnDefinitions="3,*">
+                                                        <Border Grid.Column="0" Background="{DynamicResource AccentPrimary}" />
+                                                        <StackPanel Grid.Column="1" Margin="12,10" Spacing="3">
+                                                            <TextBlock Text="{DynamicResource Loc.Social.InviteCardHeader}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
+                                                            <TextBlock Text="{Binding InviteInstanceName}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding Text}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Border Grid.Row="2"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,1,0,0"
+                                Padding="16,12">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBox Grid.Column="0"
+                                         MinHeight="42"
+                                         FontSize="14"
+                                         Text="{Binding ChatDraftText}"
+                                         PlaceholderText="{DynamicResource Loc.Social.MessagePlaceholder}"
+                                         KeyDown="OnSocialChatKeyDown" />
+                                <Button Grid.Column="1"
+                                        Classes="primary"
+                                        Width="42"
+                                        Height="42"
+                                        MinHeight="42"
+                                        Padding="0"
+                                        Command="{Binding SendChatMessageCommand}"
+                                        ToolTip.Tip="{DynamicResource Loc.Social.SendTooltip}">
+                                    <ctrl:LucideIcon Data="{StaticResource IconSend}" Size="16" Foreground="{DynamicResource AccentForeground}" />
+                                </Button>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- Режим 2: полноценная панель «Добавить в друзья» с вкладками и запросами -->
+                    <Grid IsVisible="{Binding ShowAddFriendPane}" RowDefinitions="Auto,Auto,*">
+                        <!-- Шапка: [← Назад] + Заголовок -->
+                        <Border Grid.Row="0"
+                                Height="56"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="18,0">
+                            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                <Button MinHeight="32"
+                                        Padding="12,0"
+                                        CornerRadius="7"
+                                        IsVisible="{Binding HasSelectedFriend}"
+                                        Command="{Binding ReturnToActiveChatCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconArrowLeft}" Size="14" />
+                                        <TextBlock Text="{DynamicResource Loc.Common.Back}" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBlock Text="{DynamicResource Loc.Social.AddFriendModalTitle}"
+                                           FontSize="16.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Чистые вкладки с акцентным подчёркиванием -->
+                        <Border Grid.Row="1"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="0,0,0,1"
+                                Padding="22,6,22,0">
+                            <StackPanel Orientation="Horizontal" Spacing="20">
+                                <Button Classes="social-subtab"
+                                        Classes.active="{Binding IsAddSubTabAdd}"
+                                        Command="{Binding SelectAddFriendSubTabCommand}"
+                                        CommandParameter="0"
+                                        Content="{DynamicResource Loc.Common.Add}" />
+                                <Button Classes="social-subtab"
+                                        Classes.active="{Binding IsAddSubTabIncoming}"
+                                        Command="{Binding SelectAddFriendSubTabCommand}"
+                                        CommandParameter="1"
+                                        Content="{Binding IncomingTabLabel}" />
+                                <Button Classes="social-subtab"
+                                        Classes.active="{Binding IsAddSubTabOutgoing}"
+                                        Command="{Binding SelectAddFriendSubTabCommand}"
+                                        CommandParameter="2"
+                                        Content="{Binding OutgoingTabLabel}" />
+                                <Button Classes="social-subtab"
+                                        Classes.active="{Binding IsAddSubTabBlocked}"
+                                        IsVisible="{Binding HasBlockedFriends}"
+                                        Command="{Binding SelectAddFriendSubTabCommand}"
+                                        CommandParameter="3"
+                                        Content="{Binding BlockedSectionLabel}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Контент выбранной вкладки (на всю ширину панели, без пустоты справа) -->
+                        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Margin="22,18" Spacing="16">
+
+                                <!-- ВКЛАДКА 0: ДОБАВИТЬ -->
+                                <StackPanel IsVisible="{Binding IsAddSubTabAdd}" Spacing="16">
+                                    <!-- Карточка 1: Ваш код друга (в одну строку + Скопировать + Обновить + Поделиться) -->
+                                    <Border Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="18,14">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <TextBlock Text="{DynamicResource Loc.Social.YourCodeInline}"
+                                                           FontSize="14.5"
+                                                           FontWeight="Medium"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding MyFriendCode}"
+                                                           Classes="mono"
+                                                           FontSize="20"
+                                                           FontWeight="Bold"
+                                                           Foreground="{DynamicResource TextPrimary}"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                <Button MinHeight="36"
+                                                        Padding="14,0"
+                                                        Command="{Binding CopyMyFriendCodeCommand}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="14" IsVisible="{Binding !IsMyCodeCopied}" />
+                                                        <ctrl:LucideIcon Data="{StaticResource IconCheck}" Size="14" Foreground="{DynamicResource StatusSuccess}" IsVisible="{Binding IsMyCodeCopied}" />
+                                                        <TextBlock Text="{DynamicResource Loc.Common.Copy}" FontSize="13" IsVisible="{Binding !IsMyCodeCopied}" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{DynamicResource Loc.Common.Copied}" FontSize="13" Foreground="{DynamicResource StatusSuccess}" IsVisible="{Binding IsMyCodeCopied}" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+
+                                                <Button Width="36"
+                                                        Height="36"
+                                                        MinHeight="36"
+                                                        Padding="0"
+                                                        Command="{Binding RegenerateMyFriendCodeCommand}"
+                                                        ToolTip.Tip="{DynamicResource Loc.Social.RegenerateCodeTooltip}">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="15" />
+                                                </Button>
+
+                                                <Button Width="36"
+                                                        Height="36"
+                                                        MinHeight="36"
+                                                        Padding="0"
+                                                        Command="{Binding ShareMyFriendCodeCommand}"
+                                                        ToolTip.Tip="{DynamicResource Loc.Social.ShareCodeTooltip}">
+                                                    <ctrl:LucideIcon Data="{StaticResource IconShare}" Size="15" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+
+                                    <!-- Карточка 2: Ввод кода или никнейма -->
+                                    <Border Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="18,16">
+                                        <StackPanel Spacing="10">
+                                            <TextBlock Text="{DynamicResource Loc.Social.EnterCodeShort}"
+                                                       FontSize="14.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimary}" />
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                <TextBox Grid.Column="0"
+                                                         MinHeight="42"
+                                                         FontSize="14"
+                                                         Text="{Binding AddFriendCodeDraft}"
+                                                         PlaceholderText="{DynamicResource Loc.Social.AddFriendPlaceholder}"
+                                                         KeyDown="OnAddFriendCodeKeyDown" />
+                                                <Button Grid.Column="1"
+                                                        Classes="primary"
+                                                        MinHeight="42"
+                                                        Padding="18,0"
+                                                        Command="{Binding AddFriendByCodeCommand}">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="15" Foreground="{DynamicResource AccentForeground}" />
+                                                        <TextBlock Text="{DynamicResource Loc.Common.Add}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                            <TextBlock Text="{Binding SocialNoticeText}"
+                                                       IsVisible="{Binding SocialNoticeText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource StatusSuccess}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Быстрый блок входящих запросов прямо под формой -->
+                                    <StackPanel IsVisible="{Binding HasIncomingRequests}" Spacing="10">
+                                        <TextBlock Text="{Binding IncomingTabLabel}"
+                                                   FontSize="14"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}" />
+                                        <ItemsControl ItemsSource="{Binding IncomingFriendRequests}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:SocialFriendRequestViewModel">
+                                                    <Border Background="{DynamicResource BgCard}"
+                                                            BorderBrush="{DynamicResource BorderDefault}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="10"
+                                                            Padding="14,12"
+                                                            Margin="0,0,0,8">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                            <Panel Grid.Column="0" Width="38" Height="38" VerticalAlignment="Center">
+                                                                <Border Width="38" Height="38" CornerRadius="8" ClipToBounds="True">
+                                                                    <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                                                </Border>
+                                                                <Border Width="9" Height="9" CornerRadius="5" Background="{DynamicResource StatusSuccess}" BorderBrush="{DynamicResource BgCard}" BorderThickness="1.5" HorizontalAlignment="Right" VerticalAlignment="Bottom" />
+                                                            </Panel>
+
+                                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                                <TextBlock Text="{Binding Username}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                                <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+
+                                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                                <Button Classes="accept-btn"
+                                                                        Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).AcceptIncomingRequestCommand}"
+                                                                        CommandParameter="{Binding .}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                        <ctrl:LucideIcon Data="{StaticResource IconCheck}" Size="14" Foreground="{Binding $parent[Button].Foreground}" />
+                                                                        <TextBlock Text="{DynamicResource Loc.Social.AcceptBtn}" VerticalAlignment="Center" />
+                                                                    </StackPanel>
+                                                                </Button>
+                                                                <Button MinHeight="34"
+                                                                        Padding="12,0"
+                                                                        FontSize="13"
+                                                                        Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).DeclineIncomingRequestCommand}"
+                                                                        CommandParameter="{Binding .}">
+                                                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                                        <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="13" />
+                                                                        <TextBlock Text="{DynamicResource Loc.Social.DeclineBtn}" VerticalAlignment="Center" />
+                                                                    </StackPanel>
+                                                                </Button>
+                                                            </StackPanel>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <!-- ВКЛАДКА 1: ВХОДЯЩИЕ ЗАПРОСЫ -->
+                                <StackPanel IsVisible="{Binding IsAddSubTabIncoming}" Spacing="10">
+                                    <Border IsVisible="{Binding !HasIncomingRequests}"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="22">
+                                        <TextBlock Text="{DynamicResource Loc.Social.NoIncomingRequests}" Classes="secondary" FontSize="13.5" TextAlignment="Center" />
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding IncomingFriendRequests}" IsVisible="{Binding HasIncomingRequests}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:SocialFriendRequestViewModel">
+                                                <Border Background="{DynamicResource BgCard}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="14,12"
+                                                        Margin="0,0,0,8">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                        <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Center">
+                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                            <TextBlock Text="{Binding Username}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                            <Button Classes="accept-btn"
+                                                                    Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).AcceptIncomingRequestCommand}"
+                                                                    CommandParameter="{Binding .}"
+                                                                    Content="{DynamicResource Loc.Social.AcceptBtn}" />
+                                                            <Button MinHeight="34"
+                                                                    Padding="12,0"
+                                                                    FontSize="13"
+                                                                    Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).DeclineIncomingRequestCommand}"
+                                                                    CommandParameter="{Binding .}"
+                                                                    Content="{DynamicResource Loc.Social.DeclineBtn}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- ВКЛАДКА 2: ОТПРАВЛЕННЫЕ -->
+                                <StackPanel IsVisible="{Binding IsAddSubTabOutgoing}" Spacing="10">
+                                    <Border IsVisible="{Binding !HasOutgoingRequests}"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="22">
+                                        <TextBlock Text="{DynamicResource Loc.Social.NoOutgoingRequests}" Classes="secondary" FontSize="13.5" TextAlignment="Center" />
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding OutgoingFriendRequests}" IsVisible="{Binding HasOutgoingRequests}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:SocialFriendRequestViewModel">
+                                                <Border Background="{DynamicResource BgCard}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="14,12"
+                                                        Margin="0,0,0,8">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                        <Border Grid.Column="0" Width="38" Height="38" CornerRadius="8" ClipToBounds="True" VerticalAlignment="Center">
+                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                            <TextBlock Text="{Binding Username}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                                            <TextBlock Text="{Binding Subtitle}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                            <Button Classes="accept-btn"
+                                                                    Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).AcceptOutgoingRequestDemoCommand}"
+                                                                    CommandParameter="{Binding .}"
+                                                                    ToolTip.Tip="{DynamicResource Loc.Social.SimulateAcceptTooltip}"
+                                                                    Content="{DynamicResource Loc.Social.AcceptBtn}" />
+                                                            <Button MinHeight="34"
+                                                                    Padding="12,0"
+                                                                    FontSize="13"
+                                                                    Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).CancelOutgoingRequestCommand}"
+                                                                    CommandParameter="{Binding .}"
+                                                                    Content="{DynamicResource Loc.Common.Cancel}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+
+                                <!-- ВКЛАДКА 3: ЗАБЛОКИРОВАННЫЕ -->
+                                <StackPanel IsVisible="{Binding IsAddSubTabBlocked}" Spacing="10">
+                                    <ItemsControl ItemsSource="{Binding BlockedFriends}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:SocialFriendViewModel">
+                                                <Border Background="{DynamicResource BgCard}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="10"
+                                                        Padding="14,12"
+                                                        Margin="0,0,0,8">
+                                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                                        <Border Grid.Column="0" Width="34" Height="34" CornerRadius="7" ClipToBounds="True" Opacity="0.65">
+                                                            <Image Source="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="None" />
+                                                        </Border>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Username}" FontSize="14" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                                        <Button Grid.Column="2"
+                                                                MinHeight="34"
+                                                                Padding="14,0"
+                                                                FontSize="13"
+                                                                Command="{Binding $parent[Window].((vm:HomeShowcaseViewModel)DataContext).UnblockFriendCommand}"
+                                                                CommandParameter="{Binding .}"
+                                                                Content="{DynamicResource Loc.Social.UnblockBtn}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Panel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

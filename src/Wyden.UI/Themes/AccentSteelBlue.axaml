@@ -1,0 +1,11 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Акцент: Стальной синий -->
+    <Color x:Key="AccentPrimaryColor">#0284C7</Color>
+    <Color x:Key="AccentHoverColor">#0369A1</Color>
+    <Color x:Key="AccentPressedColor">#075985</Color>
+
+    <SolidColorBrush x:Key="AccentPrimary" Color="{StaticResource AccentPrimaryColor}" />
+    <SolidColorBrush x:Key="AccentHover" Color="{StaticResource AccentHoverColor}" />
+    <SolidColorBrush x:Key="AccentPressed" Color="{StaticResource AccentPressedColor}" />
+</ResourceDictionary>

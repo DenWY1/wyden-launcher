@@ -1,0 +1,30 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Превью-свотчи тем и акцентов -->
+    <SolidColorBrush x:Key="SwatchNeutralCharcoalBase" Color="#111316" />
+    <SolidColorBrush x:Key="SwatchNeutralCharcoalSurface" Color="#17191E" />
+    <SolidColorBrush x:Key="SwatchNeutralCharcoalCard" Color="#1E2128" />
+
+    <SolidColorBrush x:Key="SwatchPureOnyxBase" Color="#0B0C0F" />
+    <SolidColorBrush x:Key="SwatchPureOnyxSurface" Color="#121418" />
+    <SolidColorBrush x:Key="SwatchPureOnyxCard" Color="#191C22" />
+
+    <SolidColorBrush x:Key="SwatchDeepNavyBase" Color="#0A0F1A" />
+    <SolidColorBrush x:Key="SwatchDeepNavySurface" Color="#101726" />
+    <SolidColorBrush x:Key="SwatchDeepNavyCard" Color="#162033" />
+
+    <SolidColorBrush x:Key="SwatchAccentBlue" Color="#2563EB" />
+    <SolidColorBrush x:Key="SwatchAccentBrightBlue" Color="#3B82F6" />
+    <SolidColorBrush x:Key="SwatchAccentSteelBlue" Color="#0284C7" />
+
+    <!-- Официальные брендовые цвета логотипов Microsoft и Ely.by -->
+    <SolidColorBrush x:Key="BrandMsRed" Color="#F25022" />
+    <SolidColorBrush x:Key="BrandMsGreen" Color="#7FBA00" />
+    <SolidColorBrush x:Key="BrandMsBlue" Color="#00A4EF" />
+    <SolidColorBrush x:Key="BrandMsYellow" Color="#FFB900" />
+    <SolidColorBrush x:Key="BrandElyGreen" Color="#22C55E" />
+    <SolidColorBrush x:Key="BrandElyFill" Color="#16A34A" />
+    <SolidColorBrush x:Key="BrandElyFillHover" Color="#15803D" />
+    <SolidColorBrush x:Key="BrandElyFillPressed" Color="#166534" />
+    <SolidColorBrush x:Key="BrandElyDark" Color="#15803D" />
+</ResourceDictionary>

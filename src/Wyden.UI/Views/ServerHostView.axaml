@@ -1,0 +1,660 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.ServerHostView"
+             x:DataType="vm:ServerHostViewModel">
+
+    <Grid>
+        <!-- Local server host layout (coming soon preview) -->
+        <Grid ColumnDefinitions="216,*">
+
+            <!-- Left section navigation -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="0,0,1,0">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="12,16" Spacing="16">
+
+                        <!-- ОБЩЕЕ -->
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.GroupGeneral}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Margin="10,0,0,5" />
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavConsole}" Command="{Binding SelectNavCommand}" CommandParameter="0">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavConsole}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavSettings}" Command="{Binding SelectNavCommand}" CommandParameter="1">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconSettings}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavSettings}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- УПРАВЛЕНИЕ -->
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.GroupManagement}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Margin="10,0,0,5" />
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavFiles}" Command="{Binding SelectNavCommand}" CommandParameter="2">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavFiles}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavBackups}" Command="{Binding SelectNavCommand}" CommandParameter="3">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconSave}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavBackups}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavPlugins}" Command="{Binding SelectNavCommand}" CommandParameter="4">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavPlugins}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavVersions}" Command="{Binding SelectNavCommand}" CommandParameter="5">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconBox}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavVersions}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                        <!-- КОНФИГУРАЦИЯ -->
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.GroupConfig}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       LetterSpacing="0.9"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       Margin="10,0,0,5" />
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavPlayers}" Command="{Binding SelectNavCommand}" CommandParameter="6">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconUsers}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavPlayers}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavStartup}" Command="{Binding SelectNavCommand}" CommandParameter="7">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconSliders}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.NavStartup}" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Classes="settings-tab" Classes.active="{Binding IsNavProperties}" Command="{Binding SelectNavCommand}" CommandParameter="8">
+                                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconFileText}" Size="16" />
+                                    <TextBlock Text="server.properties" FontSize="14" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Main local host workspace -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,*" Margin="24,16,24,20">
+
+                <!-- Верхняя строка: выбор локального сервера + кнопка создания -->
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,16">
+                    <ComboBox Grid.Column="0"
+                              MinWidth="248"
+                              MinHeight="40"
+                              ItemsSource="{Binding LocalServers}"
+                              SelectedItem="{Binding SelectedServer}"
+                              PlaceholderText="{DynamicResource Loc.ServerHost.NoServerSelected}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="vm:LocalHostedServerViewModel">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource StatusSuccess}" IsVisible="{Binding IsOnline}" VerticalAlignment="Center" />
+                                    <Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource TextSecondary}" IsVisible="{Binding !IsOnline}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+
+                    <Button Grid.Column="1"
+                            Classes="primary"
+                            MinHeight="40"
+                            Padding="16,0"
+                            Command="{Binding OpenCreateServerStubCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="15" Foreground="{DynamicResource AccentForeground}" />
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.CreateBtn}" FontSize="13.5" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <TextBlock Grid.Column="3"
+                               Text="{DynamicResource Loc.ServerHost.StubBadge}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Opacity="0.78"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- Console section -->
+                <Grid Grid.Row="1"
+                      IsVisible="{Binding IsNavConsole}"
+                      RowDefinitions="Auto,Auto,*"
+                      RowSpacing="14">
+
+                    <!-- 1. Карточка заголовка сервера и кнопок управления питанием (без наложений на любых ширинах) -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="18,14">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel Grid.Column="0" Spacing="7" VerticalAlignment="Center" ClipToBounds="True">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding HeaderServerName}"
+                                               FontSize="17.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+
+                                    <Border Grid.Column="1"
+                                            IsVisible="{Binding IsSelectedOnline}"
+                                            Background="{DynamicResource StatusSuccess}"
+                                            CornerRadius="5"
+                                            Padding="9,3"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.StatusOnline}"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentForeground}" />
+                                    </Border>
+
+                                    <Border Grid.Column="1"
+                                            IsVisible="{Binding IsSelectedOffline}"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="9,2"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.StatusOffline}"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                    </Border>
+                                </Grid>
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconGlobe}" Size="13" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock Text="{Binding HeaderAddress}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconBox}" Size="13" Foreground="{DynamicResource TextSecondary}" />
+                                        <TextBlock Text="{Binding HeaderCoreVersion}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                                    </StackPanel>
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button Classes="success"
+                                        MinHeight="38"
+                                        Padding="14,0"
+                                        IsEnabled="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="13" Foreground="{DynamicResource AccentForeground}" />
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.PowerStart}" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button MinHeight="38"
+                                        Padding="14,0"
+                                        IsEnabled="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="13" />
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.PowerRestart}" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Classes="danger"
+                                        MinHeight="38"
+                                        Padding="14,0"
+                                        IsEnabled="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="13" Foreground="{DynamicResource AccentForeground}" />
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.PowerStop}" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- 2. Ряд из 3 карточек метрик: Процессор / Память / Диск -->
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="14">
+                        <Border Grid.Column="0"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="18,14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.MetricCpu}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBlock Text="{Binding HeaderCpu}" Classes="mono" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                </StackPanel>
+                                <Border Grid.Column="1" Width="40" Height="40" CornerRadius="8" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconCpu}" Size="19" Foreground="{DynamicResource AccentPrimary}" />
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="1"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="18,14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.MetricRam}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBlock Text="{Binding HeaderRam}" Classes="mono" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                </StackPanel>
+                                <Border Grid.Column="1" Width="40" Height="40" CornerRadius="8" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="19" Foreground="{DynamicResource AccentPrimary}" />
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Column="2"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="18,14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.MetricDisk}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                                    <TextBlock Text="{Binding HeaderDisk}" Classes="mono" FontSize="15.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                                </StackPanel>
+                                <Border Grid.Column="1" Width="40" Height="40" CornerRadius="8" Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconHardDrive}" Size="19" Foreground="{DynamicResource AccentPrimary}" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- 3. Полноразмерное окно терминальной консоли и ввод команд -->
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            ClipToBounds="True">
+                        <Grid RowDefinitions="Auto,*,Auto">
+                            <!-- Тулбар консоли -->
+                            <Border Grid.Row="0"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="0,0,0,1"
+                                    Padding="12,8">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button Classes="seg" Classes.selected="{Binding IsConsoleFilterAll}" MinHeight="30" Padding="11,0" FontSize="12.5" Command="{Binding SelectConsoleFilterCommand}" CommandParameter="0" Content="{DynamicResource Loc.ServerHost.ConsoleFilterAll}" />
+                                        <Button Classes="seg" Classes.selected="{Binding IsConsoleFilterInfo}" MinHeight="30" Padding="11,0" FontSize="12.5" Command="{Binding SelectConsoleFilterCommand}" CommandParameter="1" Content="Info" />
+                                        <Button Classes="seg" Classes.selected="{Binding IsConsoleFilterWarn}" MinHeight="30" Padding="11,0" FontSize="12.5" Command="{Binding SelectConsoleFilterCommand}" CommandParameter="2" Content="Warn / Error" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <Button Classes="ghost" Width="32" Height="32" MinHeight="32" Padding="0" Command="{Binding ClearHostConsoleCommand}" ToolTip.Tip="{DynamicResource Loc.ServerHost.ClearConsole}">
+                                            <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="15" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <!-- Терминал логов -->
+                            <ScrollViewer Grid.Row="1"
+                                          x:Name="HostConsoleScroller"
+                                          Background="{DynamicResource BgBase}"
+                                          Padding="16,12"
+                                          HorizontalScrollBarVisibility="Auto"
+                                          VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <StackPanel IsVisible="{Binding !HasLocalServers}" Spacing="8" Margin="0,48,0,0" HorizontalAlignment="Center">
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyConsoleHint}" Classes="secondary" FontSize="13.5" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
+                                    </StackPanel>
+
+                                    <ItemsControl ItemsSource="{Binding FilteredConsoleLogs}" IsVisible="{Binding HasConsoleLogs}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:LocalHostLogEntry">
+                                                <Panel Margin="0,1">
+                                                    <SelectableTextBlock Text="{Binding FormattedLine}"
+                                                                         IsVisible="{Binding !IsWarn}"
+                                                                         FontFamily="{StaticResource MonoFontFamily}"
+                                                                         FontSize="12.5"
+                                                                         Foreground="{DynamicResource TextPrimary}" />
+                                                    <SelectableTextBlock Text="{Binding FormattedLine}"
+                                                                         IsVisible="{Binding IsWarn}"
+                                                                         FontFamily="{StaticResource MonoFontFamily}"
+                                                                         FontSize="12.5"
+                                                                         Foreground="{DynamicResource StatusWarning}" />
+                                                </Panel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- Строка ввода команды сервера -->
+                            <Border Grid.Row="2"
+                                    Background="{DynamicResource BgSurface}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="12,10">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                    <TextBlock Grid.Column="0" Text="»" Classes="mono" FontSize="16" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="4,0,0,0" />
+                                    <TextBox Grid.Column="1"
+                                             MinHeight="38"
+                                             FontFamily="{StaticResource MonoFontFamily}"
+                                             FontSize="13.5"
+                                             IsEnabled="{Binding HasSelectedServer}"
+                                             Text="{Binding ConsoleCommandInput}"
+                                             PlaceholderText="{DynamicResource Loc.ServerHost.CommandPlaceholder}"
+                                             KeyDown="OnConsoleCommandKeyDown" />
+                                    <Button Grid.Column="2"
+                                            MinHeight="38"
+                                            Padding="14,0"
+                                            IsEnabled="{Binding HasSelectedServer}"
+                                            Command="{Binding SendConsoleCommandCommand}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconSend}" Size="15" />
+                                    </Button>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Server settings section -->
+                <ScrollViewer Grid.Row="1" IsVisible="{Binding IsNavSettings}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="22"
+                            VerticalAlignment="Top">
+                        <StackPanel Spacing="16" IsEnabled="{Binding HasSelectedServer}">
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.NavSettings}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                            <Grid ColumnDefinitions="*,160" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Showcase.ServerNameLabel}" />
+                                    <TextBox Text="{Binding SelectedServer.Name}" PlaceholderText="My Local Server" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.PortLabel}" />
+                                    <TextBox Text="{Binding SelectedServer.Port}" PlaceholderText="25565" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                            </Grid>
+                            <CheckBox IsChecked="{Binding SelectedServer.AutoRestartOnCrash}" Content="{DynamicResource Loc.ServerHost.AutoRestartCheck}" />
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.ServerHost.StubNote}" TextWrapping="Wrap" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+
+                <!-- Files, backups, plugins and players sections -->
+                <Border Grid.Row="1" IsVisible="{Binding IsNavFiles}" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="22" VerticalAlignment="Top">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource Loc.ServerHost.NavFiles}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.ServerHost.FilesDesc}" TextWrapping="Wrap" />
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.StubNote}" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" IsVisible="{Binding IsNavBackups}" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="22" VerticalAlignment="Top">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource Loc.ServerHost.NavBackups}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.ServerHost.Card5Desc}" TextWrapping="Wrap" />
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.StubNote}" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" IsVisible="{Binding IsNavPlugins}" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="22" VerticalAlignment="Top">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource Loc.ServerHost.NavPlugins}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.ServerHost.Card4Desc}" TextWrapping="Wrap" />
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.StubNote}" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Server core and versions section -->
+                <ScrollViewer Grid.Row="1" IsVisible="{Binding IsNavVersions}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="22"
+                            VerticalAlignment="Top">
+                        <StackPanel Spacing="14" IsEnabled="{Binding HasSelectedServer}">
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.NavVersions}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                            <Grid ColumnDefinitions="*,200" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.CoreLabel}" />
+                                    <ComboBox ItemsSource="{Binding AvailableServerCores}" SelectedItem="{Binding SelectedServer.Core}" HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Instances.VersionLabel}" />
+                                    <ComboBox ItemsSource="{Binding AvailableVersions}" SelectedItem="{Binding SelectedServer.MinecraftVersion}" HorizontalAlignment="Stretch" />
+                                </StackPanel>
+                            </Grid>
+                            <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.ServerHost.StubNote}" TextWrapping="Wrap" />
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+
+                <Border Grid.Row="1" IsVisible="{Binding IsNavPlayers}" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="22" VerticalAlignment="Top">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{DynamicResource Loc.ServerHost.NavPlayers}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.ServerHost.PlayersDesc}" TextWrapping="Wrap" />
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                            <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.StubNote}" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <!-- Startup (Java, RAM, JVM) section -->
+                <ScrollViewer Grid.Row="1" IsVisible="{Binding IsNavStartup}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="22"
+                            VerticalAlignment="Top">
+                        <StackPanel Spacing="16" IsEnabled="{Binding HasSelectedServer}">
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.NavStartup}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                            <StackPanel Spacing="6">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DefaultRam}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding SelectedServer.RamLimitDisplay, FallbackValue='4 GB'}" Classes="mono" FontSize="13" Foreground="{DynamicResource TextPrimary}" />
+                                </Grid>
+                                <Slider Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding SelectedServer.RamMb}" />
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="secondary" FontSize="13" Text="Java Runtime" />
+                                <ComboBox ItemsSource="{Binding AvailableJavaProfiles}" SelectedItem="{Binding SelectedServer.JavaProfile}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Grid.Column="0" Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DefaultJvmArgs}" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Command="{Binding ApplyHostJvmPresetCommand}" CommandParameter="Aikar" Content="Aikar" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Command="{Binding ApplyHostJvmPresetCommand}" CommandParameter="G1GC" Content="G1GC" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" FontSize="12" Command="{Binding ApplyHostJvmPresetCommand}" CommandParameter="ZGC" Content="ZGC" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBox Text="{Binding SelectedServer.JvmArgs}" PlaceholderText="-XX:+UseG1GC" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+
+                <!-- server.properties editor section -->
+                <ScrollViewer Grid.Row="1" IsVisible="{Binding IsNavProperties}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="22"
+                            VerticalAlignment="Top">
+                        <StackPanel Spacing="16" IsEnabled="{Binding HasSelectedServer}">
+                            <TextBlock Text="server.properties" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Classes="secondary" FontSize="13" Text="MOTD" />
+                                <TextBox Text="{Binding SelectedServer.Motd}" PlaceholderText="A Minecraft Server" />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.PropMaxPlayers}" />
+                                    <TextBox Text="{Binding SelectedServer.MaxPlayers}" PlaceholderText="20" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.PropViewDistance}" />
+                                    <TextBox Text="{Binding SelectedServer.ViewDistance}" PlaceholderText="10" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.PortLabel}" />
+                                    <TextBox Text="{Binding SelectedServer.Port}" PlaceholderText="25565" FontFamily="{StaticResource MonoFontFamily}" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.PropGamemode}" />
+                                    <ComboBox SelectedIndex="{Binding SelectedServer.GamemodeIndex}" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="Survival" />
+                                        <ComboBoxItem Content="Creative" />
+                                        <ComboBoxItem Content="Adventure" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Spacing="6">
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.PropDifficulty}" />
+                                    <ComboBox SelectedIndex="{Binding SelectedServer.DifficultyIndex}" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="Peaceful" />
+                                        <ComboBoxItem Content="Easy" />
+                                        <ComboBoxItem Content="Normal" />
+                                        <ComboBoxItem Content="Hard" />
+                                    </ComboBox>
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="16" RowSpacing="10" Margin="0,4,0,0">
+                                <CheckBox Grid.Row="0" Grid.Column="0" IsChecked="{Binding SelectedServer.OnlineMode}" Content="online-mode" />
+                                <CheckBox Grid.Row="0" Grid.Column="1" IsChecked="{Binding SelectedServer.PvpEnabled}" Content="pvp" />
+                                <CheckBox Grid.Row="1" Grid.Column="0" IsChecked="{Binding SelectedServer.WhitelistEnabled}" Content="white-list" />
+                                <CheckBox Grid.Row="1" Grid.Column="1" IsChecked="{Binding SelectedServer.CommandBlocksEnabled}" Content="enable-command-block" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+
+        <!-- Всплывающее окно «Создать локальный сервер» -->
+        <Grid IsVisible="{Binding IsCreateStubModalOpen}">
+            <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Width="560"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    CornerRadius="14">
+                <StackPanel>
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="24,18,18,16">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0" Text="{DynamicResource Loc.ServerHost.ModalTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                            <Button Grid.Column="1" Classes="ghost" Width="36" Height="36" MinHeight="36" Padding="0" Command="{Binding CloseCreateServerStubCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="17" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Margin="24,20" Spacing="16">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="{DynamicResource Loc.Showcase.ServerNameLabel}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                            <TextBox Text="{Binding DraftServerName}" PlaceholderText="My Local Server 1.21.4" />
+                        </StackPanel>
+
+                        <Grid ColumnDefinitions="*,150" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="6">
+                                <TextBlock Text="{DynamicResource Loc.ServerHost.CoreLabel}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                                <ComboBox ItemsSource="{Binding AvailableServerCores}" SelectedItem="{Binding SelectedServerCore}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="6">
+                                <TextBlock Text="{DynamicResource Loc.Instances.VersionLabel}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                                <ComboBox ItemsSource="{Binding AvailableVersions}" SelectedItem="{Binding SelectedVersion}" HorizontalAlignment="Stretch" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.DefaultRam}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                                <TextBlock Grid.Column="1" Text="{Binding DraftRamDisplay}" Classes="mono" FontSize="13" Foreground="{DynamicResource TextPrimary}" />
+                            </Grid>
+                            <Slider Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding DraftRamMb}" />
+                        </StackPanel>
+
+                        <Grid ColumnDefinitions="160,*" ColumnSpacing="14">
+                            <StackPanel Grid.Column="0" Spacing="6">
+                                <TextBlock Text="{DynamicResource Loc.ServerHost.PortLabel}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
+                                <TextBox Text="{Binding DraftPortText}" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" IsChecked="{Binding DraftAcceptEula}" Content="{DynamicResource Loc.ServerHost.AcceptEula}" VerticalAlignment="Bottom" Margin="0,0,0,10" />
+                        </Grid>
+
+                        <Border Background="{DynamicResource BgCard}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                            <TextBlock Classes="secondary"
+                                       FontSize="12.5"
+                                       Text="{DynamicResource Loc.ServerHost.StubNote}"
+                                       TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="24,14">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button MinHeight="40" Command="{Binding CloseCreateServerStubCommand}" Content="{DynamicResource Loc.Common.Close}" />
+                            <Button Classes="primary" MinHeight="40" Padding="20,0" IsEnabled="False" Content="{DynamicResource Loc.ServerHost.DeploySoon}" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

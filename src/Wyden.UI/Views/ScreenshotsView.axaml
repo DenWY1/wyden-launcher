@@ -1,0 +1,440 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Views.ScreenshotsView"
+             x:DataType="vm:ScreenshotsViewModel">
+
+    <Grid>
+        <!-- РЕЖИМ ГАЛЕРЕИ СКРИНШОТОВ -->
+        <Grid RowDefinitions="Auto,*"
+              Margin="26,20,26,20"
+              IsVisible="{Binding !IsLightboxOpen}">
+
+            <!-- Верхняя панель: заголовок, поиск, фильтр по сборке, обновить -->
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,18">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Classes="page-title" Text="{DynamicResource Loc.Screenshots.Title}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding TotalCount}" Classes="mono" FontSize="15" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,4,0,0" />
+                </StackPanel>
+
+                <TextBox Grid.Column="1"
+                         Text="{Binding SearchQuery}"
+                         PlaceholderText="{DynamicResource Loc.Screenshots.SearchPlaceholder}"
+                         MaxWidth="360"
+                         HorizontalAlignment="Right" />
+
+                <ComboBox Grid.Column="2"
+                          ItemsSource="{Binding InstanceFilters}"
+                          SelectedItem="{Binding SelectedInstanceFilter}"
+                          Width="210" />
+
+                <Button Grid.Column="3"
+                        Padding="12,0"
+                        IsEnabled="{Binding !IsLoading}"
+                        Command="{Binding RefreshCommand}"
+                        ToolTip.Tip="{DynamicResource Loc.Common.Refresh}">
+                    <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="16" />
+                </Button>
+            </Grid>
+
+            <!-- Сетка скриншотов со всех сборок -->
+            <ScrollViewer Grid.Row="1"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <Grid>
+                    <Border Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="36"
+                            VerticalAlignment="Top"
+                            IsVisible="{Binding IsEmpty}">
+                        <StackPanel Spacing="10" HorizontalAlignment="Center" MaxWidth="440">
+                            <ctrl:LucideIcon Data="{StaticResource IconImage}" Size="32" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" />
+                            <TextBlock Text="{DynamicResource Loc.Screenshots.EmptyTitle}" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
+                            <TextBlock Classes="secondary" Text="{DynamicResource Loc.Screenshots.EmptyDesc}" TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <ItemsControl ItemsSource="{Binding FilteredScreenshots}" IsVisible="{Binding !IsEmpty}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ScreenshotItemViewModel">
+                                <Border Classes="item-card"
+                                        Width="312"
+                                        Padding="0"
+                                        CornerRadius="10"
+                                        ClipToBounds="True"
+                                        Margin="0,0,14,14">
+                                    <Grid RowDefinitions="175,Auto">
+                                        <Panel Grid.Row="0">
+                                            <Button Classes="ghost"
+                                                    Padding="0"
+                                                    HorizontalAlignment="Stretch"
+                                                    VerticalAlignment="Stretch"
+                                                    CornerRadius="0"
+                                                    Command="{Binding $parent[UserControl].((vm:ScreenshotsViewModel)DataContext).OpenLightboxCommand}"
+                                                    CommandParameter="{Binding .}">
+                                                <Image Source="{Binding Thumbnail}"
+                                                       Stretch="UniformToFill"
+                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                            </Button>
+
+                                            <!-- Компактный шильдик разрешения и размера -->
+                                            <Border Background="{DynamicResource BgBase}"
+                                                    Opacity="0.82"
+                                                    CornerRadius="5"
+                                                    Padding="7,3"
+                                                    Margin="0,0,8,8"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Bottom"
+                                                    IsHitTestVisible="False"
+                                                    IsVisible="{Binding HasResolution}">
+                                                <TextBlock Text="{Binding ResolutionLabel}"
+                                                           Classes="mono"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextPrimary}" />
+                                            </Border>
+                                        </Panel>
+
+                                        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto" Margin="12,10,8,10" ColumnSpacing="3">
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="{Binding InstanceName}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DateLabel}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
+                                            </StackPanel>
+
+                                            <Button Grid.Column="1"
+                                                    Classes="ghost"
+                                                    Width="30"
+                                                    Height="30"
+                                                    MinHeight="30"
+                                                    Padding="0"
+                                                    Command="{Binding $parent[UserControl].((vm:ScreenshotsViewModel)DataContext).CopyScreenshotCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{DynamicResource Loc.Common.Copy}">
+                                                <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="14" />
+                                            </Button>
+
+                                            <Button Grid.Column="2"
+                                                    Classes="ghost"
+                                                    Width="30"
+                                                    Height="30"
+                                                    MinHeight="30"
+                                                    Padding="0"
+                                                    Command="{Binding $parent[UserControl].((vm:ScreenshotsViewModel)DataContext).OpenScreenshotFolderCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{DynamicResource Loc.Instances.OpenFolder}">
+                                                <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="14" />
+                                            </Button>
+
+                                            <Button Grid.Column="3"
+                                                    Classes="danger-ghost"
+                                                    Width="30"
+                                                    Height="30"
+                                                    MinHeight="30"
+                                                    Padding="0"
+                                                    Command="{Binding $parent[UserControl].((vm:ScreenshotsViewModel)DataContext).DeleteScreenshotCommand}"
+                                                    CommandParameter="{Binding .}"
+                                                    ToolTip.Tip="{DynamicResource Loc.Common.Delete}">
+                                                <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="14" />
+                                            </Button>
+                                        </Grid>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ПОЛНОЦЕННЫЙ ВСТРОЕННЫЙ ПРОСМОТРЩИК СКРИНШОТА (С ЛЕНТОЙ МИНИАТЮР, КОПИРОВАНИЕМ И FULLSCREEN) -->
+        <Grid IsVisible="{Binding IsLightboxOpen}">
+            <Border Background="{DynamicResource BgSurface}"
+                    BorderBrush="{DynamicResource BorderDefault}"
+                    BorderThickness="1"
+                    Margin="18,14"
+                    CornerRadius="12"
+                    ClipToBounds="True"
+                    IsVisible="{Binding !IsFullscreenViewer}">
+                <Grid RowDefinitions="Auto,*,Auto,Auto">
+
+                    <!-- Верхняя панель: ← Скриншоты | Имя файла + мета | Открыть папку · Копировать · Удалить · × -->
+                    <Border Grid.Row="0"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,0,0,1"
+                            Padding="16,12">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
+                            <Button Grid.Column="0"
+                                    Classes="ghost"
+                                    MinHeight="38"
+                                    Padding="10,0"
+                                    VerticalAlignment="Center"
+                                    Command="{Binding CloseLightboxCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconArrowLeft}" Size="16" />
+                                    <TextBlock Text="{DynamicResource Loc.Screenshots.Title}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                <TextBlock Text="{Binding SelectedScreenshot.FileName}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SelectedScreenshot.ViewerMetaLine}"
+                                           Classes="mono"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <Button MinHeight="38"
+                                        Padding="14,0"
+                                        Command="{Binding OpenScreenshotFolderCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="15" />
+                                        <TextBlock Text="{DynamicResource Loc.Instances.OpenFolder}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button MinHeight="38"
+                                        Padding="14,0"
+                                        Command="{Binding CopyScreenshotCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="15" IsVisible="{Binding !IsCopiedFeedback}" />
+                                        <ctrl:LucideIcon Data="{StaticResource IconCheck}" Size="15" Foreground="{DynamicResource StatusSuccess}" IsVisible="{Binding IsCopiedFeedback}" />
+                                        <TextBlock Text="{DynamicResource Loc.Common.Copy}" FontSize="13.5" IsVisible="{Binding !IsCopiedFeedback}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{DynamicResource Loc.Common.Copied}" FontSize="13.5" Foreground="{DynamicResource StatusSuccess}" IsVisible="{Binding IsCopiedFeedback}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Classes="danger-soft"
+                                        MinHeight="38"
+                                        Padding="14,0"
+                                        Command="{Binding DeleteScreenshotCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="15" Foreground="{DynamicResource StatusError}" />
+                                        <TextBlock Text="{DynamicResource Loc.Common.Delete}" FontSize="13.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Центральная сцена изображения с боковыми кнопками < и > -->
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="16,18,16,14">
+                        <Button Grid.Column="0"
+                                Width="40"
+                                Height="40"
+                                MinHeight="40"
+                                Padding="0"
+                                CornerRadius="9"
+                                Margin="0,0,14,0"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding HasMultipleScreenshots}"
+                                Command="{Binding PreviousScreenshotCommand}"
+                                ToolTip.Tip="{DynamicResource Loc.Screenshots.Previous}">
+                            <ctrl:LucideIcon Data="{StaticResource IconChevronLeft}" Size="18" />
+                        </Button>
+
+                        <Border Grid.Column="1"
+                                Background="{DynamicResource BgBase}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="12"
+                                ClipToBounds="True"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center">
+                            <Image Source="{Binding LightboxFullImage}"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        </Border>
+
+                        <Button Grid.Column="2"
+                                Width="40"
+                                Height="40"
+                                MinHeight="40"
+                                Padding="0"
+                                CornerRadius="9"
+                                Margin="14,0,0,0"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding HasMultipleScreenshots}"
+                                Command="{Binding NextScreenshotCommand}"
+                                ToolTip.Tip="{DynamicResource Loc.Screenshots.Next}">
+                            <ctrl:LucideIcon Data="{StaticResource IconChevronRight}" Size="18" />
+                        </Button>
+                    </Grid>
+
+                    <!-- Нижняя лента миниатюр (Filmstrip) с пометкой «Текущий» -->
+                    <Border Grid.Row="2"
+                            IsVisible="{Binding ShowFilmstrip}"
+                            Padding="20,4,20,14">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      HorizontalAlignment="Center">
+                            <ItemsControl ItemsSource="{Binding FilteredScreenshots}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" Spacing="10" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ScreenshotItemViewModel">
+                                        <Button Classes="ghost"
+                                                Padding="0"
+                                                MinHeight="68"
+                                                CornerRadius="8"
+                                                Command="{Binding $parent[UserControl].((vm:ScreenshotsViewModel)DataContext).OpenLightboxCommand}"
+                                                CommandParameter="{Binding .}">
+                                            <Border Width="120"
+                                                    Height="68"
+                                                    CornerRadius="8"
+                                                    ClipToBounds="True"
+                                                    Background="{DynamicResource BgBase}"
+                                                    BorderBrush="{DynamicResource BorderDefault}"
+                                                    BorderThickness="1">
+                                                <Panel>
+                                                    <Image Source="{Binding Thumbnail}"
+                                                           Opacity="{Binding FilmstripOpacity}"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapInterpolationMode="HighQuality" />
+
+                                                    <!-- Яркая рамка выбранного скриншота -->
+                                                    <Border CornerRadius="8"
+                                                            BorderBrush="{DynamicResource TextPrimary}"
+                                                            BorderThickness="2"
+                                                            IsVisible="{Binding IsSelected}"
+                                                            IsHitTestVisible="False" />
+
+                                                    <!-- Бейдж «Текущий» -->
+                                                    <Border Background="{DynamicResource BgBase}"
+                                                            Opacity="0.88"
+                                                            CornerRadius="4"
+                                                            Padding="6,2"
+                                                            Margin="0,5,5,0"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Top"
+                                                            IsVisible="{Binding IsSelected}"
+                                                            IsHitTestVisible="False">
+                                                        <TextBlock Text="{DynamicResource Loc.Screenshots.CurrentBadge}"
+                                                                   FontSize="10.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimary}" />
+                                                    </Border>
+                                                </Panel>
+                                            </Border>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+
+                    <!-- Нижняя статусная полоса: Скриншот X из Y + ← → | Полноэкранный режим | Формат: PNG · X МБ -->
+                    <Border Grid.Row="3"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,1,0,0"
+                            Padding="18,10">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CounterLabel}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+
+                                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasMultipleScreenshots}">
+                                    <Button Width="32"
+                                            Height="32"
+                                            MinHeight="32"
+                                            Padding="0"
+                                            CornerRadius="7"
+                                            Command="{Binding PreviousScreenshotCommand}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconArrowLeft}" Size="14" />
+                                    </Button>
+                                    <Button Width="32"
+                                            Height="32"
+                                            MinHeight="32"
+                                            Padding="0"
+                                            CornerRadius="7"
+                                            Command="{Binding NextScreenshotCommand}">
+                                        <ctrl:LucideIcon Data="{StaticResource IconArrowRight}" Size="14" />
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                <Button MinHeight="34"
+                                        Padding="14,0"
+                                        Command="{Binding ToggleFullscreenViewerCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <ctrl:LucideIcon Data="{StaticResource IconMaximize2}" Size="14" />
+                                        <TextBlock Text="{DynamicResource Loc.Screenshots.FullscreenMode}" FontSize="13" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <TextBlock Text="{Binding FormatSummaryLabel}"
+                                           Classes="mono"
+                                           FontSize="12.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- ПОЛНОЭКРАННЫЙ РЕЖИМ ПРОСМОТРЩИКА (максимальная область кадра без ленты) -->
+            <Border Background="{DynamicResource BgBase}"
+                    IsVisible="{Binding IsFullscreenViewer}">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="18,12">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SelectedScreenshot.FileName}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SelectedScreenshot.ViewerMetaLine}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button MinHeight="34" Padding="12,0" Command="{Binding CopyScreenshotCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="14" />
+                                    <TextBlock Text="{DynamicResource Loc.Common.Copy}" FontSize="13" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button MinHeight="34" Padding="12,0" Command="{Binding ToggleFullscreenViewerCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconMinimize2}" Size="14" />
+                                    <TextBlock Text="{DynamicResource Loc.Screenshots.ExitFullscreen}" FontSize="13" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Button Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseLightboxCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="16,0">
+                        <Button Grid.Column="0" Width="42" Height="42" MinHeight="42" Padding="0" CornerRadius="9" VerticalAlignment="Center" IsVisible="{Binding HasMultipleScreenshots}" Command="{Binding PreviousScreenshotCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconChevronLeft}" Size="18" />
+                        </Button>
+                        <Image Grid.Column="1" Margin="12,0" Source="{Binding LightboxFullImage}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <Button Grid.Column="2" Width="42" Height="42" MinHeight="42" Padding="0" CornerRadius="9" VerticalAlignment="Center" IsVisible="{Binding HasMultipleScreenshots}" Command="{Binding NextScreenshotCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconChevronRight}" Size="18" />
+                        </Button>
+                    </Grid>
+
+                    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="18,10">
+                        <TextBlock Grid.Column="0" Text="{Binding CounterLabel}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding FormatSummaryLabel}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>
