@@ -20,5 +20,6 @@ public sealed class SyncProfile
         SyncCategories.GraphicsAndUi |
         SyncCategories.GraphicsMods;
     public Dictionary<string, string> MasterOptions { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, int> VersionDataVersions { get; set; } = new(StringComparer.Ordinal);
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

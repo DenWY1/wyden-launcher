@@ -2,7 +2,7 @@
 
 Native Windows desktop launcher for Minecraft built with C#, .NET 10, and Avalonia UI (Skia rendering, zero Electron/WebView).
 
-**Version:** `0.1.1-beta`  
+**Version:** `0.1.2-beta`  
 **Website:** [wydenmc.net](https://wydenmc.net)
 
 ## Features

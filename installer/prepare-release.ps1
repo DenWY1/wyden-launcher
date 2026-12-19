@@ -16,7 +16,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '0.1.1-beta',
+    [string]$Version = '0.1.2-beta',
     [ValidateSet('BundledSelfContained', 'BundledFrameworkDependent', 'WebBootstrapper')]
     [string]$Mode = 'BundledSelfContained',
     [string]$BaseDownloadUrl = 'https://wydenmc.net/releases',

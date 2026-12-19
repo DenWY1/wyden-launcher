@@ -2,6 +2,18 @@
 
 All notable changes to **Wyden Launcher** are documented in this file.
 
+## [0.1.2-beta] — Reliable Settings Sync, Full 65 Pixel-Art Icons & Official Domain
+
+### Added
+- **All 65 Instance Icons Ready Out of the Box:** Procedural 16×16 pixel-art renderer for all 24 item icons (Mace, swords, pickaxes, Trident, Elytra, Totem, Nether Star, Ender Pearl, etc.) and remaining block icons so every icon displays crisply even before the first Minecraft launch.
+- **Expanded Settings Sync Coverage:** Added modern Minecraft 1.20–26.x `options.txt` keys (`modelPart_*`, `mainHand`, menu background blur, chunk update priority, inactivity FPS limit, etc.) and pre-first-launch Sodium/OptiFine config syncing when the corresponding mod is present in `mods/`.
+
+### Fixed
+- **Fixed Settings Reset on New Synced Instances:** Newly generated `options.txt` files now include the exact `version:<world_version>` header read from `version.json` inside `client.jar`, preventing Minecraft's DataFixer from treating the file as legacy 1.8 and resetting controls/options to defaults.
+- **Race-Free & Crash-Safe Sync:** Awaits any in-flight post-exit profile save before applying settings to the next launched instance, skips overwriting the shared profile after a game crash, protects LWJGL 2 (`< 1.13`) and LWJGL 3 (`1.13+`) keybinds from clobbering each other, and fixes Settings "Save"/"Sync Now" so stale in-memory profiles or unplayed instances never overwrite saved options.
+- **Newest-Version Icon Discovery:** Sorts local `client.jar` files by Minecraft `world_version` (newest first) rather than file timestamp alone so `1.21+` textures like the Mace are always discovered even when older versions are installed.
+- **Official Domain Links:** Updated website and bootstrapper links to `https://wydenmc.net`.
+
 ## [0.1.1-beta] — Fast First Launch, Instant Block Icons & In-App Updates
 
 ### Added

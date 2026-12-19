@@ -945,7 +945,7 @@
                                 <Button MinHeight="38" Padding="14,0" Margin="0,0,8,8" Command="{Binding OpenWebsiteCommand}">
                                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                                         <ctrl:LucideIcon Data="{StaticResource IconExternalLink}" Size="15" />
-                                        <TextBlock Text="wydenmc.github.io" VerticalAlignment="Center" />
+                                        <TextBlock Text="wydenmc.net" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                             </WrapPanel>

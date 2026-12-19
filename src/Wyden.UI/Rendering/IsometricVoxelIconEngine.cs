@@ -72,20 +72,11 @@ public static class IsometricVoxelIconEngine
             if (_cachedModels is not null)
                 return _cachedModels;
 
-            if (MinecraftClientIconRenderer.HasLocalMinecraftJar())
-            {
-                _cachedModels = MinecraftClientIconRenderer.Definitions
-                    .Select(def => new VoxelModelOption(def.Id, def.Label, def.Category, LoadRawModelBitmap(def.Id)))
-                    .ToList();
-            }
-            else
-            {
-                // Before any Minecraft client.jar exists on the PC, expose all 41 pixelated 3D blocks via procedural renderer
-                _cachedModels = MinecraftClientIconRenderer.Definitions
-                    .Where(def => def.Category == McIconCategory.Block)
-                    .Select(def => new VoxelModelOption(def.Id, def.Label, def.Category, LoadRawModelBitmap(def.Id)))
-                    .ToList();
-            }
+            // Expose all 65 icons (41 isometric blocks + 24 pixel-art items including mace) immediately,
+            // rendering authentic client.jar textures when available and crisp 16x16 procedural art otherwise.
+            _cachedModels = MinecraftClientIconRenderer.Definitions
+                .Select(def => new VoxelModelOption(def.Id, def.Label, def.Category, LoadRawModelBitmap(def.Id)))
+                .ToList();
 
             return _cachedModels;
         }
@@ -140,9 +131,7 @@ public static class IsometricVoxelIconEngine
     public static string GenerateRandomVoxelKey()
     {
         var bg = Backgrounds[Random.Shared.Next(Backgrounds.Count)].Id;
-        var list = MinecraftClientIconRenderer.HasLocalMinecraftJar()
-            ? MinecraftClientIconRenderer.Definitions
-            : MinecraftClientIconRenderer.Definitions.Where(d => d.Category == McIconCategory.Block).ToList();
+        var list = MinecraftClientIconRenderer.Definitions;
         var model = list[Random.Shared.Next(list.Count)].Id;
         return MakeVoxelKey(bg, model);
     }
@@ -189,10 +178,7 @@ public static class IsometricVoxelIconEngine
         using (var ctx = rtb.CreateDrawingContext())
         {
             ctx.FillRectangle(bgOpt.Brush, new Rect(0, 0, size, size));
-            var isAuthenticMc = MinecraftClientIconRenderer.HasLocalMinecraftJar() &&
-                                MinecraftClientIconRenderer.GetDefinition(modelId) is not null;
-            var pad = isAuthenticMc ? 0.0 : size * 0.04;
-            var dstRect = new Rect(pad, pad, size - pad * 2, size - pad * 2);
+            var dstRect = new Rect(0, 0, size, size);
             ctx.DrawImage(rawModel, dstRect);
         }
 
@@ -253,8 +239,9 @@ public static class IsometricVoxelIconEngine
             return mcRendered;
         }
 
-        // 2. Fallback before any Minecraft client.jar is downloaded: crisp 16x16 pixelated procedural isometric block
-        var procedural = MinecraftClientIconRenderer.RenderProceduralIsometricBlock(normalized, 160);
+        // 2. Fallback before any Minecraft client.jar (or when an older local jar lacks 1.21+ textures like mace):
+        // crisp 16x16 pixelated procedural block or item sprite
+        var procedural = MinecraftClientIconRenderer.RenderProceduralIcon(normalized, 160);
         RawModelCache[normalized] = procedural;
         return procedural;
     }

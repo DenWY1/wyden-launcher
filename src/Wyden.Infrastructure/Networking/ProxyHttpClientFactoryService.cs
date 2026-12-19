@@ -8,7 +8,7 @@ namespace Wyden.Infrastructure.Networking;
 
 public sealed class ProxyHttpClientFactoryService : IHttpClientFactoryService, IDisposable
 {
-    public const string DefaultUserAgent = "WyDenLauncher/0.1.1 (https://wydenmc.net)";
+    public const string DefaultUserAgent = "WyDenLauncher/0.1.2 (https://wydenmc.net)";
 
     private readonly ISecretProtector _secretProtector;
     private readonly Lock _sync = new();

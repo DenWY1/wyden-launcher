@@ -322,6 +322,131 @@ public sealed class SettingsSyncOptionsMergeTests : IDisposable
         Assert.Equal("keep_this_value", merged["customModKey"]);
     }
 
+    [Fact]
+    public async Task FirstLaunchOfSecondInstanceWritesValidVersionHeaderAndPreservesSettings()
+    {
+        var pathService = new TempPathService(_tempRoot);
+        var store = new JsonSettingsStore(pathService);
+        var syncService = new SettingsSyncService(pathService, store);
+
+        // Create a fake client.jar for 1.21.4 with version.json containing world_version=4189
+        var verDir = Path.Combine(pathService.VersionsDirectory, "1.21.4");
+        Directory.CreateDirectory(verDir);
+        var jarPath = Path.Combine(verDir, "1.21.4.jar");
+        using (var zip = System.IO.Compression.ZipFile.Open(jarPath, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var entry = zip.CreateEntry("version.json");
+            await using var writer = new StreamWriter(entry.Open());
+            await writer.WriteAsync("""{"id":"1.21.4","world_version":4189}""");
+        }
+
+        // Instance 1: user launched, configured custom settings, and exited
+        var inst1 = new Instance { Id = "inst-1", Name = "Pack 1", FolderName = "pack-1", MinecraftVersion = "1.21.4", SyncSettingsEnabled = true };
+        var dir1 = pathService.GetInstanceGameDirectory(inst1.EffectiveFolderKey);
+        Directory.CreateDirectory(dir1);
+        var opt1 = Path.Combine(dir1, "options.txt");
+        await File.WriteAllLinesAsync(opt1,
+        [
+            "version:4189",
+            "fov:0.5",
+            "renderDistance:16",
+            "lang:ru_ru",
+            "key_key.sprint:key.keyboard.r",
+            "soundCategory_music:0.0"
+        ]);
+
+        var profile = await store.LoadSyncProfileAsync();
+        await syncService.PullFromInstanceAsync(inst1, profile);
+
+        // Instance 2: brand new instance (no options.txt yet) launched for the first time
+        var inst2 = new Instance { Id = "inst-2", Name = "Pack 2", FolderName = "pack-2", MinecraftVersion = "1.21.4", SyncSettingsEnabled = true };
+        var freshProfile = await store.LoadSyncProfileAsync();
+        await syncService.ApplyToInstanceAsync(inst2, freshProfile);
+
+        var opt2 = Path.Combine(pathService.GetInstanceGameDirectory(inst2.EffectiveFolderKey), "options.txt");
+        Assert.True(File.Exists(opt2));
+        var lines2 = await File.ReadAllLinesAsync(opt2);
+        Assert.Equal("version:4189", lines2[0]); // Must be first line so Minecraft DataFixer never resets options!
+
+        var map2 = lines2.Where(l => l.Contains(':')).ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
+        Assert.Equal("0.5", map2["fov"]);
+        Assert.Equal("16", map2["renderDistance"]);
+        Assert.Equal("ru_ru", map2["lang"]);
+        Assert.Equal("key.keyboard.r", map2["key_key.sprint"]);
+        Assert.Equal("0.0", map2["soundCategory_music"]);
+
+        // Exiting Instance 2 and re-entering Instance 1 must preserve everything
+        await syncService.PullFromInstanceAsync(inst2, freshProfile);
+        var profileAfter2 = await store.LoadSyncProfileAsync();
+        await syncService.ApplyToInstanceAsync(inst1, profileAfter2);
+
+        var map1 = (await File.ReadAllLinesAsync(opt1))
+            .Where(l => l.Contains(':'))
+            .ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
+        Assert.Equal("4189", map1["version"]);
+        Assert.Equal("0.5", map1["fov"]);
+        Assert.Equal("16", map1["renderDistance"]);
+        Assert.Equal("key.keyboard.r", map1["key_key.sprint"]);
+    }
+
+    [Fact]
+    public async Task DoesNotCreateVersionlessOptionsFileWhenDataVersionUnknown()
+    {
+        var pathService = new TempPathService(_tempRoot);
+        var syncService = new SettingsSyncService(pathService, new StubSettingsStore());
+
+        var inst = new Instance { Id = "inst-unknown", Name = "Future", FolderName = "future", MinecraftVersion = "1.99.9", SyncSettingsEnabled = true };
+        var profile = new SyncProfile
+        {
+            EnabledCategories = SyncCategories.ControlsAndAudio | SyncCategories.GraphicsAndUi,
+            MasterOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["fov"] = "0.5",
+                ["key_key.forward"] = "key.keyboard.w"
+            }
+        };
+
+        await syncService.ApplyToInstanceAsync(inst, profile);
+
+        var optPath = Path.Combine(pathService.GetInstanceGameDirectory(inst.EffectiveFolderKey), "options.txt");
+        Assert.False(File.Exists(optPath));
+    }
+
+    [Fact]
+    public async Task ProtectsModernKeybindsFromLegacy1122NumericScancodes()
+    {
+        var pathService = new TempPathService(_tempRoot);
+        var syncService = new SettingsSyncService(pathService, new StubSettingsStore());
+
+        var profile = new SyncProfile
+        {
+            EnabledCategories = SyncCategories.ControlsAndAudio,
+            MasterOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["fov"] = "0.5",
+                ["key_key.forward"] = "key.keyboard.w"
+            }
+        };
+
+        // Apply to 1.12.2: must apply fov, must NOT write LWJGL3 key.keyboard.w
+        var legacyInst = new Instance { Id = "legacy", Name = "Legacy", FolderName = "legacy", MinecraftVersion = "1.12.2", SyncSettingsEnabled = true };
+        var legacyDir = pathService.GetInstanceGameDirectory(legacyInst.EffectiveFolderKey);
+        Directory.CreateDirectory(legacyDir);
+        var legacyOpt = Path.Combine(legacyDir, "options.txt");
+        await File.WriteAllLinesAsync(legacyOpt, ["fov:0.0", "key_key.forward:17"]);
+
+        await syncService.ApplyToInstanceAsync(legacyInst, profile);
+        var legacyMap = (await File.ReadAllLinesAsync(legacyOpt))
+            .Where(l => l.Contains(':'))
+            .ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
+        Assert.Equal("0.5", legacyMap["fov"]);
+        Assert.Equal("17", legacyMap["key_key.forward"]);
+
+        // Pull from 1.12.2: must NOT overwrite modern LWJGL3 key.keyboard.w with 17
+        await syncService.PullFromInstanceAsync(legacyInst, profile);
+        Assert.Equal("key.keyboard.w", profile.MasterOptions["key_key.forward"]);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempRoot, recursive: true); } catch { /* ignore */ }

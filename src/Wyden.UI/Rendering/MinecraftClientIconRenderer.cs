@@ -111,23 +111,23 @@ public static class MinecraftClientIconRenderer
 
     private static string? _versionsDirectory;
     private static string? _cacheDirectory;
-    private static string? _discoveredJarPath;
+    private static IReadOnlyList<string>? _discoveredJarPaths;
     private static bool _jarSearched;
 
     public static void ConfigureDirectories(string versionsDirectory, string cacheDirectory)
     {
         _versionsDirectory = versionsDirectory;
-        _cacheDirectory = Path.Combine(cacheDirectory, "mc-icons-v3");
+        _cacheDirectory = Path.Combine(cacheDirectory, "mc-icons-v4");
         ResetJarDiscovery();
     }
 
     public static void ResetJarDiscovery()
     {
         _jarSearched = false;
-        _discoveredJarPath = null;
+        _discoveredJarPaths = null;
     }
 
-    public static bool HasLocalMinecraftJar() => !string.IsNullOrWhiteSpace(FindBestClientJar());
+    public static bool HasLocalMinecraftJar() => FindClientJarsOrdered().Count > 0;
 
     public static McIconDefinition? GetDefinition(string id) =>
         DefById.TryGetValue(id, out var def) ? def : null;
@@ -160,51 +160,61 @@ public static class MinecraftClientIconRenderer
             }
         }
 
-        // 2. Render from newest local client.jar
-        var jarPath = FindBestClientJar();
-        if (string.IsNullOrWhiteSpace(jarPath))
+        // 2. Render from local client.jar(s), newest Minecraft dataVersion first (so 1.21+ textures like mace are found even if 1.20.1 was touched more recently)
+        var jarPaths = FindClientJarsOrdered();
+        if (jarPaths.Count == 0)
             return null;
 
-        try
+        WriteableBitmap? rendered = null;
+        foreach (var jarPath in jarPaths)
         {
-            using var zip = ZipFile.OpenRead(jarPath);
-            WriteableBitmap? rendered = def.Id switch
+            try
             {
-                "beacon" => RenderBeaconBlock(zip, size),
-                "enchant" => RenderEnchantingTableBlock(zip, size),
-                _ => def.Category == McIconCategory.Block
-                    ? RenderIsometricBlock(zip, def, size)
-                    : RenderPixelItem(zip, def, size)
-            };
-
-            if (rendered is null)
-                return null;
-
-            if (!string.IsNullOrWhiteSpace(cachePath))
-            {
-                try
+                using var zip = ZipFile.OpenRead(jarPath);
+                rendered = def.Id switch
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
-                    rendered.Save(cachePath, PngBitmapEncoderOptions.Default);
-                }
-                catch
-                {
-                    // Non-critical cache write error
-                }
+                    "beacon" => RenderBeaconBlock(zip, size),
+                    "enchant" => RenderEnchantingTableBlock(zip, size),
+                    _ => def.Category == McIconCategory.Block
+                        ? RenderIsometricBlock(zip, def, size)
+                        : RenderPixelItem(zip, def, size)
+                };
+
+                if (rendered is not null)
+                    break;
             }
+            catch
+            {
+                // Try next local client.jar
+            }
+        }
 
-            return rendered;
-        }
-        catch
-        {
+        if (rendered is null)
             return null;
+
+        if (!string.IsNullOrWhiteSpace(cachePath))
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
+                rendered.Save(cachePath, PngBitmapEncoderOptions.Default);
+            }
+            catch
+            {
+                // Non-critical cache write error
+            }
         }
+
+        return rendered;
     }
 
-    private static string? FindBestClientJar()
+    private static IReadOnlyList<string> FindClientJarsOrdered()
     {
-        if (_jarSearched && (_discoveredJarPath is null || File.Exists(_discoveredJarPath)))
-            return _discoveredJarPath;
+        if (_jarSearched && _discoveredJarPaths is not null &&
+            (_discoveredJarPaths.Count == 0 || File.Exists(_discoveredJarPaths[0])))
+        {
+            return _discoveredJarPaths;
+        }
 
         _jarSearched = true;
 
@@ -234,18 +244,25 @@ public static class MinecraftClientIconRenderer
         }
 
         if (searchDirs.Count == 0)
-            return null;
+        {
+            _discoveredJarPaths = [];
+            return _discoveredJarPaths;
+        }
 
-        // Pick the newest downloaded Vanilla client JAR that contains Minecraft block textures
+        // Collect downloaded Vanilla client JARs containing Minecraft block textures, ordered by world_version DESC then LastWriteTimeUtc DESC
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var candidates = new List<FileInfo>();
         foreach (var dir in searchDirs)
         {
             try
             {
-                candidates.AddRange(
-                    Directory.EnumerateFiles(dir, "*.jar", SearchOption.AllDirectories)
-                        .Select(p => new FileInfo(p))
-                        .Where(fi => fi.Length > 10 * 1024 * 1024));
+                foreach (var p in Directory.EnumerateFiles(dir, "*.jar", SearchOption.AllDirectories))
+                {
+                    if (!seenFiles.Add(p)) continue;
+                    var fi = new FileInfo(p);
+                    if (fi.Length > 10 * 1024 * 1024)
+                        candidates.Add(fi);
+                }
             }
             catch
             {
@@ -253,16 +270,33 @@ public static class MinecraftClientIconRenderer
             }
         }
 
-        foreach (var fi in candidates.OrderByDescending(fi => fi.LastWriteTimeUtc))
+        var validJars = new List<(string Path, int WorldVersion, DateTime LastWriteUtc)>();
+        foreach (var fi in candidates.OrderByDescending(fi => fi.LastWriteTimeUtc).Take(24))
         {
             try
             {
                 using var zip = ZipFile.OpenRead(fi.FullName);
-                if (zip.GetEntry("assets/minecraft/textures/block/grass_block_top.png") is not null)
+                if (zip.GetEntry("assets/minecraft/textures/block/grass_block_top.png") is null)
+                    continue;
+
+                var worldVersion = 0;
+                var verEntry = zip.GetEntry("version.json");
+                if (verEntry is not null)
                 {
-                    _discoveredJarPath = fi.FullName;
-                    return _discoveredJarPath;
+                    try
+                    {
+                        using var s = verEntry.Open();
+                        using var doc = System.Text.Json.JsonDocument.Parse(s);
+                        if (doc.RootElement.TryGetProperty("world_version", out var wv) && wv.ValueKind == System.Text.Json.JsonValueKind.Number)
+                            worldVersion = wv.GetInt32();
+                    }
+                    catch
+                    {
+                        // Non-critical version.json parse error
+                    }
                 }
+
+                validJars.Add((fi.FullName, worldVersion, fi.LastWriteTimeUtc));
             }
             catch
             {
@@ -270,7 +304,13 @@ public static class MinecraftClientIconRenderer
             }
         }
 
-        return null;
+        _discoveredJarPaths = validJars
+            .OrderByDescending(x => x.WorldVersion)
+            .ThenByDescending(x => x.LastWriteUtc)
+            .Select(x => x.Path)
+            .ToList();
+
+        return _discoveredJarPaths;
     }
 
     private static WriteableBitmap? RenderIsometricBlock(ZipArchive zip, McIconDefinition def, int size)
@@ -352,6 +392,20 @@ public static class MinecraftClientIconRenderer
         // Downsample 2x -> 1x cleanly (smooths ONLY outer diagonal cube edges; interior texels stay razor-sharp!)
         var finalPixels = Downsample2x(buf, ss, size);
         return CreateWriteableBitmap(finalPixels, size, size);
+    }
+
+    /// <summary>
+    /// Универсальный процедурный 16×16 пиксель-арт рендер блоков и предметов (включая булаву),
+    /// используемый до первого скачивания Minecraft client.jar или если текстура отсутствует в старом локальном client.jar.
+    /// </summary>
+    public static WriteableBitmap RenderProceduralIcon(string id, int size = 160)
+    {
+        var key = string.IsNullOrWhiteSpace(id) ? "grass" : id.ToLowerInvariant();
+        var def = GetDefinition(key);
+        if (def?.Category == McIconCategory.Item)
+            return RenderProceduralPixelItem(key, size);
+
+        return RenderProceduralIsometricBlock(key, size);
     }
 
     /// <summary>
@@ -610,6 +664,36 @@ public static class MinecraftClientIconRenderer
                 top = MakeSpeckled(0x548C38, 0x76B84D, 150, 14, 195);
                 left = MakeSpeckled(0x548C38, 0x76B84D, 151, 14, 195);
                 right = MakeSpeckled(0x548C38, 0x76B84D, 152, 14, 195);
+                break;
+
+            case "smithing":
+                top = MakeFramed(0x2D313A, 0x454A56, 0x353944, 155);
+                left = Make16((x, y) => y < 4 ? NoiseRgb(0x3F4450, x, y, 156, 8) : NoiseRgb(0x54262C, x, y, 157, 10));
+                right = left;
+                break;
+
+            case "crafter":
+                top = MakeFramed(0x4F5560, 0x7B828E, 0xA83232, 160, cross: true);
+                left = Make16((x, y) => (y is >= 5 and <= 10 && x is >= 3 and <= 12) ? Rgb(0x23262E) : NoiseRgb(0x787F8A, x, y, 161, 10));
+                right = MakeFramed(0x4F5560, 0x767D89, 0x5D636E, 162);
+                break;
+
+            case "barrel":
+                top = MakeFramed(0x593E25, 0x8F673E, 0x434852, 165);
+                left = Make16((x, y) => (y is 2 or 12) ? NoiseRgb(0x464B54, x, y, 166, 8) : (x % 4 == 0 ? Rgb(0x5C4026) : NoiseRgb(0x8D663D, x, y, 167, 10)));
+                right = left;
+                break;
+
+            case "jukebox":
+                top = Make16((x, y) => (y is 7 or 8 && x is >= 4 and <= 11) ? Rgb(0x181A20) : NoiseRgb(0x7D4F36, x, y, 170, 10));
+                left = MakeFramed(0x543220, 0x7D4F36, 0x69402B, 171);
+                right = left;
+                break;
+
+            case "lodestone":
+                top = MakeFramed(0x5A5F69, 0x8E94A0, 0x737985, 175, cross: true);
+                left = MakeFramed(0x545963, 0x828894, 0x676D78, 176);
+                right = left;
                 break;
 
             default:
@@ -964,6 +1048,422 @@ public static class MinecraftClientIconRenderer
         var tex = LoadJarSquareTexture(zip, "item", def.TopOrItemTexture);
         if (tex is null)
             return null;
+
+        return RenderPixelItemFromTexture(tex, size);
+    }
+
+    /// <summary>
+    /// Оригинальный процедурный 16×16 пиксель-арт рендер всех 24 предметов (включая Булаву),
+    /// чтобы иконки предметов отображались чётко и узнаваемо даже до первого скачивания Minecraft 1.21+ client.jar.
+    /// </summary>
+    public static WriteableBitmap RenderProceduralPixelItem(string id, int size = 160)
+    {
+        var key = string.IsNullOrWhiteSpace(id) ? "mace" : id.ToLowerInvariant();
+        var (grid, palette) = GetProceduralItemSprite(key);
+        var pixels = new uint[16 * 16];
+        for (var y = 0; y < 16; y++)
+        {
+            var row = grid[y];
+            for (var x = 0; x < 16; x++)
+            {
+                var ch = x < row.Length ? row[x] : '.';
+                if (ch != '.' && palette.TryGetValue(ch, out var hex))
+                    pixels[y * 16 + x] = 0xFF000000u | (hex & 0x00FFFFFFu);
+            }
+        }
+
+        return RenderPixelItemFromTexture(new PixelTexture(16, 16, pixels), size);
+    }
+
+    private static (string[] Grid, Dictionary<char, uint> Palette) GetProceduralItemSprite(string key)
+    {
+        static Dictionary<char, uint> Pal(params (char k, uint v)[] pairs)
+        {
+            var d = new Dictionary<char, uint>(pairs.Length);
+            foreach (var (k, v) in pairs) d[k] = v;
+            return d;
+        }
+
+        return key switch
+        {
+            // Heavy Core head (top-right) + diagonal Breeze Rod handle (bottom-left)
+            "mace" => ([
+                "................",
+                ".......dddddd...",
+                "......dMMMMMMd..",
+                ".....dMMLLLLMMd.",
+                ".....dMLcCCcLMd.",
+                ".....dMLCwwCLMd.",
+                ".....dMLcCCcLMd.",
+                ".....dMMLLLLMMd.",
+                "......dMMMMMMd..",
+                ".....bBrdddd....",
+                "....bBBr........",
+                "...bBBr.........",
+                "..bBBr..........",
+                ".bBBr...........",
+                ".bbr............",
+                "................"
+            ], Pal(('d', 0x262B36), ('M', 0x4E5666), ('L', 0x7A8499), ('c', 0x3898B8), ('C', 0x5EEAD4), ('w', 0xCFFAFE), ('b', 0x6E85B2), ('B', 0xB8CCF0), ('r', 0x4C5C7D))),
+
+            "sword" or "netherite_sword" => ([
+                "................",
+                "............dd..",
+                "...........dLLd.",
+                "..........dLMd..",
+                ".........dLMd...",
+                "........dLMd....",
+                ".......dLMd.....",
+                "......dLMd......",
+                "...dd.dMd.......",
+                "....dGgd........",
+                "....dGgd........",
+                "...dHhd.........",
+                "..dHhd..........",
+                ".dHhd...........",
+                ".ddd............",
+                "................"
+            ], key == "netherite_sword"
+                ? Pal(('d', 0x1E1B20), ('L', 0x756E78), ('M', 0x4D4750), ('G', 0x3B353D), ('g', 0x29252B), ('H', 0x6B4A2D), ('h', 0x4A311C))
+                : Pal(('d', 0x164E54), ('L', 0x6EF5EC), ('M', 0x2BC4BC), ('G', 0x267C7A), ('g', 0x185759), ('H', 0x8F6238), ('h', 0x5C3D20))),
+
+            "pickaxe" or "netherite_pickaxe" => ([
+                "................",
+                ".....dddddd.....",
+                "...ddLLLLMMdd...",
+                "..dLLMMMMMMMLd..",
+                "..dMMddddddMMd..",
+                ".........dHhd...",
+                "........dHhd....",
+                ".......dHhd.....",
+                "......dHhd......",
+                ".....dHhd.......",
+                "....dHhd........",
+                "...dHhd.........",
+                "..dHhd..........",
+                ".dHhd...........",
+                ".ddd............",
+                "................"
+            ], key == "netherite_pickaxe"
+                ? Pal(('d', 0x1E1B20), ('L', 0x756E78), ('M', 0x4D4750), ('H', 0x6B4A2D), ('h', 0x4A311C))
+                : Pal(('d', 0x164E54), ('L', 0x6EF5EC), ('M', 0x2BC4BC), ('H', 0x8F6238), ('h', 0x5C3D20))),
+
+            "trident" => ([
+                "................",
+                "..........d.d.d.",
+                "..........L.L.L.",
+                ".........dLdLdLd",
+                ".........dMMMMMd",
+                "..........dMMMd.",
+                ".........dMMd...",
+                "........dMMd....",
+                ".......dMMd.....",
+                "......dMMd......",
+                ".....dMMd.......",
+                "....dMMd........",
+                "...dMMd.........",
+                "..dMMd..........",
+                ".ddd............",
+                "................"
+            ], Pal(('d', 0x184F4B), ('L', 0x8BF5E6), ('M', 0x39B5A8))),
+
+            "elytra" => ([
+                "................",
+                "....dd....dd....",
+                "...dLLd..dLLd...",
+                "..dLMMd..dMMLd..",
+                "..dMMMd..dMMMd..",
+                ".dMMMMd..dMMMMd.",
+                ".dMMmMd..dMmMMd.",
+                ".dMMmMd..dMmMMd.",
+                ".dMMmmddddmmMMd.",
+                "..dMMmddddmMMd..",
+                "..dMMd....dMMd..",
+                "...dMd....dMd...",
+                "...ddd....ddd...",
+                "................",
+                "................",
+                "................"
+            ], Pal(('d', 0x2F333D), ('L', 0xB8C0D0), ('M', 0x8C94A6), ('m', 0x636A7A))),
+
+            "totem" => ([
+                "................",
+                ".....dddddd.....",
+                "....dYYYYYYd....",
+                "....dYgYYgYd....",
+                "....dYYYYYYd....",
+                "..dddYyyyyYddd..",
+                ".dYYYyyyyyyYYYd.",
+                ".dYYdYyyyyYdYYd.",
+                "..dddYyyyyYddd..",
+                "....dYyyyyYd....",
+                "....dYyyyyYd....",
+                ".....dYyyYd.....",
+                ".....dYddYd.....",
+                ".....dYddYd.....",
+                ".....dd..dd.....",
+                "................"
+            ], Pal(('d', 0x6E490E), ('Y', 0xF5C842), ('y', 0xD99B1E), ('g', 0x22C55E))),
+
+            "ender_pearl" or "ender_eye" => ([
+                "................",
+                "................",
+                ".....dddddd.....",
+                "...ddMMMMMMdd...",
+                "..dMMLLLLMMMMd..",
+                "..dMLwLLMMMMMd..",
+                ".dMMLLMMccMMMMd.",
+                ".dMMMMMccccMMMd.",
+                ".dMMMMMccccMMMd.",
+                ".dMMMMMMccMMMMd.",
+                "..dMMMMMMMMMMd..",
+                "..dMMmmmmMMMMd..",
+                "...ddmmmmmmdd...",
+                ".....dddddd.....",
+                "................",
+                "................"
+            ], key == "ender_eye"
+                ? Pal(('d', 0x0B2B26), ('M', 0x1F8A70), ('L', 0x6EE7B7), ('w', 0xECFDF5), ('c', 0x0D1B1E), ('m', 0x125447))
+                : Pal(('d', 0x0A262A), ('M', 0x136F78), ('L', 0x38BDF8), ('w', 0xE0F2FE), ('c', 0x0B3D47), ('m', 0x0D4E59))),
+
+            "nether_star" => ([
+                "................",
+                ".......dd.......",
+                "......dwwd......",
+                "......dwwd......",
+                ".....dLwwLd.....",
+                "....dLLwwLLd....",
+                ".dddLwwwwwwLddd.",
+                "dwwwwwwwwwwwwwwd",
+                "dwwwwwwwwwwwwwwd",
+                ".dddLwwwwwwLddd.",
+                "....dLLwwLLd....",
+                ".....dLwwLd.....",
+                "......dwwd......",
+                "......dwwd......",
+                ".......dd.......",
+                "................"
+            ], Pal(('d', 0x8B95B0), ('L', 0xD8E4FF), ('w', 0xFFFFFF))),
+
+            "heart_of_the_sea" => ([
+                "................",
+                "................",
+                ".....dddddd.....",
+                "...ddLLLLLLdd...",
+                "..dLLccccccLLd..",
+                "..dLcCCCCCCcLd..",
+                ".dLLcCCwwCCcLLd.",
+                ".dLLcCCwwCCcLLd.",
+                ".dLLcCCCCCCcLLd.",
+                "..dLLccccccLLd..",
+                "..dLLLccccLLLd..",
+                "...ddLLLLLLdd...",
+                ".....dddddd.....",
+                "................",
+                "................",
+                "................"
+            ], Pal(('d', 0x164E63), ('L', 0xBAE6FD), ('c', 0x0284C7), ('C', 0x38BDF8), ('w', 0xF0F9FF))),
+
+            "diamond_gem" => ([
+                "................",
+                "................",
+                ".....dddddd.....",
+                "...ddLLLLLLdd...",
+                "..dLLwwLLLLMMd..",
+                ".dLLwLLLLMMMMMd.",
+                ".dLLLLMMMMMMMMd.",
+                ".dLLLMMMMMMMMMd.",
+                "..dMMMMMMMMMMd..",
+                "...dMMMMMMMMd...",
+                "....dMMMMMMd....",
+                ".....dMMMMd.....",
+                "......dMMd......",
+                ".......dd.......",
+                "................",
+                "................"
+            ], Pal(('d', 0x115E59), ('w', 0xE6FFFA), ('L', 0x67E8F9), ('M', 0x06B6D4))),
+
+            "emerald_gem" => ([
+                "................",
+                ".....dddddd.....",
+                "....dLLLLLLd....",
+                "...dLLwwLLMMd...",
+                "..dLLwLLLMMMMd..",
+                "..dLLLLMMMMMMd..",
+                "..dLLLMMMMMMMd..",
+                "..dLLMMMMMMMMd..",
+                "..dMMMMMMMMMMd..",
+                "..dMMMMmmmmMMd..",
+                "...dMMmmmmMMd...",
+                "....dmmmmmmdd...",
+                ".....dddddd.....",
+                "................",
+                "................",
+                "................"
+            ], Pal(('d', 0x064E3B), ('w', 0xECFDF5), ('L', 0x6EE7B7), ('M', 0x10B981), ('m', 0x047857))),
+
+            "amethyst_shard" or "echo_shard" => ([
+                "................",
+                ".........dd.....",
+                "........dLLd....",
+                ".......dLwLd....",
+                "......dLLLMd....",
+                ".....dLLMMMd....",
+                "....dLLMMMMd....",
+                "...dLLMMMMd.....",
+                "...dLMMMMd......",
+                "..dLMMMMd.......",
+                "..dMMMMd........",
+                "..dMMmd.........",
+                "..dmmdd.........",
+                "...ddd..........",
+                "................",
+                "................"
+            ], key == "echo_shard"
+                ? Pal(('d', 0x082026), ('w', 0x99F6E4), ('L', 0x2DD4BF), ('M', 0x0F766E), ('m', 0x115E59))
+                : Pal(('d', 0x3B0764), ('w', 0xF3E8FF), ('L', 0xD8B4FE), ('M', 0x9333EA), ('m', 0x6B21A8))),
+
+            "golden_apple" => ([
+                "................",
+                "........dd......",
+                ".......dHd......",
+                "......dHd.......",
+                "....dddHddd.....",
+                "...dYYYYYYYd....",
+                "..dYYwYYYYYYd...",
+                "..dYwwYYYYYYd...",
+                "..dYYYYYYYYyd...",
+                "..dYYYYYYYyyyd..",
+                "..dYYYYYYyyyyd..",
+                "...dYYYYyyyyd...",
+                "....dYYyyyyd....",
+                ".....dd..dd.....",
+                "................",
+                "................"
+            ], Pal(('d', 0x713F12), ('H', 0x6B4A2D), ('w', 0xFEF9C3), ('Y', 0xFACC15), ('y', 0xCA8A04))),
+
+            "enchanted_book" => ([
+                "................",
+                "......ddddddd...",
+                ".....dPPPPPPPd..",
+                "....dPppPPPpPPd.",
+                "...dPppPPPPppPd.",
+                "..dPppPPPPppPPd.",
+                ".dPppPPPPppPPPd.",
+                ".dPpppppPppPPd..",
+                ".dPPPrrrrPPPd...",
+                "..dPPrrwwPPd....",
+                "...dPPwwwwd.....",
+                "....dPwwwd......",
+                ".....dwwd.......",
+                "......dd........",
+                "................",
+                "................"
+            ], Pal(('d', 0x2E1065), ('P', 0x7C3AED), ('p', 0xC4B5FD), ('r', 0xE11D48), ('w', 0xFEF3C7))),
+
+            "compass" or "clock" => ([
+                "................",
+                "................",
+                ".....dddddd.....",
+                "...ddBBBBBBdd...",
+                "..dBBccccccBBd..",
+                "..dBccccccccBd..",
+                ".dBBcccrrcccBBd.",
+                ".dBBcccrrcccBBd.",
+                ".dBBcccwwcccBBd.",
+                ".dBBcccwwcccBBd.",
+                "..dBccccccccBd..",
+                "..dBBccccccBBd..",
+                "...ddBBBBBBdd...",
+                ".....dddddd.....",
+                "................",
+                "................"
+            ], key == "clock"
+                ? Pal(('d', 0x713F12), ('B', 0xFACC15), ('c', 0x1D4ED8), ('r', 0xFDE047), ('w', 0x1E293B))
+                : Pal(('d', 0x27272A), ('B', 0x94A3B8), ('c', 0x334155), ('r', 0xEF4444), ('w', 0xE2E8F0))),
+
+            "lantern" or "soul_lantern" => ([
+                "................",
+                "......dddd......",
+                "......d..d......",
+                ".....dddddd.....",
+                "....dMMMMMMd....",
+                "...dMMMMMMMMd...",
+                "...dMccccccMd...",
+                "...dMcCCCCcMd...",
+                "...dMcCwwCcMd...",
+                "...dMcCwwCcMd...",
+                "...dMcCCCCcMd...",
+                "...dMccccccMd...",
+                "...dMMMMMMMMd...",
+                "....dddddddd....",
+                "................",
+                "................"
+            ], key == "soul_lantern"
+                ? Pal(('d', 0x1E293B), ('M', 0x475569), ('c', 0x0284C7), ('C', 0x38BDF8), ('w', 0xE0F2FE))
+                : Pal(('d', 0x1E293B), ('M', 0x475569), ('c', 0xD97706), ('C', 0xFBBF24), ('w', 0xFEF3C7))),
+
+            "campfire" => ([
+                "................",
+                ".......f........",
+                "......fFf.......",
+                ".....fFFwf......",
+                ".....fFwwf......",
+                "....fFFwwwf.....",
+                "....fFwwwwf.....",
+                ".....fFwwf......",
+                "..dddddddddddd..",
+                ".dHHhHHHHHHhHHd.",
+                "..dHHHHHHHHHHd..",
+                ".dHHhHHHHHHhHHd.",
+                "..dddddddddddd..",
+                "................",
+                "................",
+                "................"
+            ], Pal(('d', 0x3B2314), ('H', 0x784B2A), ('h', 0x5C381E), ('f', 0xEA580C), ('F', 0xF59E0B), ('w', 0xFEF08A))),
+
+            "music_disc" => ([
+                "................",
+                "................",
+                "................",
+                "....dddddddd....",
+                "..ddMMMMMMMMdd..",
+                ".dMMmmMMMMmmMMd.",
+                ".dMmMMGGGGMMmMd.",
+                ".dMMMGg..gGMMMd.",
+                ".dMMMGg..gGMMMd.",
+                ".dMmMMGGGGMMmMd.",
+                ".dMMmmMMMMmmMMd.",
+                "..ddMMMMMMMMdd..",
+                "....dddddddd....",
+                "................",
+                "................",
+                "................"
+            ], Pal(('d', 0x0F172A), ('M', 0x1E293B), ('m', 0x334155), ('G', 0xF59E0B), ('g', 0xB45309))),
+
+            _ => ([
+                "................",
+                "................",
+                ".....dddddd.....",
+                "...ddLLLLLLdd...",
+                "..dLLMMMMMMLLd..",
+                "..dLMMMMMMMMMd..",
+                ".dLMMMMwwMMMMMd.",
+                ".dLMMMMwwMMMMMd.",
+                ".dLMMMMMMMMMMMd.",
+                "..dMMMMMMMMMMd..",
+                "..dMMmmmmMMMMd..",
+                "...ddmmmmmmdd...",
+                ".....dddddd.....",
+                "................",
+                "................",
+                "................"
+            ], Pal(('d', 0x1E3A8A), ('L', 0x93C5FD), ('M', 0x2563EB), ('m', 0x1D4ED8), ('w', 0xEFF6FF)))
+        };
+    }
+
+    private static WriteableBitmap RenderPixelItemFromTexture(PixelTexture tex, int size)
+    {
 
         // Compute largest integer pixel multiplier that fits with clean ~13% padding around the 16x16 item
         var targetInner = (int)(size * 0.74);

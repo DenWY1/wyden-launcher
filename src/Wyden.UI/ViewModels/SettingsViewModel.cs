@@ -305,7 +305,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void OpenWebsite()
     {
-        _dialogService.OpenUrlInBrowser("https://wydenmc.github.io");
+        _dialogService.OpenUrlInBrowser("https://wydenmc.net");
     }
 
     [RelayCommand]
@@ -862,6 +862,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
         if (SyncServerList) flags |= SyncCategories.ServerList;
         if (SyncGraphicsMods) flags |= SyncCategories.GraphicsMods;
 
+        // Always reload latest profile from disk so we never clobber MasterOptions captured during gameplay
+        _syncProfile = await _settingsStore.LoadSyncProfileAsync();
         _syncProfile.EnableByDefaultForNewInstances = SyncNewInstancesByDefault;
         _syncProfile.EnabledCategories = flags;
         await _settingsStore.SaveSyncProfileAsync(_syncProfile);
@@ -881,7 +883,6 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var allInstances = await _instanceRepository.GetAllInstancesAsync();
             var optedIn = allInstances
                 .Where(i => i.SyncSettingsEnabled)
-                .OrderByDescending(i => i.LastPlayedAt ?? i.CreatedAt)
                 .ToList();
 
             if (optedIn.Count == 0)
@@ -892,8 +893,23 @@ public sealed partial class SettingsViewModel : ViewModelBase
                 return;
             }
 
-            // Pull latest values from the most recently played opted-in instance first
-            await _settingsSync.PullFromInstanceAsync(optedIn[0], _syncProfile);
+            // Pick the most recently played/modified instance that actually has options.txt as the pull source
+            var pullSource = optedIn
+                .Select(inst =>
+                {
+                    var optPath = Path.Combine(_pathService.GetInstanceGameDirectory(inst.EffectiveFolderKey), "options.txt");
+                    var hasOptions = File.Exists(optPath);
+                    var optWriteUtc = hasOptions ? new DateTimeOffset(File.GetLastWriteTimeUtc(optPath), TimeSpan.Zero) : DateTimeOffset.MinValue;
+                    var effectiveStamp = inst.LastPlayedAt ?? optWriteUtc;
+                    return (Instance: inst, HasOptions: hasOptions, Stamp: effectiveStamp);
+                })
+                .Where(x => x.HasOptions)
+                .OrderByDescending(x => x.Stamp)
+                .FirstOrDefault()
+                .Instance;
+
+            if (pullSource is not null)
+                await _settingsSync.PullFromInstanceAsync(pullSource, _syncProfile);
 
             // Apply safely (line-by-line) to every opted-in instance
             foreach (var inst in optedIn)

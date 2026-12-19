@@ -39,6 +39,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
     private readonly ConcurrentDictionary<string, byte> _userKilledInstances = new(StringComparer.Ordinal);
     private readonly object _logsLock = new();
     private readonly List<GameLogLine> _recentLogs = [];
+    private readonly Lock _postExitSyncLock = new();
+    private Task _pendingPostExitSyncTask = Task.CompletedTask;
 
     public VanillaGameLauncher(
         IPathService pathService,
@@ -489,13 +491,15 @@ public sealed class VanillaGameLauncher : IGameLauncher
         }
 
         // 8.5. Apply shared settings sync (safe line-by-line options.txt merge + servers.dat) before starting the process
+        // Wait for any in-flight post-exit pull from a recently closed instance so we never read stale MasterOptions.
+        await WaitForPendingPostExitSyncAsync(ct).ConfigureAwait(false);
         if (instance.SyncSettingsEnabled)
         {
             try
             {
                 var syncProfile = await _settingsStore.LoadSyncProfileAsync(ct).ConfigureAwait(false);
                 await _settingsSync.ApplyToInstanceAsync(instance, syncProfile, ct).ConfigureAwait(false);
-                EmitLauncherLog("Синхронизация настроек применена (options.txt / servers.dat).");
+                EmitLauncherLog($"Синхронизация настроек применена (ключей в профиле: {syncProfile.MasterOptions.Count}).");
             }
             catch (Exception ex)
             {
@@ -559,22 +563,37 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 : (!isCrash && exitCode != 0 ? " (окно закрыто)" : string.Empty);
             EmitLauncherLog($"Процесс Minecraft завершился с кодом {exitCode}{suffix} (сессия: {(int)duration.TotalMinutes} мин {duration.Seconds} сек).", level);
 
-            _ = Task.Run(async () =>
+            var postExitTask = Task.Run(async () =>
             {
                 try
                 {
+                    if (instance.SyncSettingsEnabled)
+                    {
+                        if (isCrash)
+                        {
+                            EmitLauncherLog("Синхронизация настроек пропущена из-за аварийного завершения игры.", GameLogLevel.Warn);
+                        }
+                        else
+                        {
+                            try
+                            {
+                                var syncProfile = await _settingsStore.LoadSyncProfileAsync(CancellationToken.None).ConfigureAwait(false);
+                                await _settingsSync.PullFromInstanceAsync(instance, syncProfile, CancellationToken.None).ConfigureAwait(false);
+                                EmitLauncherLog($"Настройки игры сохранены в общий профиль синхронизации (ключей: {syncProfile.MasterOptions.Count}).");
+                            }
+                            catch (Exception syncEx)
+                            {
+                                EmitLauncherLog($"Предупреждение сохранения синхронизации: {syncEx.Message}", GameLogLevel.Warn);
+                            }
+                        }
+                    }
+
                     await _presenceService.UpdatePresenceAsync(new PresenceState(PresenceActivityKind.InLauncher)).ConfigureAwait(false);
                     instance.TotalPlaySeconds += Math.Max(0, (long)duration.TotalSeconds);
                     await _instanceRepository.UpsertInstanceAsync(instance).ConfigureAwait(false);
                     await _manifestService.SaveAsync(instance).ConfigureAwait(false);
                     if (historyId > 0)
                         await UpdateLaunchHistoryExitAsync(historyId, endedAt, exitCode, isCrash).ConfigureAwait(false);
-
-                    if (instance.SyncSettingsEnabled)
-                    {
-                        var syncProfile = await _settingsStore.LoadSyncProfileAsync(CancellationToken.None).ConfigureAwait(false);
-                        await _settingsSync.PullFromInstanceAsync(instance, syncProfile, CancellationToken.None).ConfigureAwait(false);
-                    }
 
                     if (!string.IsNullOrWhiteSpace(postCmd))
                         await RunHookCommandAsync(postCmd, gameDir, "Post-Exit", CancellationToken.None).ConfigureAwait(false);
@@ -584,6 +603,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
                     // Ignore post-exit persistence errors
                 }
             });
+
+            TrackPostExitSyncTask(postExitTask);
 
             process.Dispose();
             GameExited?.Invoke(this, new GameExitedEventArgs(instance.Id, exitCode, duration, wasKilledByUser, isCrash));
@@ -1529,6 +1550,25 @@ public sealed class VanillaGameLauncher : IGameLauncher
         return versionId.Contains('w');
     }
 
+    private void TrackPostExitSyncTask(Task task)
+    {
+        lock (_postExitSyncLock)
+        {
+            var prev = _pendingPostExitSyncTask;
+            _pendingPostExitSyncTask = prev.IsCompleted ? task : Task.WhenAll(prev, task);
+        }
+    }
+
+    private async Task WaitForPendingPostExitSyncAsync(CancellationToken ct)
+    {
+        Task pending;
+        lock (_postExitSyncLock)
+            pending = _pendingPostExitSyncTask;
+
+        if (!pending.IsCompleted)
+            await pending.WaitAsync(ct).ConfigureAwait(false);
+    }
+
     private static string ResolveAssemblyVersion()
     {
         var infoVer = Assembly.GetExecutingAssembly()
@@ -1539,6 +1579,6 @@ public sealed class VanillaGameLauncher : IGameLauncher
             return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
         }
 
-        return "0.1.1-beta";
+        return "0.1.2-beta";
     }
 }
