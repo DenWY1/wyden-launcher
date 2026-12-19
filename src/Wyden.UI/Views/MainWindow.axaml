@@ -54,7 +54,7 @@
                                    Text="{DynamicResource Loc.AppWordmark}"
                                    VerticalAlignment="Center"
                                    Margin="0,1,0,0" />
-                        <TextBlock Text="0.1.0-beta"
+                        <TextBlock Text="{Binding LauncherVersion}"
                                    FontFamily="{StaticResource MonoFontFamily}"
                                    FontSize="11.5"
                                    Foreground="{DynamicResource TextSecondary}"
@@ -92,6 +92,24 @@
                                 VerticalAlignment="Center"
                                 Background="{DynamicResource BorderDefault}"
                                 IsVisible="{Binding HomeShowcase.ShowDevSocialTab}" />
+                        <Button Classes="ghost"
+                                Height="30"
+                                MinHeight="30"
+                                Padding="10,0"
+                                Margin="0,0,6,0"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding Settings.IsUpdateAvailable}"
+                                Command="{Binding OpenUpdateSettingsCommand}"
+                                ToolTip.Tip="{Binding Settings.UpdateTitleBarTooltip}">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource AccentPrimary}" VerticalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource Loc.TitleBar.UpdateAvailable}"
+                                           FontSize="12.5"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource TextPrimary}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
                         <Button Classes="caption"
                                 Command="{Binding NavigateToCommand}"
                                 CommandParameter="Downloads"

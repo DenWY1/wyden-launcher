@@ -335,6 +335,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _ => _localization.GetString("Loc.Companion.TooltipIdle", "Всё готово к запуску")
     };
 
+    public string LauncherVersion => LauncherDiagnostics.CurrentVersion;
+
     public bool IsShowcaseHomeMode => HomeMode == HomeScreenMode.CharacterShowcase;
     // Нижняя панель показывается ТОЛЬКО на экране «Сборки» и только когда есть выбранная сборка
     public bool ShowBottomLaunchBar => CurrentPage is HomeInstancesViewModel && SelectedInstance is not null;
@@ -594,6 +596,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _ = Catalog.EnsureInitializedAsync();
         else if (section == NavSection.Servers)
             _ = Servers.EnsureLoadedAsync();
+    }
+
+    [RelayCommand]
+    private void OpenUpdateSettings()
+    {
+        Settings.ActiveTabIndex = 6;
+        Navigate(NavSection.Settings);
     }
 
     [RelayCommand]

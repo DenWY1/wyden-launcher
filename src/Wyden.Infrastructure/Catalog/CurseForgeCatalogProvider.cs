@@ -18,7 +18,7 @@ namespace Wyden.Infrastructure.Catalog;
 public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
 {
     public const string ApiBase = "https://api.curseforge.com/v1";
-    public const string UserAgentValue = "WyDenLauncher/0.1.0";
+    public const string UserAgentValue = "WyDenLauncher/0.1.1";
     private const int MinecraftGameId = 432;
     private static readonly Lock LogFileLock = new();
 

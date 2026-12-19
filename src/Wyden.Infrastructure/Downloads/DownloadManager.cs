@@ -73,7 +73,10 @@ public sealed class DownloadManager : IDownloadManager
             return;
 
         var verifyHashes = _settingsStore.Current.VerifyDownloadHashes;
-        var maxConcurrency = Math.Clamp(_settingsStore.Current.MaxConcurrentDownloads, 2, 16);
+        var baseConcurrency = Math.Clamp(_settingsStore.Current.MaxConcurrentDownloads, 2, 16);
+        var maxConcurrency = tasks.Count >= 100
+            ? Math.Clamp(Math.Max(baseConcurrency, 12), 4, 24)
+            : baseConcurrency;
 
         // Quick pre-check: separate already-valid files from files actually needing download
         var pending = new List<DownloadTaskItem>();

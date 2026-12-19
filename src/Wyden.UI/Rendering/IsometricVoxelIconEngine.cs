@@ -80,9 +80,9 @@ public static class IsometricVoxelIconEngine
             }
             else
             {
-                // Before first Minecraft launch (no client.jar yet), expose only definitions that have bundled fallbacks
+                // Before any Minecraft client.jar exists on the PC, expose all 41 pixelated 3D blocks via procedural renderer
                 _cachedModels = MinecraftClientIconRenderer.Definitions
-                    .Where(def => LegacyBundledIds.Contains(def.Id))
+                    .Where(def => def.Category == McIconCategory.Block)
                     .Select(def => new VoxelModelOption(def.Id, def.Label, def.Category, LoadRawModelBitmap(def.Id)))
                     .ToList();
             }
@@ -142,7 +142,7 @@ public static class IsometricVoxelIconEngine
         var bg = Backgrounds[Random.Shared.Next(Backgrounds.Count)].Id;
         var list = MinecraftClientIconRenderer.HasLocalMinecraftJar()
             ? MinecraftClientIconRenderer.Definitions
-            : MinecraftClientIconRenderer.Definitions.Where(d => LegacyBundledIds.Contains(d.Id)).ToList();
+            : MinecraftClientIconRenderer.Definitions.Where(d => d.Category == McIconCategory.Block).ToList();
         var model = list[Random.Shared.Next(list.Count)].Id;
         return MakeVoxelKey(bg, model);
     }
@@ -253,89 +253,10 @@ public static class IsometricVoxelIconEngine
             return mcRendered;
         }
 
-        // 2. Fallback before any Minecraft client.jar is downloaded: crisp flat isometric voxel cube
-        var procedural = RenderProceduralIsometricFallback(normalized, 160);
+        // 2. Fallback before any Minecraft client.jar is downloaded: crisp 16x16 pixelated procedural isometric block
+        var procedural = MinecraftClientIconRenderer.RenderProceduralIsometricBlock(normalized, 160);
         RawModelCache[normalized] = procedural;
         return procedural;
-    }
-
-    private static Bitmap RenderProceduralIsometricFallback(string modelId, int size)
-    {
-        var (topHex, leftHex, rightHex, accentHex) = modelId switch
-        {
-            "grass" or "moss" => ("#63B84F", "#866043", "#6B4B33", "#4F9B3D"),
-            "diamond" or "deepslate_diamond" or "diamond_gem" or "sword" or "pickaxe" => ("#4BE0D9", "#69717D", "#525964", "#2BC7C0"),
-            "emerald" or "emerald_gem" => ("#2ECC71", "#69717D", "#525964", "#1EA657"),
-            "gold" or "golden_apple" or "bell" or "clock" => ("#F6C84C", "#D9A431", "#B68522", "#FFE27A"),
-            "redstone" or "target" => ("#E03C31", "#B52820", "#8F1E18", "#FF6B61"),
-            "tnt" => ("#DC3C34", "#E6E8EC", "#C5CAD2", "#C42E27"),
-            "furnace" or "blast_furnace" or "smoker" or "lodestone" or "anvil" => ("#878E99", "#6B727D", "#535A64", "#F59E0B"),
-            "crafting" or "barrel" or "bookshelf" or "chiseled_bookshelf" or "jukebox" or "beehive" or "chest" => ("#BA8C5A", "#9B6F43", "#7D5733", "#D9B07E"),
-            "enchant" or "obsidian" or "crying_obsidian" or "respawn_anchor" or "netherportal" => ("#4A3366", "#2B213B", "#1E162B", "#A855F7"),
-            "beacon" or "sea_lantern" or "heart_of_the_sea" => ("#7BE6F2", "#47B5C9", "#318B9E", "#D6FAFF"),
-            "amethyst" or "amethyst_shard" => ("#B378EB", "#8B52C7", "#6B3BA3", "#D7B4FA"),
-            "copper" => ("#D47D55", "#B5623E", "#8F4A2D", "#4CA88B"),
-            "netherite" or "ancient_debris" or "netherite_sword" or "netherite_pickaxe" => ("#5A5358", "#433E42", "#312D30", "#7D727A"),
-            "glowstone" or "lantern" or "campfire" or "pumpkin" => ("#F5B942", "#D18D2A", "#A86C1D", "#FFE082"),
-            "slime" => ("#85D46B", "#6BB853", "#52963E", "#B2EB9D"),
-            "sculk_catalyst" or "echo_shard" or "soul_lantern" => ("#27A9B5", "#132933", "#0C1C24", "#48D8E6"),
-            "command" or "repeating_command" => ("#C98C63", "#A66E49", "#855436", "#59B5A9"),
-            "spawner" or "trial_spawner" or "vault" => ("#435A70", "#2C3E50", "#1E2C3A", "#F59E0B"),
-            _ => ("#7D8A9E", "#5A6578", "#434C5C", "#3B82F6")
-        };
-
-        var rtb = new RenderTargetBitmap(new PixelSize(size, size), new Vector(96, 96));
-        using var ctx = rtb.CreateDrawingContext();
-
-        var cx = size * 0.5;
-        var cy = size * 0.5;
-        var rx = size * 0.34;
-        var ry = size * 0.19;
-        var h = size * 0.36;
-
-        var topCenter = new Point(cx, cy - h * 0.5 - ry);
-        var topRight = new Point(cx + rx, cy - h * 0.5);
-        var midCenter = new Point(cx, cy - h * 0.5 + ry);
-        var topLeft = new Point(cx - rx, cy - h * 0.5);
-        var botLeft = new Point(cx - rx, cy + h * 0.5);
-        var botCenter = new Point(cx, cy + h * 0.5 + ry);
-        var botRight = new Point(cx + rx, cy + h * 0.5);
-
-        static StreamGeometry MakeQuad(Point a, Point b, Point c, Point d)
-        {
-            var g = new StreamGeometry();
-            using var gc = g.Open();
-            gc.BeginFigure(a, true);
-            gc.LineTo(b);
-            gc.LineTo(c);
-            gc.LineTo(d);
-            gc.EndFigure(true);
-            return g;
-        }
-
-        var topBrush = new SolidColorBrush(Color.Parse(topHex));
-        var leftBrush = new SolidColorBrush(Color.Parse(leftHex));
-        var rightBrush = new SolidColorBrush(Color.Parse(rightHex));
-        var accentBrush = new SolidColorBrush(Color.Parse(accentHex));
-        var edgePen = new Pen(new SolidColorBrush(Color.FromArgb(55, 10, 12, 16)), 1.5);
-
-        ctx.DrawGeometry(topBrush, edgePen, MakeQuad(topCenter, topRight, midCenter, topLeft));
-        ctx.DrawGeometry(leftBrush, edgePen, MakeQuad(topLeft, midCenter, botCenter, botLeft));
-        ctx.DrawGeometry(rightBrush, edgePen, MakeQuad(midCenter, topRight, botRight, botCenter));
-
-        // Clean top band accent on left/right faces for recognizable voxel silhouette (grass/tnt/ores)
-        var bandH = h * 0.24;
-        var bandLeftTop = topLeft;
-        var bandMidTop = midCenter;
-        var bandMidBot = new Point(midCenter.X, midCenter.Y + bandH);
-        var bandLeftBot = new Point(topLeft.X, topLeft.Y + bandH);
-        var bandRightTop = topRight;
-        var bandRightBot = new Point(topRight.X, topRight.Y + bandH);
-
-        ctx.DrawGeometry(accentBrush, null, MakeQuad(bandLeftTop, bandMidTop, bandMidBot, bandLeftBot));
-        ctx.DrawGeometry(accentBrush, null, MakeQuad(bandMidTop, bandRightTop, bandRightBot, bandMidBot));
-
-        return rtb;
     }
 
     private static IconBackgroundOption MakeBg(string id, string label, string hex) =>

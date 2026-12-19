@@ -1,4 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Wyden.Core.Interfaces;
@@ -83,15 +87,28 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     // About, Updates & Diagnostics
     public string CurrentLauncherVersion => LauncherDiagnostics.CurrentVersion;
+    public string BrandVersionLabel => $"WYDEN {CurrentLauncherVersion}";
     public string RuntimeInfoLabel => $".NET {Environment.Version.Major}.{Environment.Version.Minor} · Avalonia (Skia) · Windows x64";
     public string LauncherLogFilePath => LauncherDiagnostics.LogFilePath;
 
     [ObservableProperty] private bool _isCheckingUpdates;
     [ObservableProperty] private bool _isUpdateAvailable;
+    [ObservableProperty] private bool _isDownloadingUpdate;
+    [ObservableProperty] private double _updateDownloadProgress;
     [ObservableProperty] private string? _latestVersionAvailable;
     [ObservableProperty] private string? _updateDownloadUrl;
+    [ObservableProperty] private string? _updateReleaseNotesUrl;
     [ObservableProperty] private string? _updateStatusMessage;
+    [ObservableProperty] private bool _updateStatusIsError;
     [ObservableProperty] private string? _aboutActionStatusMessage;
+
+    private LauncherUpdateInfo? _latestUpdateInfo;
+
+    public string UpdateTitleBarTooltip => !string.IsNullOrWhiteSpace(LatestVersionAvailable)
+        ? L($"Доступно обновление Wyden {LatestVersionAvailable}", $"Wyden {LatestVersionAvailable} update available")
+        : L("Доступно обновление", "Update available");
+
+    partial void OnLatestVersionAvailableChanged(string? value) => OnPropertyChanged(nameof(UpdateTitleBarTooltip));
 
     partial void OnAboutActionStatusMessageChanged(string? value)
     {
@@ -137,9 +154,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
             var info = await _updateCheckService.CheckForUpdatesAsync(CurrentLauncherVersion);
             if (info.IsUpdateAvailable)
             {
+                _latestUpdateInfo = info;
                 IsUpdateAvailable = true;
                 LatestVersionAvailable = info.LatestVersion;
                 UpdateDownloadUrl = info.DownloadUrl ?? info.ReleaseNotesUrl;
+                UpdateReleaseNotesUrl = info.ReleaseNotesUrl;
+                UpdateStatusIsError = false;
                 UpdateStatusMessage = L(
                     $"Доступна новая версия Wyden {info.LatestVersion}.",
                     $"A newer version Wyden {info.LatestVersion} is available.");
@@ -154,25 +174,29 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private async Task CheckForUpdatesAsync()
     {
-        if (IsCheckingUpdates)
+        if (IsCheckingUpdates || IsDownloadingUpdate)
             return;
 
         IsCheckingUpdates = true;
+        UpdateStatusIsError = false;
         UpdateStatusMessage = L("Проверка обновлений...", "Checking for updates...");
         try
         {
             var info = await _updateCheckService.CheckForUpdatesAsync(CurrentLauncherVersion);
             if (info.IsUpdateAvailable)
             {
+                _latestUpdateInfo = info;
                 IsUpdateAvailable = true;
                 LatestVersionAvailable = info.LatestVersion;
                 UpdateDownloadUrl = info.DownloadUrl ?? info.ReleaseNotesUrl;
+                UpdateReleaseNotesUrl = info.ReleaseNotesUrl;
                 UpdateStatusMessage = L(
                     $"Доступна новая версия Wyden {info.LatestVersion} (установлена {CurrentLauncherVersion}).",
                     $"New version Wyden {info.LatestVersion} is available (current: {CurrentLauncherVersion}).");
             }
             else if (info.IsReachable)
             {
+                _latestUpdateInfo = null;
                 IsUpdateAvailable = false;
                 UpdateStatusMessage = L(
                     $"Установлена актуальная версия ({CurrentLauncherVersion}).",
@@ -181,9 +205,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
             else
             {
                 IsUpdateAvailable = false;
+                UpdateStatusIsError = true;
                 UpdateStatusMessage = L(
-                    "Сервер обновлений wydenmc.net пока недоступен — проверьте позже.",
-                    "Update server wydenmc.net is currently unreachable — check back later.");
+                    "Не удалось связаться с сервером обновлений — проверьте подключение к интернету.",
+                    "Could not reach update servers — check your internet connection.");
             }
         }
         finally
@@ -193,10 +218,82 @@ public sealed partial class SettingsViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private void OpenUpdateDownload()
+    private async Task InstallUpdateAsync()
     {
-        _dialogService.OpenUrlInBrowser(UpdateDownloadUrl ?? "https://wydenmc.net");
+        if (IsDownloadingUpdate)
+            return;
+
+        var info = _latestUpdateInfo;
+        var url = info?.DownloadUrl ?? UpdateDownloadUrl;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            _dialogService.OpenUrlInBrowser("https://github.com/DenWY1/wyden-launcher/releases");
+            return;
+        }
+
+        // If the release asset is not a Windows .exe installer (e.g. zip/HTML), open in browser
+        if (info is null || !url.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            _dialogService.OpenUrlInBrowser(url);
+            return;
+        }
+
+        IsDownloadingUpdate = true;
+        UpdateDownloadProgress = 0;
+        UpdateStatusIsError = false;
+        UpdateStatusMessage = L(
+            $"Скачивание установщика Wyden {info.LatestVersion}...",
+            $"Downloading Wyden {info.LatestVersion} installer...");
+
+        try
+        {
+            var progress = new Progress<double>(pct =>
+            {
+                Dispatcher.UIThread.Post(() =>
+                {
+                    UpdateDownloadProgress = pct;
+                    UpdateStatusMessage = pct >= 99.0
+                        ? L("Проверка SHA-256 и подготовка установщика...", "Verifying SHA-256 and preparing installer...")
+                        : L($"Скачивание обновления... {pct:0}%", $"Downloading update... {pct:0}%");
+                });
+            });
+
+            var installerPath = await _updateCheckService.DownloadAndVerifyUpdateAsync(info, progress);
+
+            UpdateStatusMessage = L("Запуск установщика обновления...", "Launching update installer...");
+            // Release single-instance mutex before launching Inno Setup so AppMutex never triggers a lock dialog
+            Program.InstanceGuard?.Dispose();
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = installerPath,
+                UseShellExecute = true
+            });
+
+            // Close current instance cleanly so Inno Setup replaces files without lock prompts
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown(0);
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusIsError = true;
+            UpdateStatusMessage = L(
+                $"Ошибка установки обновления: {ex.Message}",
+                $"Update installation failed: {ex.Message}");
+        }
+        finally
+        {
+            IsDownloadingUpdate = false;
+        }
     }
+
+    [RelayCommand]
+    private void OpenReleaseNotes()
+    {
+        _dialogService.OpenUrlInBrowser(UpdateReleaseNotesUrl ?? "https://github.com/DenWY1/wyden-launcher/releases");
+    }
+
+    [RelayCommand]
+    private void OpenUpdateDownload() => _ = InstallUpdateAsync();
 
     [RelayCommand]
     private void OpenLogsFolder()
@@ -208,7 +305,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void OpenWebsite()
     {
-        _dialogService.OpenUrlInBrowser("https://wydenmc.net");
+        _dialogService.OpenUrlInBrowser("https://wydenmc.github.io");
     }
 
     [RelayCommand]

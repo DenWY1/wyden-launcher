@@ -95,15 +95,21 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
                 candidates.Add(Path.GetFullPath(candidate));
         }
 
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
         var searchRoots = new[]
         {
-            @"C:\Program Files\Eclipse Adoptium",
-            @"C:\Program Files\Java",
-            @"C:\Program Files\Microsoft",
-            @"C:\Program Files\Zulu",
-            @"C:\Program Files\BellSoft",
-            @"C:\Program Files\Amazon Corretto",
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Eclipse Adoptium")
+            Path.Combine(programFiles, "Eclipse Adoptium"),
+            Path.Combine(programFiles, "Java"),
+            Path.Combine(programFiles, "Microsoft"),
+            Path.Combine(programFiles, "Zulu"),
+            Path.Combine(programFiles, "BellSoft"),
+            Path.Combine(programFiles, "Amazon Corretto"),
+            Path.Combine(localAppData, "Programs", "Eclipse Adoptium")
         };
 
         foreach (var root in searchRoots)
@@ -120,16 +126,82 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
             }
         }
 
-        var found = new List<JavaRuntime>();
-        foreach (var exe in candidates)
+        // Bundled Java runtimes installed by other Minecraft launchers (reuse immediately without re-downloading!)
+        var launcherJavaRoots = new[]
         {
-            ct.ThrowIfCancellationRequested();
-            var probed = await ProbeJavaExecutableAsync(exe, JavaSource.SystemDetected, ct).ConfigureAwait(false);
-            if (probed is not null)
-                found.Add(probed);
+            // Official Minecraft Launcher (Microsoft Store / UWP & Win32)
+            Path.Combine(localAppData, "Packages", "Microsoft.4297127D64EC6_8wekyb3d8bbwe", "LocalCache", "Local", "runtime"),
+            Path.Combine(programFilesX86, "Minecraft Launcher", "runtime"),
+            Path.Combine(programFiles, "Minecraft Launcher", "runtime"),
+            // Modrinth App
+            Path.Combine(appData, "ModrinthApp", "meta", "java_versions"),
+            // Prism Launcher / MultiMC
+            Path.Combine(appData, "PrismLauncher", "java"),
+            Path.Combine(localAppData, "Programs", "PrismLauncher", "java"),
+            // CurseForge App
+            Path.Combine(userProfile, "curseforge", "minecraft", "Install", "runtime"),
+            // ATLauncher
+            Path.Combine(appData, "ATLauncher", "runtimes"),
+            // TLauncher / Legacy Launcher / .minecraft runtime
+            Path.Combine(appData, ".tlauncher", "jvms"),
+            Path.Combine(appData, ".minecraft", "runtime")
+        };
+
+        foreach (var root in launcherJavaRoots)
+        {
+            if (!Directory.Exists(root)) continue;
+            FindJavawExecutablesBounded(root, maxDepth: 4, candidates);
         }
 
-        return found.OrderByDescending(j => j.MajorVersion).ToList();
+        var found = new System.Collections.Concurrent.ConcurrentBag<JavaRuntime>();
+        await Parallel.ForEachAsync(
+            candidates,
+            new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
+            async (exe, token) =>
+            {
+                var probed = await ProbeJavaExecutableAsync(exe, JavaSource.SystemDetected, token).ConfigureAwait(false);
+                if (probed is not null)
+                    found.Add(probed);
+            }).ConfigureAwait(false);
+
+        return found
+            .OrderByDescending(j => j.MajorVersion)
+            .ThenBy(j => j.ExecutablePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static void FindJavawExecutablesBounded(string directory, int maxDepth, HashSet<string> results)
+    {
+        if (maxDepth < 0 || !Directory.Exists(directory))
+            return;
+
+        var direct = Path.Combine(directory, "bin", "javaw.exe");
+        if (File.Exists(direct))
+        {
+            results.Add(Path.GetFullPath(direct));
+            return; // Found a JRE/JDK root; no need to descend into its internal subdirectories
+        }
+
+        if (maxDepth == 0)
+            return;
+
+        try
+        {
+            foreach (var sub in Directory.EnumerateDirectories(directory))
+            {
+                var name = Path.GetFileName(sub);
+                if (string.Equals(name, "lib", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "jmods", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "legal", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                FindJavawExecutablesBounded(sub, maxDepth - 1, results);
+            }
+        }
+        catch
+        {
+            // Ignore restricted directories
+        }
     }
 
     public async Task<JavaRuntime> EnsureJavaMajorVersionAsync(int majorVersion, IProgress<double>? progress = null, CancellationToken ct = default)
@@ -150,10 +222,10 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
             }
         }
 
-        // 2. Check compatible 64-bit system Java if available
+        // 2. Reuse compatible 64-bit Java already installed on this PC (system JDK/JRE or another Minecraft launcher)
         var systemRuntimes = await ScanSystemJavaAsync(ct).ConfigureAwait(false);
         var exactSystem = systemRuntimes.FirstOrDefault(r => r.Is64Bit && r.MajorVersion == majorVersion);
-        if (exactSystem is not null && !_settingsStore.Current.AutoDownloadJava)
+        if (exactSystem is not null)
         {
             progress?.Report(100.0);
             return exactSystem;
@@ -161,9 +233,6 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
 
         if (!_settingsStore.Current.AutoDownloadJava)
         {
-            if (exactSystem is not null)
-                return exactSystem;
-
             throw new InvalidOperationException(
                 $"Требуется Java {majorVersion} (x64), но автозагрузка Eclipse Temurin отключена в настройках. Включите автозагрузку или укажите путь к javaw.exe вручную.");
         }

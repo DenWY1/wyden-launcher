@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -32,6 +33,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
     private readonly IPresenceService _presenceService;
     private readonly ISettingsSyncService _settingsSync;
     private readonly ILauncherDatabase _database;
+    private readonly IFileLinkService _fileLinkService;
 
     private readonly ConcurrentDictionary<string, Process> _runningProcesses = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _userKilledInstances = new(StringComparer.Ordinal);
@@ -50,7 +52,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
         IInstanceManifestService manifestService,
         IPresenceService presenceService,
         ISettingsSyncService settingsSync,
-        ILauncherDatabase database)
+        ILauncherDatabase database,
+        IFileLinkService fileLinkService)
     {
         _pathService = pathService;
         _settingsStore = settingsStore;
@@ -64,6 +67,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
         _presenceService = presenceService;
         _settingsSync = settingsSync;
         _database = database;
+        _fileLinkService = fileLinkService;
     }
 
     public event EventHandler<GameLogLine>? LogReceived;
@@ -168,6 +172,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
         var clientJarPath = Path.Combine(baseVersionDir, $"{baseMeta.Id}.jar");
         if (!string.IsNullOrWhiteSpace(baseMeta.ClientJarUrl))
         {
+            TrySeedClientJarFromExternalCaches(baseMeta.Id, clientJarPath, baseMeta.ClientJarSize);
             await _downloadManager.DownloadFileAsync(new DownloadTaskItem
             {
                 Title = $"Minecraft {baseMeta.Id} client.jar",
@@ -266,6 +271,10 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
         if (libraryDownloads.Count > 0)
         {
+            var seededLibs = await Task.Run(() => TrySeedBatchFromExternalCaches(libraryDownloads, _pathService.LibrariesDirectory, isAssets: false), ct).ConfigureAwait(false);
+            if (seededLibs > 0)
+                EmitLauncherLog($"Повторно использовано библиотек из локального кэша других лаунчеров: {seededLibs}.");
+
             await _downloadManager.DownloadBatchAsync(
                 $"Библиотеки {versionMeta.Id}",
                 libraryDownloads,
@@ -307,6 +316,10 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
             if (assetTasks.Count > 0)
             {
+                var seededAssets = await Task.Run(() => TrySeedBatchFromExternalCaches(assetTasks, _pathService.AssetsDirectory, isAssets: true), ct).ConfigureAwait(false);
+                if (seededAssets > 0)
+                    EmitLauncherLog($"Повторно использовано ассетов из локального кэша других лаунчеров: {seededAssets}.");
+
                 await _downloadManager.DownloadBatchAsync(
                     $"Ассеты Minecraft {baseMeta.Id}",
                     assetTasks,
@@ -375,7 +388,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
             ["${version_type}"] = "Wyden",
             ["${natives_directory}"] = nativesDir,
             ["${launcher_name}"] = "Wyden",
-            ["${launcher_version}"] = "0.1.0-beta",
+            ["${launcher_version}"] = ResolveAssemblyVersion(),
             ["${classpath}"] = string.Join(Path.PathSeparator, classpathEntries),
             ["${classpath_separator}"] = Path.PathSeparator.ToString(),
             ["${library_directory}"] = _pathService.LibrariesDirectory,
@@ -933,6 +946,109 @@ public sealed class VanillaGameLauncher : IGameLauncher
         return (tasks, isVirtual, mapToResources, keyToHash);
     }
 
+    private static IReadOnlyList<string> GetExternalMinecraftSharedRoots()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var candidates = new[]
+        {
+            Path.Combine(appData, ".minecraft"),
+            Path.Combine(appData, "ModrinthApp", "meta"),
+            Path.Combine(appData, "PrismLauncher"),
+            Path.Combine(userProfile, "curseforge", "minecraft", "Install"),
+            Path.Combine(appData, "ATLauncher")
+        };
+
+        return candidates.Where(Directory.Exists).ToList();
+    }
+
+    private void TrySeedClientJarFromExternalCaches(string versionId, string destClientJarPath, long expectedSize)
+    {
+        if (File.Exists(destClientJarPath))
+            return;
+
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var candidates = new[]
+        {
+            Path.Combine(appData, ".minecraft", "versions", versionId, $"{versionId}.jar"),
+            Path.Combine(appData, "ModrinthApp", "meta", "versions", versionId, $"{versionId}.jar"),
+            Path.Combine(appData, "PrismLauncher", "libraries", "com", "mojang", "minecraft", versionId, $"minecraft-{versionId}-client.jar"),
+            Path.Combine(userProfile, "curseforge", "minecraft", "Install", "versions", versionId, $"{versionId}.jar")
+        };
+
+        foreach (var src in candidates)
+        {
+            if (!File.Exists(src)) continue;
+            try
+            {
+                var fi = new FileInfo(src);
+                if (fi.Length == 0 || (expectedSize > 0 && fi.Length != expectedSize))
+                    continue;
+                _fileLinkService.LinkOrCopy(src, destClientJarPath);
+                EmitLauncherLog($"Повторно использован client.jar {versionId} из локального кэша ({src}).");
+                return;
+            }
+            catch
+            {
+                // Fall back to standard download
+            }
+        }
+    }
+
+    private int TrySeedBatchFromExternalCaches(IReadOnlyList<DownloadTaskItem> tasks, string localRoot, bool isAssets)
+    {
+        var externalRoots = GetExternalMinecraftSharedRoots();
+        if (externalRoots.Count == 0)
+            return 0;
+
+        var subFolder = isAssets ? "assets" : "libraries";
+        var externalSubDirs = externalRoots
+            .Select(r => Path.Combine(r, subFolder))
+            .Where(Directory.Exists)
+            .ToList();
+
+        if (externalSubDirs.Count == 0)
+            return 0;
+
+        var seeded = 0;
+        var normalizedLocalRoot = Path.GetFullPath(localRoot);
+
+        foreach (var task in tasks)
+        {
+            if (File.Exists(task.DestinationPath))
+                continue;
+
+            var rel = Path.GetRelativePath(normalizedLocalRoot, Path.GetFullPath(task.DestinationPath));
+            if (string.IsNullOrWhiteSpace(rel) || rel.StartsWith("..", StringComparison.Ordinal))
+                continue;
+
+            foreach (var extDir in externalSubDirs)
+            {
+                var src = Path.Combine(extDir, rel);
+                if (!File.Exists(src))
+                    continue;
+
+                try
+                {
+                    var fi = new FileInfo(src);
+                    if (fi.Length == 0 || (task.TotalBytes > 0 && fi.Length != task.TotalBytes))
+                        continue;
+
+                    _fileLinkService.LinkOrCopy(src, task.DestinationPath);
+                    seeded++;
+                    break;
+                }
+                catch
+                {
+                    // Skip and let DownloadManager download normally
+                }
+            }
+        }
+
+        return seeded;
+    }
+
     private static void MaterializeLegacyAssets(string assetsDir, string targetDir, Dictionary<string, string> keyToHash)
     {
         Directory.CreateDirectory(targetDir);
@@ -1411,5 +1527,18 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
         // Snapshots like 24w.. / 25w.. are 1.20.5+
         return versionId.Contains('w');
+    }
+
+    private static string ResolveAssemblyVersion()
+    {
+        var infoVer = Assembly.GetExecutingAssembly()
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            var plusIdx = infoVer.IndexOf('+');
+            return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
+        }
+
+        return "0.1.1-beta";
     }
 }

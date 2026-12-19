@@ -769,4 +769,7 @@
     <sys:String x:Key="Loc.Instances.EmptyLibraryTitle">No instances yet</sys:String>
     <sys:String x:Key="Loc.Instances.EmptyLibraryHint">Create a new instance or import from Prism, Modrinth, CurseForge, TLauncher, or .minecraft</sys:String>
     <sys:String x:Key="Loc.Instances.DeleteAlsoMoveFolder">Move instance folder (mods and worlds) to Recycle Bin</sys:String>
+    <sys:String x:Key="Loc.Settings.InstallUpdateBtn">Install update</sys:String>
+    <sys:String x:Key="Loc.Settings.ReleaseNotesBtn">Release notes</sys:String>
+    <sys:String x:Key="Loc.TitleBar.UpdateAvailable">Update</sys:String>
 </ResourceDictionary>

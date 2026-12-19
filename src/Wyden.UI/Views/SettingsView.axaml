@@ -80,7 +80,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="2,0,0,0">
                             <ctrl:WydenLogoMark Variant="Monogram" Size="22" />
                             <StackPanel Spacing="0" VerticalAlignment="Center">
-                                <TextBlock Text="WYDEN 0.1.0-beta"
+                                <TextBlock Text="{Binding BrandVersionLabel}"
                                            FontFamily="{StaticResource BrandFontFamily}"
                                            FontSize="12.5"
                                            FontWeight="SemiBold"
@@ -877,22 +877,45 @@
                                     <Button MinHeight="38"
                                             Padding="14,0"
                                             IsEnabled="{Binding !IsCheckingUpdates}"
+                                            IsVisible="{Binding !IsDownloadingUpdate}"
                                             Command="{Binding CheckForUpdatesCommand}"
                                             Content="{DynamicResource Loc.Settings.CheckUpdatesBtn}" />
+                                    <Button Classes="ghost"
+                                            MinHeight="38"
+                                            Padding="12,0"
+                                            IsVisible="{Binding IsUpdateAvailable}"
+                                            IsEnabled="{Binding !IsDownloadingUpdate}"
+                                            Command="{Binding OpenReleaseNotesCommand}"
+                                            Content="{DynamicResource Loc.Settings.ReleaseNotesBtn}" />
                                     <Button Classes="primary"
                                             MinHeight="38"
                                             Padding="16,0"
                                             IsVisible="{Binding IsUpdateAvailable}"
-                                            Command="{Binding OpenUpdateDownloadCommand}"
-                                            Content="{DynamicResource Loc.Settings.DownloadUpdateBtn}" />
+                                            IsEnabled="{Binding !IsDownloadingUpdate}"
+                                            Command="{Binding InstallUpdateCommand}"
+                                            Content="{DynamicResource Loc.Settings.InstallUpdateBtn}" />
                                 </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="{Binding UpdateStatusMessage}"
-                                       IsVisible="{Binding UpdateStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       FontSize="13"
-                                       Foreground="{DynamicResource TextSecondary}"
-                                       TextWrapping="Wrap" />
+                            <ProgressBar Minimum="0"
+                                         Maximum="100"
+                                         Value="{Binding UpdateDownloadProgress}"
+                                         Height="5"
+                                         Foreground="{DynamicResource AccentPrimary}"
+                                         IsVisible="{Binding IsDownloadingUpdate}" />
+
+                            <Panel IsVisible="{Binding UpdateStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                <TextBlock Text="{Binding UpdateStatusMessage}"
+                                           IsVisible="{Binding !UpdateStatusIsError}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding UpdateStatusMessage}"
+                                           IsVisible="{Binding UpdateStatusIsError}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource StatusError}"
+                                           TextWrapping="Wrap" />
+                            </Panel>
                         </StackPanel>
                     </Border>
 
@@ -922,7 +945,7 @@
                                 <Button MinHeight="38" Padding="14,0" Margin="0,0,8,8" Command="{Binding OpenWebsiteCommand}">
                                     <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                                         <ctrl:LucideIcon Data="{StaticResource IconExternalLink}" Size="15" />
-                                        <TextBlock Text="wydenmc.net" VerticalAlignment="Center" />
+                                        <TextBlock Text="wydenmc.github.io" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                             </WrapPanel>

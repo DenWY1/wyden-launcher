@@ -13,4 +13,9 @@ public sealed record LauncherUpdateInfo(
 public interface IUpdateCheckService
 {
     Task<LauncherUpdateInfo> CheckForUpdatesAsync(string currentVersion, CancellationToken ct = default);
+
+    Task<string> DownloadAndVerifyUpdateAsync(
+        LauncherUpdateInfo update,
+        IProgress<double>? progress = null,
+        CancellationToken ct = default);
 }

@@ -651,6 +651,7 @@
                                 <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Catalog.PickerTargetInstance}" />
                                 <ComboBox ItemsSource="{Binding AvailableInstances}"
                                           SelectedItem="{Binding ModalSelectedInstance}"
+                                          IsVisible="{Binding AvailableInstances.Count}"
                                           HorizontalAlignment="Stretch">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate x:DataType="models:Instance">
@@ -661,6 +662,11 @@
                                         </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                 </ComboBox>
+                                <TextBlock Text="{DynamicResource Loc.Showcase.JoinNoInstances}"
+                                           IsVisible="{Binding !AvailableInstances.Count}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource StatusWarning}"
+                                           TextWrapping="Wrap" />
                             </StackPanel>
 
                             <StackPanel Spacing="6" IsVisible="{Binding ShowModalDatapackTargetPicker}">

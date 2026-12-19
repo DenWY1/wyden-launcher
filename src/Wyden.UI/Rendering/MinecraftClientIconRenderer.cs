@@ -212,14 +212,25 @@ public static class MinecraftClientIconRenderer
         if (!string.IsNullOrWhiteSpace(_versionsDirectory) && Directory.Exists(_versionsDirectory))
             searchDirs.Add(_versionsDirectory);
 
-        var vanillaVersions = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            ".minecraft",
-            "versions");
-        if (Directory.Exists(vanillaVersions) &&
-            !searchDirs.Any(d => string.Equals(d, vanillaVersions, StringComparison.OrdinalIgnoreCase)))
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var externalCandidates = new[]
         {
-            searchDirs.Add(vanillaVersions);
+            Path.Combine(appData, ".minecraft", "versions"),
+            Path.Combine(appData, "ModrinthApp", "meta", "versions"),
+            Path.Combine(appData, "PrismLauncher", "libraries", "com", "mojang", "minecraft"),
+            Path.Combine(userProfile, "curseforge", "minecraft", "Install", "versions"),
+            Path.Combine(appData, "ATLauncher", "libraries", "com", "mojang", "minecraft"),
+            Path.Combine(appData, "ATLauncher", "downloads")
+        };
+
+        foreach (var extDir in externalCandidates)
+        {
+            if (Directory.Exists(extDir) &&
+                !searchDirs.Any(d => string.Equals(d, extDir, StringComparison.OrdinalIgnoreCase)))
+            {
+                searchDirs.Add(extDir);
+            }
         }
 
         if (searchDirs.Count == 0)
@@ -294,6 +305,16 @@ public static class MinecraftClientIconRenderer
             }
         }
 
+        return RenderIsometricFromFaces(topTex, leftTex, rightTex, def.BlockHeightScale, size);
+    }
+
+    private static WriteableBitmap RenderIsometricFromFaces(
+        PixelTexture topTex,
+        PixelTexture leftTex,
+        PixelTexture rightTex,
+        double blockHeightScale,
+        int size)
+    {
         // Render at 2x supersampling for ultra-crisp diagonal cube silhouette while keeping 100% sharp nearest-neighbor texels!
         var ss = size * 2;
         var buf = new uint[ss * ss];
@@ -301,7 +322,7 @@ public static class MinecraftClientIconRenderer
         // Canonical isometric cube parameters:
         // Edge length L gives horizontal width = 2 * L * cos(30°) = 1.732 * L, total height = 2 * L
         var cx = ss * 0.50;
-        var hScale = Math.Clamp(def.BlockHeightScale, 0.4, 1.0);
+        var hScale = Math.Clamp(blockHeightScale, 0.4, 1.0);
         var L = ss * 0.39;
         var dx = L * 0.8660254037844386; // L * cos(30°)
         var dy = L * 0.5;                // L * sin(30°)
@@ -324,16 +345,282 @@ public static class MinecraftClientIconRenderer
         var b3x = p3x;     var b3y = p3y + sideH;
 
         // Draw faces with exact Minecraft inventory directional shading (Top=1.00, Left=0.80, Right=0.62)
-        // Top face: u goes P3 -> P0 (or P0 -> P1), v goes P0 -> P3 so crafting table/enchanting/grass align naturally
         RasterizeParallelogram(buf, ss, p0x, p0y, p1x - p0x, p1y - p0y, p3x - p0x, p3y - p0y, topTex, 1.00, 1.0);
-        // Left face (front-left): origin P3, u = P2 - P3, v = B3 - P3 (y runs top-to-bottom of texture)
         RasterizeParallelogram(buf, ss, p3x, p3y, p2x - p3x, p2y - p3y, b3x - p3x, b3y - p3y, leftTex, 0.80, hScale);
-        // Right face (front-right): origin P2, u = P1 - P2, v = B2 - P2
         RasterizeParallelogram(buf, ss, p2x, p2y, p1x - p2x, p1y - p2y, b2x - p2x, b2y - p2y, rightTex, 0.62, hScale);
 
         // Downsample 2x -> 1x cleanly (smooths ONLY outer diagonal cube edges; interior texels stay razor-sharp!)
         var finalPixels = Downsample2x(buf, ss, size);
         return CreateWriteableBitmap(finalPixels, size, size);
+    }
+
+    /// <summary>
+    /// Оригинальный процедурный 16×16 пиксель-арт рендер изометрических блоков,
+    /// используемый до первого скачивания Minecraft client.jar (без копирования ассетов Mojang).
+    /// </summary>
+    public static WriteableBitmap RenderProceduralIsometricBlock(string id, int size = 160)
+    {
+        var key = string.IsNullOrWhiteSpace(id) ? "grass" : id.ToLowerInvariant();
+        var def = GetDefinition(key);
+        var hScale = def?.BlockHeightScale ?? 1.0;
+
+        static uint Rgb(uint hex) => 0xFF000000u | (hex & 0x00FFFFFFu);
+        static uint NoiseRgb(uint hex, int x, int y, int seed, int variance = 16)
+        {
+            var h = unchecked((uint)(x * 374761393 + y * 668265263 + seed * 1442695041));
+            h = (h ^ (h >> 13)) * 1274126177u;
+            var delta = (int)((h >> 24) % (uint)(variance * 2 + 1)) - variance;
+            var r = Math.Clamp((int)((hex >> 16) & 0xFF) + delta, 0, 255);
+            var g = Math.Clamp((int)((hex >> 8) & 0xFF) + delta, 0, 255);
+            var b = Math.Clamp((int)(hex & 0xFF) + delta, 0, 255);
+            return 0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | (uint)b;
+        }
+
+        static PixelTexture Make16(Func<int, int, uint> gen)
+        {
+            var px = new uint[16 * 16];
+            for (var y = 0; y < 16; y++)
+                for (var x = 0; x < 16; x++)
+                    px[y * 16 + x] = gen(x, y);
+            return new PixelTexture(16, 16, px);
+        }
+
+        static PixelTexture MakeSpeckled(uint baseHex, uint speckHex, int seed, int variance = 14, int threshold = 225) =>
+            Make16((x, y) =>
+            {
+                var h = unchecked((uint)(x * 1597334677 + y * 3812015801 + seed * 2971215073));
+                h = (h ^ (h >> 15)) * 2246822519u;
+                var v = (int)((h >> 24) & 0xFF);
+                if (v >= threshold && x > 0 && x < 15 && y > 0 && y < 15)
+                    return NoiseRgb(speckHex, x, y, seed + 7, 10);
+                return NoiseRgb(baseHex, x, y, seed, variance);
+            });
+
+        static PixelTexture MakeFramed(uint borderHex, uint fillHex, uint accentHex, int seed, bool cross = false) =>
+            Make16((x, y) =>
+            {
+                if (x == 0 || x == 15 || y == 0 || y == 15) return NoiseRgb(borderHex, x, y, seed, 8);
+                if (x == 1 || x == 14 || y == 1 || y == 14) return NoiseRgb(accentHex, x, y, seed + 3, 10);
+                if (cross && (x == 7 || x == 8 || y == 7 || y == 8)) return NoiseRgb(borderHex, x, y, seed + 5, 8);
+                return NoiseRgb(fillHex, x, y, seed, 12);
+            });
+
+        PixelTexture top;
+        PixelTexture left;
+        PixelTexture right;
+
+        switch (key)
+        {
+            case "grass":
+                top = Make16((x, y) => NoiseRgb(0x6BB64E, x, y, 1, 16));
+                left = Make16((x, y) =>
+                {
+                    var drip = 3 + ((x * 7 + 3) % 3);
+                    if (y < drip) return NoiseRgb(0x63AD48, x, y, 2, 14);
+                    return NoiseRgb(0x8B6342, x, y, 3, 16);
+                });
+                right = left;
+                break;
+
+            case "crafting":
+                top = Make16((x, y) =>
+                {
+                    if (x == 0 || x == 15 || y == 0 || y == 15) return NoiseRgb(0x704B2A, x, y, 10, 8);
+                    if (x == 5 || x == 10 || y == 5 || y == 10) return Rgb(0x4F331B);
+                    return NoiseRgb(0xC2955E, x, y, 11, 10);
+                });
+                left = Make16((x, y) =>
+                {
+                    if (y < 3 || y > 13 || x == 0 || x == 15) return NoiseRgb(0x7C542F, x, y, 12, 8);
+                    if (x is 4 or 5 && y is >= 5 and <= 11) return Rgb(0x6C737D);
+                    if (x is 10 or 11 && y is >= 5 and <= 11) return Rgb(0x525861);
+                    return NoiseRgb(0xB38652, x, y, 13, 10);
+                });
+                right = MakeFramed(0x704B2A, 0xB38652, 0x9B7042, 14);
+                break;
+
+            case "furnace" or "blast_furnace" or "smoker":
+                top = MakeFramed(0x5E646D, 0x7D848F, 0x6D747E, 20);
+                left = Make16((x, y) =>
+                {
+                    if (y is >= 3 and <= 5 && x is >= 3 and <= 12) return Rgb(0x262930);
+                    if (y is >= 9 and <= 13 && x is >= 4 and <= 11)
+                        return y >= 11 ? NoiseRgb(0xFF9F1C, x, y, 21, 18) : NoiseRgb(0xE0531A, x, y, 22, 16);
+                    return NoiseRgb(0x7B828D, x, y, 23, 14);
+                });
+                right = Make16((x, y) => (y % 4 == 0) ? NoiseRgb(0x606670, x, y, 24, 8) : NoiseRgb(0x7E8590, x, y, 25, 14));
+                break;
+
+            case "bookshelf" or "chiseled_bookshelf":
+                top = Make16((x, y) => (y % 4 == 0) ? Rgb(0x8D663E) : NoiseRgb(0xBA905E, x, y, 30, 10));
+                left = Make16((x, y) =>
+                {
+                    if (y <= 1 || y == 7 || y == 8 || y >= 14) return NoiseRgb(0xA67C4E, x, y, 31, 9);
+                    uint[] spineColors = [0xC93838, 0x2F6FD6, 0x389955, 0xD99A2B, 0x8E4EC6, 0xD6D2C4];
+                    var bookIdx = (x / 2 + (y > 8 ? 3 : 0)) % spineColors.Length;
+                    return (x % 2 == 0) ? NoiseRgb(spineColors[bookIdx], x, y, 32, 10) : NoiseRgb(0x3A2E26, x, y, 33, 6);
+                });
+                right = left;
+                break;
+
+            case "tnt":
+                top = Make16((x, y) => (x is 7 or 8 && y is 7 or 8) ? Rgb(0x252830) : (x % 4 == 0 ? Rgb(0xA8261E) : NoiseRgb(0xDB3B32, x, y, 40, 10)));
+                left = Make16((x, y) =>
+                {
+                    if (y is >= 5 and <= 10)
+                    {
+                        if (y is 6 or 9 && (x is 3 or 7 or 8 or 12)) return Rgb(0x1E2026);
+                        if (y is 7 or 8 && (x is 3 or 6 or 9 or 12)) return Rgb(0x1E2026);
+                        return NoiseRgb(0xECEEF2, x, y, 41, 6);
+                    }
+                    return (x % 4 == 0) ? Rgb(0xA8261E) : NoiseRgb(0xDB3B32, x, y, 42, 10);
+                });
+                right = left;
+                break;
+
+            case "enchant":
+                top = Make16((x, y) => (x is >= 2 and <= 13 && y is >= 2 and <= 13) ? NoiseRgb(0xB82432, x, y, 50, 12) : NoiseRgb(0x231A33, x, y, 51, 10));
+                left = Make16((x, y) => (y < 3) ? NoiseRgb(0xB82432, x, y, 52, 10) : (y == 3 && x % 4 == 2 ? Rgb(0x4EE8E0) : NoiseRgb(0x231A33, x, y, 53, 12)));
+                right = left;
+                break;
+
+            case "diamond" or "deepslate_diamond" or "diamond_gem" or "sword" or "pickaxe":
+                var stoneBg = key == "deepslate_diamond" ? 0x4A4E57u : 0x7A808Au;
+                top = MakeSpeckled(stoneBg, 0x46E6DC, 60, 12, 212);
+                left = MakeSpeckled(stoneBg, 0x46E6DC, 61, 12, 212);
+                right = MakeSpeckled(stoneBg, 0x46E6DC, 62, 12, 212);
+                break;
+
+            case "emerald" or "emerald_gem":
+                top = MakeSpeckled(0x7A808A, 0x2BD96B, 65, 12, 214);
+                left = MakeSpeckled(0x7A808A, 0x2BD96B, 66, 12, 214);
+                right = MakeSpeckled(0x7A808A, 0x2BD96B, 67, 12, 214);
+                break;
+
+            case "gold" or "golden_apple" or "clock":
+                top = MakeFramed(0xC9911E, 0xF5C842, 0xFFE37A, 70);
+                left = top;
+                right = top;
+                break;
+
+            case "redstone":
+                top = MakeFramed(0x8C1510, 0xD92B21, 0xFF5A4E, 75);
+                left = top;
+                right = top;
+                break;
+
+            case "netherite" or "ancient_debris" or "netherite_sword" or "netherite_pickaxe":
+                top = MakeFramed(0x2A262B, 0x4C464D, 0x625B63, 80, cross: true);
+                left = top;
+                right = top;
+                break;
+
+            case "obsidian" or "crying_obsidian" or "respawn_anchor":
+                var obsAccent = key == "crying_obsidian" ? 0x9B4DFFu : 0x462F66u;
+                top = MakeSpeckled(0x1D1629, obsAccent, 85, 10, 200);
+                left = MakeSpeckled(0x1D1629, obsAccent, 86, 10, 200);
+                right = MakeSpeckled(0x1D1629, obsAccent, 87, 10, 200);
+                break;
+
+            case "amethyst" or "amethyst_shard":
+                top = MakeSpeckled(0x8D56C7, 0xD9B5FF, 90, 14, 210);
+                left = MakeSpeckled(0x8D56C7, 0xD9B5FF, 91, 14, 210);
+                right = MakeSpeckled(0x8D56C7, 0xD9B5FF, 92, 14, 210);
+                break;
+
+            case "copper":
+                top = MakeFramed(0x944B2D, 0xCC734B, 0x52B091, 95, cross: true);
+                left = top;
+                right = top;
+                break;
+
+            case "glowstone" or "lantern" or "campfire":
+                top = MakeSpeckled(0xC28229, 0xFFE47A, 100, 16, 180);
+                left = MakeSpeckled(0xC28229, 0xFFE47A, 101, 16, 180);
+                right = MakeSpeckled(0xC28229, 0xFFE47A, 102, 16, 180);
+                break;
+
+            case "beacon" or "sea_lantern" or "heart_of_the_sea":
+                top = MakeFramed(0x79DCE8, 0x39B8CC, 0xD8FAFF, 105);
+                left = top;
+                right = top;
+                break;
+
+            case "magma":
+                top = MakeSpeckled(0x3D1E19, 0xFF7B1A, 110, 12, 185);
+                left = MakeSpeckled(0x3D1E19, 0xFF7B1A, 111, 12, 185);
+                right = MakeSpeckled(0x3D1E19, 0xFF7B1A, 112, 12, 185);
+                break;
+
+            case "slime":
+                top = MakeFramed(0x63B84E, 0x8CE070, 0x52A33E, 115);
+                left = top;
+                right = top;
+                break;
+
+            case "pumpkin":
+                top = Make16((x, y) => (x is 7 or 8 && y is 7 or 8) ? Rgb(0x4E6E32) : (x % 4 == 0 ? Rgb(0xB86214) : NoiseRgb(0xE07D1E, x, y, 120, 10)));
+                left = Make16((x, y) =>
+                {
+                    var isEye = y is >= 4 and <= 6 && (x is >= 3 and <= 5 || x is >= 10 and <= 12);
+                    var isMouth = y is >= 10 and <= 12 && x is >= 3 and <= 12 && ((x + y) % 2 == 0 || y == 11);
+                    if (isEye || isMouth) return Rgb(0xFFE066);
+                    return (x % 4 == 0) ? Rgb(0xB86214) : NoiseRgb(0xE07D1E, x, y, 121, 10);
+                });
+                right = Make16((x, y) => (x % 4 == 0) ? Rgb(0xB86214) : NoiseRgb(0xE07D1E, x, y, 122, 10));
+                break;
+
+            case "spawner" or "trial_spawner" or "vault":
+                top = Make16((x, y) => (x % 4 == 0 || y % 4 == 0 || x == 15 || y == 15) ? NoiseRgb(0x3A536B, x, y, 125, 10) : ((x is >= 5 and <= 10 && y is >= 5 and <= 10) ? Rgb(0xF59E0B) : Rgb(0x141D26)));
+                left = top;
+                right = top;
+                break;
+
+            case "sculk_catalyst" or "echo_shard" or "soul_lantern":
+                top = MakeSpeckled(0x0E222B, 0x2ED6E6, 130, 8, 200);
+                left = MakeSpeckled(0x0E222B, 0x2ED6E6, 131, 8, 200);
+                right = MakeSpeckled(0x0E222B, 0x2ED6E6, 132, 8, 200);
+                break;
+
+            case "command" or "repeating_command":
+                var cmdBase = key == "repeating_command" ? 0x6F5CA8u : 0xC4875Eu;
+                top = MakeFramed(0x5A3F2B, cmdBase, 0x52B8A8, 135, cross: true);
+                left = top;
+                right = top;
+                break;
+
+            case "target":
+                top = Make16((x, y) =>
+                {
+                    var d = Math.Max(Math.Abs(x - 7.5), Math.Abs(y - 7.5));
+                    if (d < 2.0 || (d >= 4.0 && d < 6.0)) return NoiseRgb(0xD9362E, x, y, 140, 8);
+                    return NoiseRgb(0xEAE4D3, x, y, 141, 8);
+                });
+                left = top;
+                right = top;
+                break;
+
+            case "beehive":
+                top = MakeFramed(0x8C6B3B, 0xC49A52, 0xA88142, 145);
+                left = Make16((x, y) => (y is 5 or 10) ? Rgb(0xF2B830) : NoiseRgb(0xC49A52, x, y, 146, 10));
+                right = top;
+                break;
+
+            case "moss":
+                top = MakeSpeckled(0x548C38, 0x76B84D, 150, 14, 195);
+                left = MakeSpeckled(0x548C38, 0x76B84D, 151, 14, 195);
+                right = MakeSpeckled(0x548C38, 0x76B84D, 152, 14, 195);
+                break;
+
+            default:
+                var seed = Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(key)) % 997;
+                top = MakeFramed(0x525B6B, 0x7A8599, 0x3B82F6, seed);
+                left = MakeFramed(0x47505E, 0x697385, 0x2563EB, seed + 1);
+                right = left;
+                break;
+        }
+
+        return RenderIsometricFromFaces(top, left, right, hScale, size);
     }
 
     /// <summary>

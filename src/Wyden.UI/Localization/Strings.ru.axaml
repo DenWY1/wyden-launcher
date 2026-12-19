@@ -769,4 +769,7 @@
     <sys:String x:Key="Loc.Instances.EmptyLibraryTitle">У вас пока нет сборок</sys:String>
     <sys:String x:Key="Loc.Instances.EmptyLibraryHint">Создайте новую сборку или импортируйте из Prism, Modrinth, CurseForge, TLauncher или .minecraft</sys:String>
     <sys:String x:Key="Loc.Instances.DeleteAlsoMoveFolder">Переместить папку сборки (моды и миры) в корзину Windows</sys:String>
+    <sys:String x:Key="Loc.Settings.InstallUpdateBtn">Установить обновление</sys:String>
+    <sys:String x:Key="Loc.Settings.ReleaseNotesBtn">Что нового</sys:String>
+    <sys:String x:Key="Loc.TitleBar.UpdateAvailable">Обновление</sys:String>
 </ResourceDictionary>

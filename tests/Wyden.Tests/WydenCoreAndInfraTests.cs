@@ -138,61 +138,131 @@ public sealed class UpdateCheckServiceTests
     [Fact]
     public async Task PrefersInstallerUrlWhenPresentAndFallsBackToZipUrl()
     {
-        const string withInstallerJson = """
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"wyden-upd-test-{Guid.NewGuid():N}");
+        try
         {
-          "version": "0.2.0-beta",
-          "downloadUrl": "https://wydenmc.net/releases/0.2.0-beta/Wyden-0.2.0-beta-win-x64.zip",
-          "sha256": "ziphash",
-          "installerUrl": "https://wydenmc.net/releases/0.2.0-beta/WydenSetup-0.2.0-beta-win-x64.exe",
-          "installerSha256": "exehash",
-          "releaseNotesUrl": "https://wydenmc.net/changelog"
+            var pathService = new TempPathService(tempRoot);
+            const string withInstallerJson = """
+            {
+              "version": "0.2.0-beta",
+              "downloadUrl": "https://wydenmc.net/releases/0.2.0-beta/Wyden-0.2.0-beta-win-x64.zip",
+              "sha256": "ziphash",
+              "installerUrl": "https://wydenmc.net/releases/0.2.0-beta/WydenSetup-0.2.0-beta-win-x64.exe",
+              "installerSha256": "exehash",
+              "releaseNotesUrl": "https://wydenmc.net/changelog"
+            }
+            """;
+
+            var service = new UpdateCheckService(new StubHttpClientFactory(_ => (HttpStatusCode.OK, withInstallerJson)), pathService);
+            var info = await service.CheckForUpdatesAsync("0.1.0-beta");
+
+            Assert.True(info.IsReachable);
+            Assert.True(info.IsUpdateAvailable);
+            Assert.Equal("0.2.0-beta", info.LatestVersion);
+            Assert.Equal("https://wydenmc.net/releases/0.2.0-beta/WydenSetup-0.2.0-beta-win-x64.exe", info.DownloadUrl);
+            Assert.Equal("exehash", info.Sha256);
+            Assert.Equal("https://wydenmc.net/changelog", info.ReleaseNotesUrl);
+
+            const string zipOnlyJson = """
+            {
+              "version": "0.2.0-beta",
+              "downloadUrl": "https://wydenmc.net/releases/0.2.0-beta/Wyden-0.2.0-beta-win-x64.zip",
+              "sha256": "ziphash"
+            }
+            """;
+
+            var fallbackService = new UpdateCheckService(new StubHttpClientFactory(_ => (HttpStatusCode.OK, zipOnlyJson)), pathService);
+            var fallbackInfo = await fallbackService.CheckForUpdatesAsync("0.1.0-beta");
+
+            Assert.True(fallbackInfo.IsUpdateAvailable);
+            Assert.Equal("https://wydenmc.net/releases/0.2.0-beta/Wyden-0.2.0-beta-win-x64.zip", fallbackInfo.DownloadUrl);
+            Assert.Equal("ziphash", fallbackInfo.Sha256);
         }
-        """;
-
-        var service = new UpdateCheckService(new StubHttpClientFactory(withInstallerJson));
-        var info = await service.CheckForUpdatesAsync("0.1.0-beta");
-
-        Assert.True(info.IsReachable);
-        Assert.True(info.IsUpdateAvailable);
-        Assert.Equal("0.2.0-beta", info.LatestVersion);
-        Assert.Equal("https://wydenmc.net/releases/0.2.0-beta/WydenSetup-0.2.0-beta-win-x64.exe", info.DownloadUrl);
-        Assert.Equal("exehash", info.Sha256);
-        Assert.Equal("https://wydenmc.net/changelog", info.ReleaseNotesUrl);
-
-        const string zipOnlyJson = """
+        finally
         {
-          "version": "0.2.0-beta",
-          "downloadUrl": "https://wydenmc.net/releases/0.2.0-beta/Wyden-0.2.0-beta-win-x64.zip",
-          "sha256": "ziphash"
+            try { Directory.Delete(tempRoot, recursive: true); } catch { /* ignore */ }
         }
-        """;
+    }
 
-        var fallbackService = new UpdateCheckService(new StubHttpClientFactory(zipOnlyJson));
-        var fallbackInfo = await fallbackService.CheckForUpdatesAsync("0.1.0-beta");
+    [Fact]
+    public async Task FallsBackToGitHubReleasesAndParsesChecksum()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"wyden-gh-upd-test-{Guid.NewGuid():N}");
+        try
+        {
+            var pathService = new TempPathService(tempRoot);
+            const string exeHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            const string ghJson = """
+            [
+              {
+                "tag_name": "v0.1.1-beta",
+                "draft": false,
+                "prerelease": true,
+                "html_url": "https://github.com/DenWY1/wyden-launcher/releases/tag/v0.1.1-beta",
+                "assets": [
+                  {
+                    "name": "Wyden-0.1.1-beta-win-x64.zip",
+                    "browser_download_url": "https://github.com/DenWY1/wyden-launcher/releases/download/v0.1.1-beta/Wyden-0.1.1-beta-win-x64.zip"
+                  },
+                  {
+                    "name": "WydenSetup-0.1.1-beta-win-x64.exe",
+                    "browser_download_url": "https://github.com/DenWY1/wyden-launcher/releases/download/v0.1.1-beta/WydenSetup-0.1.1-beta-win-x64.exe"
+                  },
+                  {
+                    "name": "SHA256SUMS.txt",
+                    "browser_download_url": "https://github.com/DenWY1/wyden-launcher/releases/download/v0.1.1-beta/SHA256SUMS.txt"
+                  }
+                ]
+              }
+            ]
+            """;
 
-        Assert.True(fallbackInfo.IsUpdateAvailable);
-        Assert.Equal("https://wydenmc.net/releases/0.2.0-beta/Wyden-0.2.0-beta-win-x64.zip", fallbackInfo.DownloadUrl);
-        Assert.Equal("ziphash", fallbackInfo.Sha256);
+            var factory = new StubHttpClientFactory(uri =>
+            {
+                if (uri.Host.Contains("wydenmc.net", StringComparison.OrdinalIgnoreCase))
+                    return (HttpStatusCode.ServiceUnavailable, "");
+                if (uri.AbsoluteUri.EndsWith("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+                    return (HttpStatusCode.OK, $"{exeHash}  WydenSetup-0.1.1-beta-win-x64.exe\n");
+                return (HttpStatusCode.OK, ghJson);
+            });
+
+            var service = new UpdateCheckService(factory, pathService);
+            var info = await service.CheckForUpdatesAsync("0.1.0-beta");
+
+            Assert.True(info.IsReachable);
+            Assert.True(info.IsUpdateAvailable);
+            Assert.Equal("0.1.1-beta", info.LatestVersion);
+            Assert.Equal("https://github.com/DenWY1/wyden-launcher/releases/download/v0.1.1-beta/WydenSetup-0.1.1-beta-win-x64.exe", info.DownloadUrl);
+            Assert.Equal(exeHash, info.Sha256);
+            Assert.Equal("https://github.com/DenWY1/wyden-launcher/releases/tag/v0.1.1-beta", info.ReleaseNotesUrl);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { /* ignore */ }
+        }
     }
 }
 
-internal sealed class StubHttpClientFactory(string responseJson) : IHttpClientFactoryService
+internal sealed class StubHttpClientFactory(Func<Uri, (HttpStatusCode Code, string Body)> responder) : IHttpClientFactoryService
 {
     public HttpClient CreateClient(string? clientName = null) =>
-        new(new StubJsonHttpHandler(responseJson));
+        new(new StubJsonHttpHandler(responder));
 
     public void ApplyProxySettings(ProxySettings settings) { }
 
     public Task<ProxyTestResult> TestConnectivityAsync(ProxySettings settings, CancellationToken ct = default) =>
         Task.FromResult(new ProxyTestResult(true, 1, "OK"));
 
-    private sealed class StubJsonHttpHandler(string json) : HttpMessageHandler
+    private sealed class StubJsonHttpHandler(Func<Uri, (HttpStatusCode Code, string Body)> responder) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var (code, body) = responder(request.RequestUri!);
+            return Task.FromResult(new HttpResponseMessage(code)
             {
-                Content = new StringContent(json, Encoding.UTF8, "application/json")
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
             });
+        }
     }
 }
 
