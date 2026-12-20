@@ -397,9 +397,9 @@ public sealed class MinecraftCharacterRenderer
             new QuadFace(p010, p110, p111, p011, Vector3.UnitY,
                 (u + d) * invW, v * invH, (u + d + w) * invW, (v + d) * invH),
 
-            // Bottom (-Y)
+            // Bottom (-Y): Front (+Z: p001, p101) maps to v + d; Back (-Z: p100, p000) maps to v (Mojang ModelPart.Cube / skinview3d)
             new QuadFace(p001, p101, p100, p000, -Vector3.UnitY,
-                (u + d + w) * invW, v * invH, (u + d + w + w) * invW, (v + d) * invH)
+                (u + d + w) * invW, (v + d) * invH, (u + d + w + w) * invW, v * invH)
         ];
 
         var centerOffset = Matrix4x4.CreateTranslation(0f, -targetY, 0f);
@@ -434,8 +434,17 @@ public sealed class MinecraftCharacterRenderer
             if (sv0.InvZ <= 0f || sv1.InvZ <= 0f || sv2.InvZ <= 0f || sv3.InvZ <= 0f)
                 continue;
 
-            RasterizeTriangle(sv0, sv1, sv2, texture, isOverlay, shade);
-            RasterizeTriangle(sv0, sv2, sv3, texture, isOverlay, shade);
+            var minU = MathF.Min(face.U0, face.U1);
+            var maxU = MathF.Max(face.U0, face.U1);
+            var minV = MathF.Min(face.V0Tex, face.V1Tex);
+            var maxV = MathF.Max(face.V0Tex, face.V1Tex);
+            var minTx = Math.Clamp((int)MathF.Floor(minU * texture.Width + 1e-4f), 0, texture.Width - 1);
+            var maxTx = Math.Clamp((int)MathF.Ceiling(maxU * texture.Width - 1e-4f) - 1, minTx, texture.Width - 1);
+            var minTy = Math.Clamp((int)MathF.Floor(minV * texture.Height + 1e-4f), 0, texture.Height - 1);
+            var maxTy = Math.Clamp((int)MathF.Ceiling(maxV * texture.Height - 1e-4f) - 1, minTy, texture.Height - 1);
+
+            RasterizeTriangle(sv0, sv1, sv2, texture, isOverlay, shade, minTx, maxTx, minTy, maxTy);
+            RasterizeTriangle(sv0, sv2, sv3, texture, isOverlay, shade, minTx, maxTx, minTy, maxTy);
         }
     }
 
@@ -457,7 +466,11 @@ public sealed class MinecraftCharacterRenderer
         in ScreenVertex c,
         PixelTexture texture,
         bool alphaCutout,
-        float shade)
+        float shade,
+        int minTx,
+        int maxTx,
+        int minTy,
+        int maxTy)
     {
         var minX = Math.Max(0, (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X))));
         var maxX = Math.Min(_width - 1, (int)MathF.Ceiling(MathF.Max(a.X, MathF.Max(b.X, c.X))));
@@ -518,20 +531,36 @@ public sealed class MinecraftCharacterRenderer
                 var u = (w0 * a.UOverZ + w1 * b.UOverZ + w2 * c.UOverZ) * z;
                 var v = (w0 * a.VOverZ + w1 * b.VOverZ + w2 * c.VOverZ) * z;
 
-                var tx = Math.Clamp((int)(u * texW), 0, texW - 1);
-                var ty = Math.Clamp((int)(v * texH), 0, texH - 1);
+                var tx = Math.Clamp((int)MathF.Floor(u * texW), minTx, maxTx);
+                var ty = Math.Clamp((int)MathF.Floor(v * texH), minTy, maxTy);
                 var texel = texPixels[ty * texW + tx];
 
                 var alpha = (texel >> 24) & 0xFF;
-                if (alphaCutout && alpha < 128)
+                if (alphaCutout && alpha < 16)
                     continue;
 
                 var r = Math.Clamp((int)(((texel >> 16) & 0xFF) * shade), 0, 255);
                 var g = Math.Clamp((int)(((texel >> 8) & 0xFF) * shade), 0, 255);
                 var bl = Math.Clamp((int)((texel & 0xFF) * shade), 0, 255);
 
-                _depthBuffer[idx] = invZ;
-                _colorBuffer[idx] = unchecked((int)(0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | (uint)bl));
+                if (alphaCutout && alpha < 255)
+                {
+                    var dst = unchecked((uint)_colorBuffer[idx]);
+                    var da = (dst >> 24) & 0xFF;
+                    var invA = 255u - alpha;
+                    var outR = (uint)((r * (int)alpha + (int)((dst >> 16) & 0xFF) * (int)invA) / 255);
+                    var outG = (uint)((g * (int)alpha + (int)((dst >> 8) & 0xFF) * (int)invA) / 255);
+                    var outB = (uint)((bl * (int)alpha + (int)(dst & 0xFF) * (int)invA) / 255);
+                    var outA = Math.Min(255u, alpha + (da * invA) / 255u);
+                    _colorBuffer[idx] = unchecked((int)((outA << 24) | (outR << 16) | (outG << 8) | outB));
+                    if (da == 0)
+                        _depthBuffer[idx] = invZ;
+                }
+                else
+                {
+                    _depthBuffer[idx] = invZ;
+                    _colorBuffer[idx] = unchecked((int)(0xFF000000u | ((uint)r << 16) | ((uint)g << 8) | (uint)bl));
+                }
             }
         }
     }
@@ -677,8 +706,12 @@ public sealed class MinecraftCharacterRenderer
             var sv3 = Project(mv3, face.U0, face.V1Tex, cameraDist, focal, cx, cy);
 
             if (sv0.InvZ <= 0f || sv1.InvZ <= 0f || sv2.InvZ <= 0f || sv3.InvZ <= 0f) continue;
-            RasterizeTriangle(sv0, sv1, sv2, tileTex, false, shade);
-            RasterizeTriangle(sv0, sv2, sv3, tileTex, false, shade);
+            var tMinTx = Math.Clamp((int)MathF.Floor(MathF.Min(face.U0, face.U1) * tileTex.Width + 1e-4f), 0, tileTex.Width - 1);
+            var tMaxTx = Math.Clamp((int)MathF.Ceiling(MathF.Max(face.U0, face.U1) * tileTex.Width - 1e-4f) - 1, tMinTx, tileTex.Width - 1);
+            var tMinTy = Math.Clamp((int)MathF.Floor(MathF.Min(face.V0Tex, face.V1Tex) * tileTex.Height + 1e-4f), 0, tileTex.Height - 1);
+            var tMaxTy = Math.Clamp((int)MathF.Ceiling(MathF.Max(face.V0Tex, face.V1Tex) * tileTex.Height - 1e-4f) - 1, tMinTy, tileTex.Height - 1);
+            RasterizeTriangle(sv0, sv1, sv2, tileTex, false, shade, tMinTx, tMaxTx, tMinTy, tMaxTy);
+            RasterizeTriangle(sv0, sv2, sv3, tileTex, false, shade, tMinTx, tMaxTx, tMinTy, tMaxTy);
         }
     }
 

@@ -317,9 +317,15 @@ public sealed class ModManagementService : IModManagementService
 
         if (moveToRecycleBin)
         {
-            var moved = await Task.Run(() => WindowsRecycleBin.TryMoveToRecycleBin(fullPath), ct).ConfigureAwait(false);
-            if (!moved)
-                throw new IOException($"Не удалось переместить «{Path.GetFileName(fullPath)}» в корзину Windows. Проверьте, не заняты ли файлы запущенной игрой.");
+            var res = await Task.Run(() => WindowsRecycleBin.MoveToRecycleBin(fullPath), ct).ConfigureAwait(false);
+            if (!res.Success)
+            {
+                var isSharing = res.ErrorCode == 0x20 ||
+                                (res.Details?.Contains("0x20", StringComparison.OrdinalIgnoreCase) ?? false);
+                throw new IOException(isSharing
+                    ? $"Папка «{Path.GetFileName(fullPath)}» занята другим процессом (например, окном Проводника или фоновым процессом мода). Закройте его или снимите галочку корзины."
+                    : $"Не удалось переместить «{Path.GetFileName(fullPath)}» в корзину Windows (код 0x{res.ErrorCode:X}). Попробуйте снять галочку корзины.");
+            }
             return;
         }
 

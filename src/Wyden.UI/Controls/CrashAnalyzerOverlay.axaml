@@ -11,8 +11,8 @@
         <Border Background="{DynamicResource BgSurface}"
                 BorderBrush="{DynamicResource BorderDefault}"
                 BorderThickness="1"
-                Width="780"
-                MaxHeight="650"
+                Width="850"
+                MaxHeight="660"
                 CornerRadius="14"
                 ClipToBounds="True"
                 HorizontalAlignment="Center"
@@ -102,6 +102,26 @@
                                                Foreground="{DynamicResource TextSecondary}"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
+
+                                <!-- Точная техническая причина (Caused by / зависимость) -->
+                                <Border IsVisible="{Binding HasTechnicalRootCause}"
+                                        Background="{DynamicResource BgBase}"
+                                        BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,7">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{DynamicResource Loc.Crash.RootCauseLabel}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                        <SelectableTextBlock Text="{Binding TechnicalRootCause}"
+                                                             FontFamily="{StaticResource MonoFontFamily}"
+                                                             FontSize="12"
+                                                             Foreground="{DynamicResource TextPrimary}"
+                                                             TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Border>
 
                                 <!-- Подозреваемые моды / файлы -->
                                 <StackPanel IsVisible="{Binding HasSuspectedMods}" Spacing="6">
@@ -210,11 +230,21 @@
                 <Border Grid.Row="2"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"
-                        Padding="22,12">
+                        Padding="20,12">
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
                             <Button MinHeight="38"
-                                    Padding="12,0"
+                                    Padding="11,0"
+                                    IsVisible="{Binding CanOpenInstanceMods}"
+                                    Command="{Binding OpenInstanceModsCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="14" />
+                                    <TextBlock Text="{DynamicResource Loc.Crash.OpenModsTab}" FontSize="13" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button MinHeight="38"
+                                    Padding="11,0"
                                     IsVisible="{Binding HasCrashFile}"
                                     Command="{Binding OpenCrashReportFolderCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -224,7 +254,7 @@
                             </Button>
 
                             <Button MinHeight="38"
-                                    Padding="12,0"
+                                    Padding="11,0"
                                     Command="{Binding CopyReportSummaryCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="14" IsVisible="{Binding !IsCopiedReport}" />
@@ -235,10 +265,10 @@
                             </Button>
                         </StackPanel>
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
                             <Button Classes="primary"
                                     MinHeight="38"
-                                    Padding="14,0"
+                                    Padding="12,0"
                                     IsVisible="{Binding IsAiEnabled}"
                                     IsEnabled="{Binding !IsAiAnalyzing}"
                                     Command="{Binding RunAiAnalysisCommand}">
@@ -250,13 +280,13 @@
 
                             <Button Classes="ghost"
                                     MinHeight="38"
-                                    Padding="12,0"
+                                    Padding="10,0"
                                     IsVisible="{Binding !IsAiEnabled}"
                                     Command="{Binding OpenAiSettingsCommand}"
                                     Content="{DynamicResource Loc.Crash.ConfigureAiHint}" />
 
                             <Button MinHeight="38"
-                                    Padding="16,0"
+                                    Padding="14,0"
                                     Command="{Binding CloseCommand}"
                                     Content="{DynamicResource Loc.Common.Close}" />
                         </StackPanel>

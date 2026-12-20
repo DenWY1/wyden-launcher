@@ -302,7 +302,7 @@
                         </WrapPanel>
                     </StackPanel>
 
-                    <!-- Секция 2: Плащи (выбор в один клик прямо на экране!) -->
+                    <!-- Секция 2: Плащи (только реальные плащи авторизованного аккаунта) -->
                     <StackPanel Spacing="10">
                         <StackPanel Spacing="3">
                             <TextBlock Text="{DynamicResource Loc.Skins.CapesSection}"
@@ -315,9 +315,14 @@
                                        FontSize="12"
                                        Foreground="{DynamicResource TextSecondary}"
                                        TextWrapping="Wrap" />
+                            <TextBlock IsVisible="{Binding IsOfflineAccount}"
+                                       Text="{DynamicResource Loc.Skins.OfflineCapesHint}"
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextWrapping="Wrap" />
                         </StackPanel>
 
-                        <ItemsControl ItemsSource="{Binding Capes}">
+                        <ItemsControl ItemsSource="{Binding Capes}" IsVisible="{Binding IsOnlineAccount}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <WrapPanel Orientation="Horizontal" />
@@ -504,7 +509,7 @@
                                     </Border>
                                 </StackPanel>
 
-                                <StackPanel Spacing="10">
+                                <StackPanel Spacing="10" IsVisible="{Binding HasRealCapes}">
                                     <TextBlock Text="{DynamicResource Loc.Skins.CapesSection}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
                                     <ItemsControl ItemsSource="{Binding Capes}">
                                         <ItemsControl.ItemsPanel>

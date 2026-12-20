@@ -36,6 +36,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
     private readonly IFileLinkService _fileLinkService;
 
     private readonly ConcurrentDictionary<string, Process> _runningProcesses = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, WindowsProcessJob> _runningJobs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, byte> _userKilledInstances = new(StringComparer.Ordinal);
     private readonly object _logsLock = new();
     private readonly List<GameLogLine> _recentLogs = [];
@@ -112,6 +113,9 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 EmitLauncherLog($"Не удалось завершить процесс: {ex.Message}", GameLogLevel.Error);
             }
         }
+
+        if (_runningJobs.TryRemove(instanceId, out var job))
+            job.TerminateRemainingChildrenAndDispose();
 
         return Task.CompletedTask;
     }
@@ -515,6 +519,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
         var startedAt = DateTimeOffset.UtcNow;
         _userKilledInstances.TryRemove(instance.Id, out _);
         _runningProcesses[instance.Id] = process;
+        if (WindowsProcessJob.TryAttach(process) is { } procJob)
+            _runningJobs[instance.Id] = procJob;
         EmitLauncherLog($"Процесс Minecraft запущен (PID {process.Id}).");
         Report("Игра запущена", 100, $"PID {process.Id}");
 
@@ -550,6 +556,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
         process.Exited += (_, _) =>
         {
             _runningProcesses.TryRemove(instance.Id, out _);
+            if (_runningJobs.TryRemove(instance.Id, out var exitedJob))
+                exitedJob.TerminateRemainingChildrenAndDispose();
             var wasKilledByUser = _userKilledInstances.TryRemove(instance.Id, out _);
             var exitCode = 0;
             try { exitCode = process.ExitCode; } catch { /* ignore */ }
@@ -814,7 +822,10 @@ public sealed class VanillaGameLauncher : IGameLauncher
         if (wasKilledByUser || exitCode == 0)
             return false;
 
-        // 1. Свежий файл crash-report за текущую сессию — однозначный краш.
+        // 1. Свежий файл crash-report за текущую сессию — однозначный краш,
+        // КРОМЕ Minecraft 26.x ClientShutdownWatchdog ("Client shutdown from post-main", exit -8),
+        // который срабатывает через ~5 сек ПОСЛЕ штатного выхода через меню, если мод оставил non-daemon поток.
+        var hasShutdownWatchdogReport = false;
         try
         {
             var crashDir = Path.Combine(gameDir, "crash-reports");
@@ -824,7 +835,16 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 foreach (var file in Directory.EnumerateFiles(crashDir, "crash-*.txt"))
                 {
                     if (File.GetLastWriteTimeUtc(file) >= threshold)
+                    {
+                        var head = string.Join('\n', File.ReadLines(file).Take(16));
+                        if (head.Contains("ClientShutdownWatchdog", StringComparison.OrdinalIgnoreCase) ||
+                            head.Contains("Client shutdown from post-main", StringComparison.OrdinalIgnoreCase))
+                        {
+                            hasShutdownWatchdogReport = true;
+                            continue;
+                        }
                         return true;
+                    }
                 }
             }
         }
@@ -832,6 +852,9 @@ public sealed class VanillaGameLauncher : IGameLauncher
         {
             // Ignore IO probe issues
         }
+
+        if (hasShutdownWatchdogReport)
+            return false;
 
         // 2. Анализируем хвост буфера логов текущей сессии и latest.log.
         var tailLines = new List<string>(80);
@@ -858,6 +881,12 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 // Ignore
             }
         }
+
+        var hasShutdownWatchdogLog = tailLines.Any(line =>
+            line.Contains("ClientShutdownWatchdog", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("Client shutdown from post-main", StringComparison.OrdinalIgnoreCase));
+        if (hasShutdownWatchdogLog)
+            return false;
 
         var hasFatalMarker = tailLines.Any(line =>
             line.Contains("---- Minecraft Crash Report ----", StringComparison.OrdinalIgnoreCase) ||

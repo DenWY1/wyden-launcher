@@ -19,6 +19,7 @@ public sealed class CrashReport
     public string LogExcerpt { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Explanation { get; set; } = string.Empty;
+    public string? TechnicalRootCause { get; set; }
     public List<string> SuspectedMods { get; set; } = [];
     public List<string> SuggestedActions { get; set; } = [];
     public CrashSeverity Severity { get; set; } = CrashSeverity.Error;

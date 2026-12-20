@@ -196,14 +196,33 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     [ObservableProperty] private double _importProgressPercent;
     [ObservableProperty] private string? _importStatusMessage;
     [ObservableProperty] private bool _isImportStatusError;
+    [ObservableProperty] private string? _libraryNotificationMessage;
+
+    public bool IsImportSuccess => !IsImportStatusError && !IsImportingInstance && !string.IsNullOrWhiteSpace(ImportStatusMessage);
+
+    partial void OnIsImportingInstanceChanged(bool value) => OnPropertyChanged(nameof(IsImportSuccess));
+
+    partial void OnIsImportStatusErrorChanged(bool value) => OnPropertyChanged(nameof(IsImportSuccess));
 
     partial void OnImportStatusMessageChanged(string? value)
     {
+        OnPropertyChanged(nameof(IsImportSuccess));
         if (!string.IsNullOrWhiteSpace(value) && !IsImportStatusError && !IsImportingInstance)
-            ScheduleAutoClear("import-status", () => ImportStatusMessage = null, 4500);
+            ScheduleAutoClear("import-status", () => ImportStatusMessage = null, 6000);
         else
             CancelAutoClear("import-status");
     }
+
+    partial void OnLibraryNotificationMessageChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            ScheduleAutoClear("library-notification", () => LibraryNotificationMessage = null, 6500);
+        else
+            CancelAutoClear("library-notification");
+    }
+
+    [RelayCommand]
+    private void DismissLibraryNotification() => LibraryNotificationMessage = null;
 
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private string _activeFilterKey = FilterAllKey;
@@ -1263,19 +1282,30 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         IsImportingInstance = true;
         IsImportStatusError = false;
         ImportProgressPercent = 5;
-        ImportStatusMessage = $"Импорт «{source.Name}» ({source.SourceLauncher})...";
+        ImportStatusMessage = L(
+            $"Импорт «{source.Name}» ({source.SourceLauncher})...",
+            $"Importing \"{source.Name}\" ({source.SourceLauncher})...");
 
         try
         {
             var progress = new Progress<double>(p => ImportProgressPercent = p);
             var created = await _instanceImporter.ImportAsync(source, progress);
             await _onLibraryChanged();
-            ImportStatusMessage = $"Сборка «{created.Name}» успешно импортирована!";
+            var okMessage = L(
+                $"Сборка «{created.Name}» успешно импортирована!",
+                $"Instance \"{created.Name}\" imported successfully!");
+            ImportProgressPercent = 100;
+            IsImportingInstance = false;
+            ImportStatusMessage = okMessage;
+            LibraryNotificationMessage = okMessage;
         }
         catch (Exception ex)
         {
             IsImportStatusError = true;
-            ImportStatusMessage = $"Ошибка импорта: {ex.Message}";
+            IsImportingInstance = false;
+            ImportStatusMessage = L(
+                $"Ошибка импорта: {ex.Message}",
+                $"Import failed: {ex.Message}");
         }
         finally
         {
@@ -1287,25 +1317,37 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     private async Task ImportArchiveFileAsync()
     {
         if (IsImportingInstance) return;
-        var archive = await _dialogService.PickModpackArchiveAsync("Выберите архив сборки (.mrpack или .zip)");
+        var archive = await _dialogService.PickModpackArchiveAsync(
+            L("Выберите архив сборки (.mrpack или .zip)", "Select modpack archive (.mrpack or .zip)"));
         if (string.IsNullOrWhiteSpace(archive)) return;
 
         IsImportingInstance = true;
         IsImportStatusError = false;
         ImportProgressPercent = 5;
-        ImportStatusMessage = $"Импорт архива «{Path.GetFileName(archive)}»...";
+        ImportStatusMessage = L(
+            $"Импорт архива «{Path.GetFileName(archive)}»...",
+            $"Importing archive \"{Path.GetFileName(archive)}\"...");
 
         try
         {
             var progress = new Progress<double>(p => ImportProgressPercent = p);
             var created = await _instanceImporter.ImportArchiveAsync(archive, progress);
             await _onLibraryChanged();
-            ImportStatusMessage = $"Сборка «{created.Name}» импортирована из архива!";
+            var okMessage = L(
+                $"Сборка «{created.Name}» успешно импортирована!",
+                $"Instance \"{created.Name}\" imported successfully!");
+            ImportProgressPercent = 100;
+            IsImportingInstance = false;
+            ImportStatusMessage = okMessage;
+            LibraryNotificationMessage = okMessage;
         }
         catch (Exception ex)
         {
             IsImportStatusError = true;
-            ImportStatusMessage = $"Ошибка импорта архива: {ex.Message}";
+            IsImportingInstance = false;
+            ImportStatusMessage = L(
+                $"Ошибка импорта архива: {ex.Message}",
+                $"Archive import failed: {ex.Message}");
         }
         finally
         {

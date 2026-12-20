@@ -313,6 +313,7 @@
     <sys:String x:Key="Loc.Skins.SyncProfileBtn">Refresh Profile</sys:String>
     <sys:String x:Key="Loc.Skins.OpenElyBySkins">Manage on Ely.by</sys:String>
     <sys:String x:Key="Loc.Skins.MsCapesHint">Capes owned by your Microsoft account (equipped or hidden directly via Minecraft Services)</sys:String>
+    <sys:String x:Key="Loc.Skins.OfflineCapesHint">Capes are available after signing in with a Microsoft or Ely.by account.</sys:String>
     <sys:String x:Key="Loc.Skins.NoCapeOption">No Cape</sys:String>
 
     <!-- Screenshots Gallery -->
@@ -772,4 +773,21 @@
     <sys:String x:Key="Loc.Settings.InstallUpdateBtn">Install update</sys:String>
     <sys:String x:Key="Loc.Settings.ReleaseNotesBtn">Release notes</sys:String>
     <sys:String x:Key="Loc.TitleBar.UpdateAvailable">Update</sys:String>
+
+    <!-- Crash Analyzer Enhancements & Smart Instance MC Upgrade -->
+    <sys:String x:Key="Loc.Crash.RootCauseLabel">Technical root cause</sys:String>
+    <sys:String x:Key="Loc.Crash.OpenModsTab">Open Mods</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeBtn">Upgrade MC</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeTooltip">Upgrade this instance to a newer Minecraft version with automatic mod conflict resolution</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeWithModsBtn">Upgrade MC + Mods</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeModalTitle">Upgrade Minecraft Version</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeModalDesc">Wyden updates the loader and picks mutually compatible mod builds, resolving conflicts such as Sodium and Iris Shaders.</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeTargetMc">Target Minecraft version</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeRecheckBtn">Check compatibility</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeAutoDisableCheck">Automatically disable incompatible mods (.jar.disabled) instead of deleting</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeIncludePacksCheck">Also update resource packs and shaders when target MC builds exist</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeConflictsResolvedTitle">Automatically resolved conflicts:</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeApplyBtn">Apply Upgrade</sys:String>
+    <sys:String x:Key="Loc.Detail.CheckCompatBtn">Compatibility</sys:String>
+    <sys:String x:Key="Loc.Detail.CheckCompatTooltip">Check fabric.mod.json across all mods and automatically align conflicting versions (Sodium, Iris, etc.)</sys:String>
 </ResourceDictionary>

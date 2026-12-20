@@ -95,13 +95,30 @@ public sealed class PixelTexture
     {
         var w = bitmap.PixelSize.Width;
         var h = bitmap.PixelSize.Height;
-        var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        var wb = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         using (var fb = wb.Lock())
         {
             bitmap.CopyPixels(new PixelRect(0, 0, w, h), fb.Address, fb.RowBytes * h, fb.RowBytes);
         }
 
         var pixels = ReadPixelsFromWriteable(wb);
+        // Unpremultiply semi-transparent pixels from Skia's native Premul buffer into exact straight BGRA
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var px = pixels[i];
+            var a = (px >> 24) & 0xFF;
+            if (a is > 0 and < 255)
+            {
+                var r = Math.Min(255u, (((px >> 16) & 0xFF) * 255u + (a >> 1)) / a);
+                var g = Math.Min(255u, (((px >> 8) & 0xFF) * 255u + (a >> 1)) / a);
+                var b = Math.Min(255u, ((px & 0xFF) * 255u + (a >> 1)) / a);
+                pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+            }
+            else if (a == 0)
+            {
+                pixels[i] = 0;
+            }
+        }
         return new PixelTexture(w, h, pixels);
     }
 
@@ -245,7 +262,7 @@ public sealed class PixelTexture
 }
 
 /// <summary>
-/// Загружает встроенные оригинальные PNG-скины Steve и Alex из ресурсов, а также встроенные плащи для предпросмотра.
+/// Загружает встроенные оригинальные PNG-скины Steve и Alex из ресурсов.
 /// </summary>
 public static class BuiltInMinecraftTextures
 {
@@ -257,112 +274,10 @@ public static class BuiltInMinecraftTextures
         PixelTexture.TryLoadSkinFromAsset("avares://WyDen/Assets/Skins/alex.png")
         ?? CreateSolidFallback(0xFF6DA342u);
 
-    public static PixelTexture CreateBlueBannerCape()
-    {
-        var p = new uint[64 * 32];
-        var bg = C(0x16, 0x24, 0x3D);
-        var border = C(0x25, 0x63, 0xEB);
-        var accent = C(0x60, 0xA5, 0xFA);
-        var trim = C(0x0E, 0x17, 0x28);
-
-        FillRect(p, 0, 0, 22, 17, trim);
-        DrawCapeEmblem(p, 1, 1, bg, border, accent);
-        DrawCapeEmblem(p, 12, 1, bg, border, accent);
-        return new PixelTexture(64, 32, p);
-    }
-
-    public static PixelTexture CreateCrimsonGoldCape()
-    {
-        var p = new uint[64 * 32];
-        var bg = C(0x7F, 0x1D, 0x1D);
-        var border = C(0xDC, 0x26, 0x26);
-        var gold = C(0xF5, 0x9E, 0x0B);
-        var trim = C(0x45, 0x0A, 0x0A);
-
-        FillRect(p, 0, 0, 22, 17, trim);
-        DrawCapeEmblem(p, 1, 1, bg, border, gold);
-        DrawCapeEmblem(p, 12, 1, bg, border, gold);
-        return new PixelTexture(64, 32, p);
-    }
-
-    public static PixelTexture CreateEmeraldCape()
-    {
-        var p = new uint[64 * 32];
-        var bg = C(0x14, 0x53, 0x2D);
-        var border = C(0x16, 0xA3, 0x4A);
-        var gem = C(0x86, 0xEF, 0xAC);
-        var trim = C(0x0A, 0x2E, 0x19);
-
-        FillRect(p, 0, 0, 22, 17, trim);
-        DrawCapeEmblem(p, 1, 1, bg, border, gem);
-        DrawCapeEmblem(p, 12, 1, bg, border, gem);
-        return new PixelTexture(64, 32, p);
-    }
-
-    public static PixelTexture CreateObsidianPortalCape()
-    {
-        var p = new uint[64 * 32];
-        var bg = C(0x1E, 0x15, 0x33);
-        var border = C(0x7E, 0x22, 0xCE);
-        var glow = C(0xC0, 0x84, 0xFC);
-        var trim = C(0x11, 0x0B, 0x1E);
-
-        FillRect(p, 0, 0, 22, 17, trim);
-        DrawCapeEmblem(p, 1, 1, bg, border, glow);
-        DrawCapeEmblem(p, 12, 1, bg, border, glow);
-        return new PixelTexture(64, 32, p);
-    }
-
-    public static PixelTexture CreateSteelMinimalCape()
-    {
-        var p = new uint[64 * 32];
-        var bg = C(0x1C, 0x24, 0x31);
-        var border = C(0x3D, 0x4E, 0x68);
-        var accent = C(0x94, 0xA3, 0xB8);
-        var trim = C(0x10, 0x14, 0x1B);
-
-        FillRect(p, 0, 0, 22, 17, trim);
-        DrawCapeEmblem(p, 1, 1, bg, border, accent);
-        DrawCapeEmblem(p, 12, 1, bg, border, accent);
-        return new PixelTexture(64, 32, p);
-    }
-
     private static PixelTexture CreateSolidFallback(uint color)
     {
         var p = new uint[64 * 64];
         Array.Fill(p, color);
         return new PixelTexture(64, 64, p);
     }
-
-    private static void DrawCapeEmblem(uint[] p, int ox, int oy, uint bg, uint border, uint accent)
-    {
-        FillRect(p, ox, oy, 10, 16, bg);
-        FillRect(p, ox, oy, 10, 1, border);
-        FillRect(p, ox, oy + 15, 10, 1, border);
-        FillRect(p, ox, oy, 1, 16, border);
-        FillRect(p, ox + 9, oy, 1, 16, border);
-        FillRect(p, ox + 4, oy + 4, 2, 8, accent);
-        FillRect(p, ox + 3, oy + 5, 4, 6, accent);
-        FillRect(p, ox + 2, oy + 6, 6, 4, accent);
-        FillRect(p, ox + 4, oy + 6, 2, 4, bg);
-        FillRect(p, ox + 2, oy + 13, 6, 1, accent);
-    }
-
-    private static void FillRect(uint[] p, int x, int y, int w, int h, uint color, int stride = 64)
-    {
-        for (var j = 0; j < h; j++)
-        {
-            var py = y + j;
-            if (py < 0 || py * stride >= p.Length) continue;
-            for (var i = 0; i < w; i++)
-            {
-                var px = x + i;
-                if (px < 0 || px >= stride) continue;
-                p[py * stride + px] = color;
-            }
-        }
-    }
-
-    private static uint C(byte r, byte g, byte b, byte a = 255) =>
-        ((uint)a << 24) | ((uint)r << 16) | ((uint)g << 8) | b;
 }

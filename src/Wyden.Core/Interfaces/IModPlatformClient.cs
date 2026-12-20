@@ -57,7 +57,8 @@ public sealed record ModVersionFile(
     IReadOnlyList<ModDependencyRef> Dependencies,
     DateTimeOffset PublishedAt,
     bool AllowDistribution = true,
-    string? ManualDownloadPageUrl = null);
+    string? ManualDownloadPageUrl = null,
+    string VersionType = "release");
 
 public sealed record IdentifiedRemoteContent(
     ModPlatform Platform,
@@ -77,7 +78,56 @@ public sealed record ModUpdateCandidate(
     string DisplayName,
     string? CurrentVersionNumber,
     ModVersionFile LatestVersion,
-    string? IconUrl);
+    string? IconUrl,
+    ModContentType ContentType = ModContentType.Mod);
+
+public enum InstanceUpgradeItemAction
+{
+    Upgrade = 0,
+    KeepCompatible = 1,
+    InstallDependency = 2,
+    DisableIncompatible = 3,
+    ManualBlocked = 4,
+    KeepLocalUnknown = 5
+}
+
+public sealed record InstanceUpgradePlanItem(
+    ModContentType ContentType,
+    ModPlatform Platform,
+    string? ProjectId,
+    string DisplayName,
+    string InstalledFileName,
+    string? InstalledFullPath,
+    string? CurrentVersionNumber,
+    ModVersionFile? TargetVersion,
+    InstanceUpgradeItemAction Action,
+    string Reason,
+    string? IconUrl = null);
+
+public sealed record InstanceUpgradePlan(
+    string SourceMinecraftVersion,
+    ModLoaderType SourceLoaderType,
+    string TargetMinecraftVersion,
+    ModLoaderType TargetLoaderType,
+    string? TargetLoaderVersion,
+    IReadOnlyList<InstanceUpgradePlanItem> Items,
+    IReadOnlyList<string> ConflictResolutions);
+
+public sealed record InstanceUpgradeResult(
+    int UpgradedCount,
+    int InstalledDependenciesCount,
+    int DisabledCount,
+    int SkippedCount,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<BlockedCurseForgeDownload> BlockedDownloads);
+
+public sealed record ModCompatibilityFixResult(
+    int IssuesFound,
+    int FixedModsCount,
+    int DisabledModsCount,
+    bool LoaderVersionAdjusted,
+    IReadOnlyList<string> Changes,
+    IReadOnlyList<string> RemainingWarnings);
 
 public sealed record BlockedCurseForgeDownload(
     string ProjectId,
@@ -182,6 +232,28 @@ public interface IContentCatalogService
     Task<int> ApplyUpdatesAsync(
         Instance instance,
         IReadOnlyList<ModUpdateCandidate> updates,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default);
+
+    Task<InstanceUpgradePlan> PlanInstanceUpgradeAsync(
+        Instance instance,
+        string targetMinecraftVersion,
+        ModLoaderType targetLoaderType,
+        string? targetLoaderVersion,
+        bool includeResourceAndShaderPacks = true,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default);
+
+    Task<InstanceUpgradeResult> ExecuteInstanceUpgradeAsync(
+        Instance instance,
+        InstanceUpgradePlan plan,
+        bool autoDisableIncompatible = true,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default);
+
+    Task<ModCompatibilityFixResult> VerifyAndFixModCompatibilityAsync(
+        Instance instance,
+        bool autoDisableUnresolvable = true,
         IProgress<string>? statusProgress = null,
         CancellationToken ct = default);
 

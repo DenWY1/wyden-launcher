@@ -85,6 +85,7 @@
                                             Height="32"
                                             MinHeight="32"
                                             Padding="10,0"
+                                            IsVisible="{Binding !IsOfflineAccount}"
                                             IsEnabled="{Binding !IsTogglingCape}"
                                             Command="{Binding ToggleCapeCommand}"
                                             ToolTip.Tip="{DynamicResource Loc.Showcase.CapeTooltip}">

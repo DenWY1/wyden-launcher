@@ -428,6 +428,8 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
             }
         }
 
+        var versionType = (GetStr(v, "version_type") ?? "release").ToLowerInvariant();
+
         return new ModVersionFile(
             Platform: ModPlatform.Modrinth,
             ProjectId: projectId,
@@ -444,7 +446,8 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
             Dependencies: deps,
             PublishedAt: published,
             AllowDistribution: true,
-            ManualDownloadPageUrl: $"https://modrinth.com/project/{projectId}/version/{versionId}");
+            ManualDownloadPageUrl: $"https://modrinth.com/project/{projectId}/version/{versionId}",
+            VersionType: versionType);
     }
 
     private static string MapProjectType(ModContentType type) => type switch

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,6 +7,7 @@ using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
 using Wyden.Infrastructure.Catalog;
 using Wyden.Infrastructure.Diagnostics;
+using Wyden.Infrastructure.Mods;
 using Wyden.Infrastructure.Security;
 using Wyden.Infrastructure.Services;
 using Wyden.Infrastructure.Storage;
@@ -479,10 +482,374 @@ public sealed class OfflineCrashAnalyzerTests
                 1,
                 "UnsupportedClassVersionError: compiled by a more recent version (class file version 65.0)");
             Assert.Contains("Java 21", $"{javaReport.Title} {javaReport.Explanation} {string.Join(' ', javaReport.SuggestedActions)}", StringComparison.OrdinalIgnoreCase);
+
+            var sodiumIrisReport = await analyzer.AnalyzeAsync(
+                string.Empty,
+                1,
+                """
+                Incompatible mods found!
+                net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+                 - Mod 'Iris' (iris) 1.8.8+mc1.21.4 requires version >=0.6.6 <0.6.10 of sodium, which is present with wrong version 0.6.13+mc1.21.4!
+                """);
+            Assert.Equal("sodium_iris_conflict", sodiumIrisReport.RuleId);
+            Assert.NotEmpty(sodiumIrisReport.SuspectedMods);
+            Assert.False(string.IsNullOrWhiteSpace(sodiumIrisReport.TechnicalRootCause));
+
+            var shaderReport = await analyzer.AnalyzeAsync(
+                string.Empty,
+                1,
+                "net.irisshaders.iris.gl.shader.ShaderCompileException: Failed to compile shader gbuffers_terrain.fsh");
+            Assert.Equal("shader_compile_error", shaderReport.RuleId);
+
+            var jvmReport = await analyzer.AnalyzeAsync(
+                string.Empty,
+                1,
+                "Unrecognized VM option 'UseConcMarkSweepGC'\nError: Could not create the Java Virtual Machine.");
+            Assert.Equal("invalid_jvm_args", jvmReport.RuleId);
+
+            // Regression: "[Render thread/INFO]: OptiFine not detected." + ClientShutdownWatchdog must NOT falsely blame OptiFine!
+            var watchdogReport = await analyzer.AnalyzeAsync(
+                string.Empty,
+                -8,
+                """
+                Description: Client shutdown from post-main
+                java.lang.Error: Watchdog (Client shutdown from post-main)
+                	at knot//com.mojang.blaze3d.platform.ClientShutdownWatchdog.lambda$startShutdownWatchdog$0(ClientShutdownWatchdog.java:44)
+                [15:14:25] [Render thread/INFO]: OptiFine not detected.
+                [15:14:25] [main/INFO]: Loaded configuration file for Sodium: 37 options available
+                """);
+            Assert.Equal("client_shutdown_watchdog", watchdogReport.RuleId);
+            Assert.Equal(CrashSeverity.Info, watchdogReport.Severity);
+
+            // Even on a generic crash with "OptiFine not detected." in logs, must NOT trigger optifine_sodium_conflict
+            var notOptiFineReport = await analyzer.AnalyzeAsync(
+                string.Empty,
+                1,
+                """
+                [15:14:25] [Render thread/INFO]: OptiFine not detected.
+                [15:14:25] [main/INFO]: Loaded configuration file for Sodium: 37 options available
+                java.lang.IllegalStateException: Something unrelated failed
+                """);
+            Assert.NotEqual("optifine_sodium_conflict", notOptiFineReport.RuleId);
         }
         finally
         {
             try { Directory.Delete(tempRoot, recursive: true); } catch { /* ignore */ }
+        }
+    }
+}
+
+public sealed class ModUpgradeConflictResolverTests
+{
+    private static ModVersionFile MakeVersion(
+        string projectId,
+        string versionId,
+        string versionNumber,
+        DateTimeOffset publishedAt,
+        IReadOnlyList<ModDependencyRef>? deps = null,
+        string versionType = "release") =>
+        new(
+            Platform: ModPlatform.Modrinth,
+            ProjectId: projectId,
+            VersionId: versionId,
+            VersionNumber: versionNumber,
+            DisplayName: $"{projectId} {versionNumber}",
+            FileName: $"{projectId}-{versionNumber}.jar",
+            DownloadUrl: $"https://example.invalid/{projectId}-{versionNumber}.jar",
+            FileSize: 1024,
+            Sha1: null,
+            Sha512: null,
+            GameVersions: ["1.21.4"],
+            Loaders: [ModLoaderType.Fabric],
+            Dependencies: deps ?? [],
+            PublishedAt: publishedAt,
+            AllowDistribution: true,
+            ManualDownloadPageUrl: null,
+            VersionType: versionType);
+
+    [Fact]
+    public void AlignsSodiumToVersionPinnedByIrisShaders()
+    {
+        var t1 = new DateTimeOffset(2025, 1, 10, 0, 0, 0, TimeSpan.Zero);
+        var t2 = new DateTimeOffset(2025, 2, 15, 0, 0, 0, TimeSpan.Zero);
+
+        var sodiumLatest = MakeVersion("AANobbMI", "sod-0613", "mc1.21.4-0.6.13", t2);
+        var sodiumPinned = MakeVersion("AANobbMI", "sod-0609", "mc1.21.4-0.6.9", t1);
+
+        var irisLatest = MakeVersion(
+            "YL57xq9U",
+            "iris-188",
+            "1.8.8+1.21.4",
+            t2,
+            deps: [new ModDependencyRef { ProjectId = "AANobbMI", VersionId = "sod-0609", DependencyType = ModDependencyType.Required }]);
+
+        var candidates = new Dictionary<string, IReadOnlyList<ModVersionFile>>
+        {
+            ["sodium"] = ModUpgradeConflictResolver.OrderCandidatesForUpgrade([sodiumPinned, sodiumLatest]),
+            ["iris"] = [irisLatest]
+        };
+        var names = new Dictionary<string, string>
+        {
+            ["sodium"] = "Sodium",
+            ["iris"] = "Iris Shaders"
+        };
+        var notes = new List<string>();
+
+        var resolved = ModUpgradeConflictResolver.ResolveMetadataConstraints(candidates, names, notes);
+
+        Assert.Equal("sod-0609", resolved["sodium"].SelectedVersion?.VersionId);
+        Assert.Equal("iris-188", resolved["iris"].SelectedVersion?.VersionId);
+        Assert.NotEmpty(notes);
+    }
+
+    [Fact]
+    public void MarksIndiumIncompatibleWhenSodiumDeclaresIncompatibility()
+    {
+        var t1 = new DateTimeOffset(2025, 2, 1, 0, 0, 0, TimeSpan.Zero);
+        var sodium = MakeVersion(
+            "AANobbMI",
+            "sod-060",
+            "mc1.21.4-0.6.5",
+            t1,
+            deps: [new ModDependencyRef { ProjectId = "Orvt0mRa", VersionId = null, DependencyType = ModDependencyType.Incompatible }]);
+        var indium = MakeVersion("Orvt0mRa", "ind-1035", "1.0.35", t1);
+
+        var candidates = new Dictionary<string, IReadOnlyList<ModVersionFile>>
+        {
+            ["sodium"] = [sodium],
+            ["indium"] = [indium]
+        };
+        var names = new Dictionary<string, string>
+        {
+            ["sodium"] = "Sodium",
+            ["indium"] = "Indium"
+        };
+        var notes = new List<string>();
+
+        var resolved = ModUpgradeConflictResolver.ResolveMetadataConstraints(candidates, names, notes);
+
+        Assert.Equal("sod-060", resolved["sodium"].SelectedVersion?.VersionId);
+        Assert.True(resolved["indium"].MarkedIncompatible);
+        Assert.Null(resolved["indium"].SelectedVersion);
+    }
+
+    [Theory]
+    [InlineData("0.6.9+mc1.21.4", ">=0.6.6 <0.6.10", true)]
+    [InlineData("0.6.13+mc1.21.4", ">=0.6.6 <0.6.10", false)]
+    [InlineData("0.6.9+mc1.21.4", "^0.6.0", true)]
+    [InlineData("0.7.0+mc1.21.4", "^0.6.0", false)]
+    [InlineData("0.6.9", "~0.6.5", true)]
+    [InlineData("0.6.9", "0.6.x", true)]
+    [InlineData("1.8.8", "*", true)]
+    [InlineData("0.9.3-beta.1", ">=0.9.3-", true)]
+    [InlineData("0.9.4+mc26.3", ">=0.9.3-", true)]
+    [InlineData("0.9.2+mc26.2", ">=0.9.3-", false)]
+    [InlineData("26.4.1", "~26.4-", true)]
+    [InlineData("26.4.1", "26.4.x", true)]
+    [InlineData("26.4.1", "26.4", false)]
+    public void EvaluatesFabricSemVerPredicatesAccurately(string actual, string predicate, bool expected)
+    {
+        Assert.Equal(expected, ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(actual, [predicate]));
+    }
+
+    [Fact]
+    public void ValidatesRealSodiumIrisSodiumExtraAndLoaderConstraints()
+    {
+        // Real MC 26.2 broken set: Sodium 0.9.4 breaks Iris <=1.11.4 and fails Sodium Extra =0.9.2+mc26.2
+        var sodium094 = new ModUpgradeConflictResolver.FabricJarConstraints(
+            "sodium", "0.9.4+mc26.2",
+            new Dictionary<string, IReadOnlyList<string>> { ["minecraft"] = ["~26.2"], ["fabricloader"] = [">=0.16.0"] },
+            new Dictionary<string, IReadOnlyList<string>> { ["iris"] = ["<=1.11.4"] });
+        var sodium092 = new ModUpgradeConflictResolver.FabricJarConstraints(
+            "sodium", "0.9.2+mc26.2",
+            new Dictionary<string, IReadOnlyList<string>> { ["minecraft"] = ["~26.2"], ["fabricloader"] = [">=0.16.0"] },
+            new Dictionary<string, IReadOnlyList<string>> { ["iris"] = ["<=1.11.2"] });
+        var iris1114 = new ModUpgradeConflictResolver.FabricJarConstraints(
+            "iris", "1.11.4+mc26.2",
+            new Dictionary<string, IReadOnlyList<string>> { ["sodium"] = ["0.9.x"] },
+            new Dictionary<string, IReadOnlyList<string>>());
+        var sodiumExtra095 = new ModUpgradeConflictResolver.FabricJarConstraints(
+            "sodium-extra", "0.9.5+mc26.2",
+            new Dictionary<string, IReadOnlyList<string>> { ["minecraft"] = ["26.2"], ["fabricloader"] = [">=0.20.1"], ["sodium"] = ["0.9.2+mc26.2"] },
+            new Dictionary<string, IReadOnlyList<string>>());
+
+        var broken = ModUpgradeConflictResolver.ValidateFabricModSet([sodium094, iris1114, sodiumExtra095], "26.2", "0.20.1");
+        Assert.Contains(broken, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModBreaksConflict && v.TargetModId == "iris");
+        Assert.Contains(broken, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModDependencyVersionMismatch && v.TargetModId == "sodium");
+
+        var oldLoader = ModUpgradeConflictResolver.ValidateFabricModSet([sodium092, iris1114, sodiumExtra095], "26.2", "0.19.5");
+        Assert.Contains(oldLoader, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.LoaderVersionMismatch);
+
+        var fixedSet = ModUpgradeConflictResolver.ValidateFabricModSet([sodium092, iris1114, sodiumExtra095], "26.2", "0.20.1");
+        Assert.Empty(fixedSet);
+    }
+
+    [Fact]
+    public void ReadsNestedJarInJarProvidesAndConflictsFromFabricJar()
+    {
+        var tempJar = Path.Combine(Path.GetTempPath(), $"wyden-fabric-nested-{Guid.NewGuid():N}.jar");
+        try
+        {
+            byte[] nestedBytes;
+            using (var ms = new MemoryStream())
+            {
+                using (var nz = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    var ne = nz.CreateEntry("fabric.mod.json");
+                    using var nw = new StreamWriter(ne.Open(), Encoding.UTF8);
+                    nw.Write("""{ "schemaVersion": 1, "id": "fabric-rendering-fluids-v1", "version": "2.1.0+26.2" }""");
+                }
+                nestedBytes = ms.ToArray();
+            }
+
+            using (var zip = ZipFile.Open(tempJar, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("fabric.mod.json");
+                using (var writer = new StreamWriter(entry.Open(), Encoding.UTF8))
+                {
+                    writer.Write("""
+                    {
+                      "schemaVersion": 1,
+                      "id": "fabric-api",
+                      "version": "0.161.0+26.2",
+                      "provides": ["fabric"],
+                      "jars": [{ "file": "META-INF/jars/fabric-rendering-fluids-v1.jar" }],
+                      "conflicts": { "legacy-mod": "*" }
+                    }
+                    """);
+                }
+
+                var jarEntry = zip.CreateEntry("META-INF/jars/fabric-rendering-fluids-v1.jar");
+                using var js = jarEntry.Open();
+                js.Write(nestedBytes, 0, nestedBytes.Length);
+            }
+
+            var parsed = ModUpgradeConflictResolver.TryReadFabricJarConstraints(tempJar);
+            Assert.NotNull(parsed);
+            Assert.NotNull(parsed!.ProvidedVersions);
+            Assert.True(parsed.ProvidedVersions!.ContainsKey("fabric"));
+            Assert.Equal("2.1.0+26.2", parsed.ProvidedVersions["fabric-rendering-fluids-v1"]);
+            Assert.True(parsed.Breaks.ContainsKey("legacy-mod"));
+        }
+        finally
+        {
+            try { File.Delete(tempJar); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public void ReadsFabricModJsonConstraintsFromJar()
+    {
+        var tempJar = Path.Combine(Path.GetTempPath(), $"wyden-fabric-jar-{Guid.NewGuid():N}.jar");
+        try
+        {
+            using (var zip = ZipFile.Open(tempJar, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("fabric.mod.json");
+                using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+                writer.Write("""
+                {
+                  "schemaVersion": 1,
+                  "id": "iris",
+                  "version": "1.8.8+mc1.21.4",
+                  "depends": {
+                    "sodium": ">=0.6.6 <0.6.10"
+                  },
+                  "breaks": {
+                    "optifabric": "*"
+                  }
+                }
+                """);
+            }
+
+            var parsed = ModUpgradeConflictResolver.TryReadFabricJarConstraints(tempJar);
+            Assert.NotNull(parsed);
+            Assert.Equal("iris", parsed!.ModId);
+            Assert.Equal("1.8.8+mc1.21.4", parsed.Version);
+            Assert.True(parsed.Depends.ContainsKey("sodium"));
+            Assert.True(ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate("0.6.8+mc1.21.4", parsed.Depends["sodium"]));
+            Assert.False(ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate("0.6.13+mc1.21.4", parsed.Depends["sodium"]));
+            Assert.True(parsed.Breaks.ContainsKey("optifabric"));
+        }
+        finally
+        {
+            try { File.Delete(tempJar); } catch { /* ignore */ }
+        }
+    }
+}
+
+public sealed class WindowsRecycleBinTests
+{
+    [Fact]
+    public async Task MovesNestedInstanceDirectoryWithParenthesesToRecycleBinFromMtaThread()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), $"wyden-rb-test-{Guid.NewGuid():N}");
+        var instanceDir = Path.Combine(parent, "Fabric 26.2 (2)");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(instanceDir, ".fabric", "remappedJars"));
+            Directory.CreateDirectory(Path.Combine(instanceDir, "mods"));
+            var roFile = Path.Combine(instanceDir, "mods", "readonly-test.jar");
+            await File.WriteAllTextAsync(roFile, "test");
+            File.SetAttributes(roFile, FileAttributes.ReadOnly);
+            await File.WriteAllTextAsync(Path.Combine(instanceDir, "instance.json"), "{}");
+
+            var res = await Task.Run(() => WindowsRecycleBin.MoveToRecycleBin(instanceDir));
+
+            Assert.True(res.Success, $"Recycle Bin failed: code=0x{res.ErrorCode:X8} details={res.Details}");
+            Assert.False(Directory.Exists(instanceDir));
+        }
+        finally
+        {
+            try { if (Directory.Exists(parent)) Directory.Delete(parent, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task ReleasesOrphanedModPowerShellScriptAndMovesInstanceDirToRecycleBin()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), $"wyden-rb-orphan-{Guid.NewGuid():N}");
+        var instanceDir = Path.Combine(parent, "Fabric 26.2 (orphan)");
+        var scriptDir = Path.Combine(instanceDir, "config", "lyricsplus");
+        var scriptPath = Path.Combine(scriptDir, "mock_bridge.ps1");
+        Process? orphanProc = null;
+
+        try
+        {
+            Directory.CreateDirectory(scriptDir);
+            await File.WriteAllTextAsync(scriptPath, "Start-Sleep -Seconds 30");
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                WorkingDirectory = instanceDir,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            psi.ArgumentList.Add("-NoProfile");
+            psi.ArgumentList.Add("-NonInteractive");
+            psi.ArgumentList.Add("-ExecutionPolicy");
+            psi.ArgumentList.Add("Bypass");
+            psi.ArgumentList.Add("-File");
+            psi.ArgumentList.Add(scriptPath);
+
+            orphanProc = Process.Start(psi);
+            Assert.NotNull(orphanProc);
+            await Task.Delay(400);
+
+            var res = await Task.Run(() => WindowsRecycleBin.MoveToRecycleBin(instanceDir));
+
+            Assert.True(res.Success, $"Recycle Bin failed despite orphan cleanup: code=0x{res.ErrorCode:X8} details={res.Details}");
+            Assert.False(Directory.Exists(instanceDir));
+        }
+        finally
+        {
+            if (orphanProc is not null)
+            {
+                try { if (!orphanProc.HasExited) orphanProc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                orphanProc.Dispose();
+            }
+            try { if (Directory.Exists(parent)) Directory.Delete(parent, recursive: true); } catch { /* ignore */ }
         }
     }
 }

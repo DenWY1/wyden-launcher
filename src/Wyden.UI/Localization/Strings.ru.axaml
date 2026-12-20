@@ -313,6 +313,7 @@
     <sys:String x:Key="Loc.Skins.SyncProfileBtn">Обновить с профиля</sys:String>
     <sys:String x:Key="Loc.Skins.OpenElyBySkins">Открыть на Ely.by</sys:String>
     <sys:String x:Key="Loc.Skins.MsCapesHint">Доступные плащи вашего аккаунта Microsoft (надеваются и скрываются напрямую через Minecraft Services)</sys:String>
+    <sys:String x:Key="Loc.Skins.OfflineCapesHint">Плащи доступны после входа в аккаунт Microsoft или Ely.by.</sys:String>
     <sys:String x:Key="Loc.Skins.NoCapeOption">Без плаща</sys:String>
 
     <!-- Screenshots Gallery -->
@@ -772,4 +773,21 @@
     <sys:String x:Key="Loc.Settings.InstallUpdateBtn">Установить обновление</sys:String>
     <sys:String x:Key="Loc.Settings.ReleaseNotesBtn">Что нового</sys:String>
     <sys:String x:Key="Loc.TitleBar.UpdateAvailable">Обновление</sys:String>
+
+    <!-- Crash Analyzer Enhancements & Smart Instance MC Upgrade -->
+    <sys:String x:Key="Loc.Crash.RootCauseLabel">Техническая причина</sys:String>
+    <sys:String x:Key="Loc.Crash.OpenModsTab">Открыть моды</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeBtn">Обновить MC</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeTooltip">Перевести сборку на новую версию Minecraft с автоподбором совместимых модов</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeWithModsBtn">Обновить MC + моды</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeModalTitle">Обновление версии Minecraft</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeModalDesc">Wyden обновит загрузчик и подберёт совместимые версии модов, разрешая конфликты (например, Sodium и Iris Shaders).</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeTargetMc">Целевая версия Minecraft</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeRecheckBtn">Проверить совместимость</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeAutoDisableCheck">Автоматически отключать несовместимые моды (.jar.disabled) вместо удаления</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeIncludePacksCheck">Также обновить ресурспаки и шейдеры (если есть версии под целевой MC)</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeConflictsResolvedTitle">Автоматически разрешённые конфликты:</sys:String>
+    <sys:String x:Key="Loc.Detail.UpgradeApplyBtn">Применить обновление</sys:String>
+    <sys:String x:Key="Loc.Detail.CheckCompatBtn">Совместимость</sys:String>
+    <sys:String x:Key="Loc.Detail.CheckCompatTooltip">Проверить fabric.mod.json всех модов и автоматически выровнять конфликтующие версии (Sodium, Iris и др.)</sys:String>
 </ResourceDictionary>

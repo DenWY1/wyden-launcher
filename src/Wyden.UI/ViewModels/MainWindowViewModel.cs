@@ -113,7 +113,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             aiAssistantClient,
             gameLauncher,
             dialogService,
-            () => { Navigate(NavSection.Settings); Settings!.ActiveTabIndex = 4; });
+            () => { Navigate(NavSection.Settings); Settings!.ActiveTabIndex = 4; },
+            instanceId => _ = OpenInstanceModsByIdAsync(instanceId));
 
         HomeInstances = new HomeInstancesViewModel(
             instanceRepository,
@@ -782,6 +783,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IsSelectedInstanceRunning = anySelectedRunning || anyRunning;
     }
 
+    public async Task OpenInstanceModsByIdAsync(string instanceId)
+    {
+        if (string.IsNullOrWhiteSpace(instanceId))
+            return;
+
+        var inst = await _instanceRepository.GetInstanceByIdAsync(instanceId);
+        if (inst is not null)
+            await OpenInstanceDetailAsync(inst, initialTab: 0);
+    }
+
     public async Task OpenInstanceDetailAsync(Instance instance, int initialTab = 0, NavSection? returnTo = null)
     {
         if (returnTo.HasValue)
@@ -804,6 +815,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (IconEditor.IsOpen) { IconEditor.CloseCommand.Execute(null); return; }
         if (CrashAnalyzer.IsOpen) { CrashAnalyzer.CloseCommand.Execute(null); return; }
         if (Catalog.IsInstallModalOpen || Catalog.IsOptionalDepsModalOpen || Catalog.IsBlockedModalOpen || Catalog.IsAiModFinderOpen) { Catalog.CloseAllCatalogModalsCommand.Execute(null); return; }
+        if (InstanceDetail.IsUpgradeModalOpen) { InstanceDetail.CloseUpgradeModalCommand.Execute(null); return; }
+        if (InstanceDetail.IsModVersionModalOpen) { InstanceDetail.CloseModVersionModalCommand.Execute(null); return; }
         if (InstanceDetail.IsDeleteInstanceConfirmOpen) { InstanceDetail.CancelDeleteInstanceCommand.Execute(null); return; }
         if (InstanceDetail.IsModDeleteModalOpen) { InstanceDetail.CancelDeleteModsCommand.Execute(null); return; }
         if (InstanceDetail.IsExportModalOpen) { InstanceDetail.CloseExportModalCommand.Execute(null); return; }

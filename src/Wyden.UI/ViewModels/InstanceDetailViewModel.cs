@@ -13,7 +13,14 @@ namespace Wyden.UI.ViewModels;
 
 public sealed partial class LocalContentFileItem : ViewModelBase
 {
-    public LocalContentFileItem(string fullPath, string fileName, long sizeBytes, bool isEnabled, DateTimeOffset modifiedAt, string? iconUrl = null)
+    public LocalContentFileItem(
+        string fullPath,
+        string fileName,
+        long sizeBytes,
+        bool isEnabled,
+        DateTimeOffset modifiedAt,
+        string? iconUrl = null,
+        ModContentType contentType = ModContentType.ResourcePack)
     {
         FullPath = fullPath;
         _fileName = fileName;
@@ -21,12 +28,22 @@ public sealed partial class LocalContentFileItem : ViewModelBase
         _isEnabled = isEnabled;
         ModifiedAt = modifiedAt;
         IconUrl = iconUrl;
+        ContentType = contentType;
+        IsDirectory = Directory.Exists(fullPath);
     }
 
     public string FullPath { get; set; }
+    public bool IsDirectory { get; }
+    public ModContentType ContentType { get; set; }
+    public ModPlatform Platform { get; set; } = ModPlatform.Local;
+    public string? ProjectId { get; set; }
+    public string? VersionId { get; set; }
+    public string? VersionNumber { get; set; }
+    public string? DisplayNameOverride { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(EffectiveDisplayName))]
     private string _fileName;
 
     public long SizeBytes { get; }
@@ -38,6 +55,26 @@ public sealed partial class LocalContentFileItem : ViewModelBase
 
     [ObservableProperty]
     private Bitmap? _iconBitmap;
+
+    public bool CanSwitchVersion => !IsDirectory;
+    public string EffectiveDisplayName => !string.IsNullOrWhiteSpace(DisplayNameOverride) ? DisplayNameOverride : DisplayName;
+    public string VersionTag => !string.IsNullOrWhiteSpace(VersionNumber)
+        ? (VersionNumber!.StartsWith('v') ? VersionNumber : $"v{VersionNumber}")
+        : L("Версия", "Version");
+
+    public void ApplyCatalogMetadata(ModItem db)
+    {
+        Platform = db.Platform;
+        ProjectId = db.ProjectId;
+        VersionId = db.VersionId;
+        VersionNumber = db.VersionNumber;
+        if (!string.IsNullOrWhiteSpace(db.DisplayName))
+            DisplayNameOverride = db.DisplayName;
+        if (!string.IsNullOrWhiteSpace(db.IconUrl))
+            IconUrl = db.IconUrl;
+        OnPropertyChanged(nameof(EffectiveDisplayName));
+        OnPropertyChanged(nameof(VersionTag));
+    }
 
     public string DisplayName =>
         FileName.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase)
@@ -52,8 +89,8 @@ public sealed partial class LocalContentFileItem : ViewModelBase
 
     public string SizeLabel =>
         SizeBytes >= 1024 * 1024
-            ? $"{SizeBytes / (1024.0 * 1024.0):0.0} МБ"
-            : $"{Math.Max(1, SizeBytes / 1024)} КБ";
+            ? L($"{SizeBytes / (1024.0 * 1024.0):0.0} МБ", $"{SizeBytes / (1024.0 * 1024.0):0.0} MB")
+            : L($"{Math.Max(1, SizeBytes / 1024)} КБ", $"{Math.Max(1, SizeBytes / 1024)} KB");
 
     public string ModifiedLabel => ModifiedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
 }
@@ -156,6 +193,67 @@ public sealed class ModVersionSwitchOptionViewModel
         : $"{Math.Max(1, Version.FileSize / 1024)} КБ";
 }
 
+public sealed class InstanceUpgradeRowViewModel : ViewModelBase
+{
+    public InstanceUpgradeRowViewModel(InstanceUpgradePlanItem item)
+    {
+        Item = item;
+    }
+
+    public InstanceUpgradePlanItem Item { get; }
+    public string DisplayName => Item.DisplayName;
+    public string Reason => Item.Reason;
+    public bool IsUpgrade => Item.Action == InstanceUpgradeItemAction.Upgrade;
+    public bool IsDependency => Item.Action == InstanceUpgradeItemAction.InstallDependency;
+    public bool IsDisable => Item.Action == InstanceUpgradeItemAction.DisableIncompatible;
+    public bool IsBlocked => Item.Action == InstanceUpgradeItemAction.ManualBlocked;
+    public bool IsKeep => Item.Action is InstanceUpgradeItemAction.KeepCompatible or InstanceUpgradeItemAction.KeepLocalUnknown;
+
+    public string VersionTransition => Item.Action switch
+    {
+        InstanceUpgradeItemAction.Upgrade when !string.IsNullOrWhiteSpace(Item.CurrentVersionNumber) && Item.TargetVersion is not null =>
+            $"{Item.CurrentVersionNumber} → {Item.TargetVersion.VersionNumber}",
+        InstanceUpgradeItemAction.Upgrade when Item.TargetVersion is not null =>
+            $"→ {Item.TargetVersion.VersionNumber}",
+        InstanceUpgradeItemAction.InstallDependency when Item.TargetVersion is not null =>
+            $"+ {Item.TargetVersion.VersionNumber}",
+        InstanceUpgradeItemAction.ManualBlocked when Item.TargetVersion is not null =>
+            $"→ {Item.TargetVersion.VersionNumber}",
+        _ => Item.CurrentVersionNumber ?? Item.InstalledFileName
+    };
+
+    public string ActionBadge => Item.Action switch
+    {
+        InstanceUpgradeItemAction.Upgrade => L("Обновится", "Upgrade"),
+        InstanceUpgradeItemAction.InstallDependency => L("Зависимость", "Dependency"),
+        InstanceUpgradeItemAction.DisableIncompatible => L("Отключится", "Disable"),
+        InstanceUpgradeItemAction.ManualBlocked => L("Вручную", "Manual"),
+        InstanceUpgradeItemAction.KeepLocalUnknown => L("Локальный", "Local"),
+        _ => L("Совместим", "Compatible")
+    };
+
+    public string ContentTypeTag => Item.ContentType switch
+    {
+        ModContentType.ResourcePack => L("Ресурспак", "Resource pack"),
+        ModContentType.ShaderPack => L("Шейдер", "Shader"),
+        ModContentType.DataPack => L("Датапак", "Datapack"),
+        _ => L("Мод", "Mod")
+    };
+}
+
+internal sealed record ContentVersionSwitchTarget(
+    ModContentType ContentType,
+    ModPlatform Platform,
+    string? ProjectId,
+    string? VersionId,
+    string? VersionNumber,
+    string DisplayName,
+    string FileName,
+    string FullPath,
+    string? IconUrl,
+    InstalledModRowViewModel? ModRow = null,
+    LocalContentFileItem? ContentItem = null);
+
 public sealed record WorldBackupRowViewModel(
     string FileName,
     string FullPath,
@@ -198,6 +296,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
     private Instance? _model;
     private Dictionary<string, string?> _lastDbIconByFile = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, ModItem> _lastDbItemsByBaseFile = new(StringComparer.OrdinalIgnoreCase);
     private List<InstalledModRowViewModel> _allMods = [];
     private List<ModUpdateCandidate> _availableModUpdates = [];
     private List<InstalledModEntry> _pendingDeleteMods = [];
@@ -206,8 +305,11 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     private bool _suppressLoaderReload;
     private bool _mojangVersionsLoaded;
     private CancellationTokenSource? _editLoaderVersionsCts;
+    private CancellationTokenSource? _upgradeLoaderVersionsCts;
+    private CancellationTokenSource? _upgradePlanCts;
     private CancellationTokenSource? _iconLoadCts;
     private CancellationTokenSource? _modVersionLoadCts;
+    private InstanceUpgradePlan? _currentUpgradePlan;
 
     public InstanceDetailViewModel(
         IInstanceRepository instanceRepository,
@@ -284,6 +386,24 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
     [ObservableProperty] private DatapackTargetOption? _selectedDatapackTarget;
     [ObservableProperty] private string? _datapacksStatusMessage;
+    [ObservableProperty] private string? _resourcePacksStatusMessage;
+    [ObservableProperty] private string? _shaderPacksStatusMessage;
+
+    partial void OnResourcePacksStatusMessageChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            ScheduleAutoClear("rp-status", () => ResourcePacksStatusMessage = null, 4000);
+        else
+            CancelAutoClear("rp-status");
+    }
+
+    partial void OnShaderPacksStatusMessageChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+            ScheduleAutoClear("shader-status", () => ShaderPacksStatusMessage = null, 4000);
+        else
+            CancelAutoClear("shader-status");
+    }
 
     partial void OnDatapacksStatusMessageChanged(string? value)
     {
@@ -609,9 +729,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
-    private void SyncFromModel()
+    public void SyncFromModel()
     {
         if (_model is null) return;
+        OnPropertyChanged(nameof(CanCheckFabricCompatibility));
 
         InstanceName = _model.Name;
         var loaderText = _model.LoaderType == ModLoaderType.Vanilla
@@ -1071,14 +1192,35 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             .ToDictionary(g => g.Key, g => g.First().IconUrl, StringComparer.OrdinalIgnoreCase);
         _lastDbIconByFile = dbIconByFile;
 
+        var dbByBase = new Dictionary<string, ModItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in dbAll)
+        {
+            var baseName = item.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
+                ? item.FileName[..^9]
+                : item.FileName;
+            if (!dbByBase.ContainsKey(baseName) || item.Platform != ModPlatform.Local)
+                dbByBase[baseName] = item;
+        }
+        _lastDbItemsByBaseFile = dbByBase;
+
         var rps = ScanFilesAndFolders(Path.Combine(gameDir, "resourcepacks"), [".zip"]);
         foreach (var rp in rps)
+        {
+            rp.ContentType = ModContentType.ResourcePack;
+            var baseName = rp.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase) ? rp.FileName[..^9] : rp.FileName;
+            if (dbByBase.TryGetValue(baseName, out var dbItem)) rp.ApplyCatalogMetadata(dbItem);
             if (dbIconByFile.TryGetValue(rp.FileName, out var url)) rp.IconUrl = url;
+        }
         LoadCollection(ResourcePacks, rps);
 
         var shaders = ScanFilesAndFolders(Path.Combine(gameDir, "shaderpacks"), [".zip"]);
         foreach (var sh in shaders)
+        {
+            sh.ContentType = ModContentType.ShaderPack;
+            var baseName = sh.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase) ? sh.FileName[..^9] : sh.FileName;
+            if (dbByBase.TryGetValue(baseName, out var dbItem)) sh.ApplyCatalogMetadata(dbItem);
             if (dbIconByFile.TryGetValue(sh.FileName, out var url)) sh.IconUrl = url;
+        }
         LoadCollection(ShaderPacks, shaders);
 
         LoadCollection(Worlds, ScanDirectories(Path.Combine(gameDir, "saves")));
@@ -1158,9 +1300,12 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         var packs = ScanFilesAndFolders(dir, [".zip", ".zip.disabled"]);
         foreach (var dp in packs)
         {
+            dp.ContentType = ModContentType.DataPack;
             var lookupName = dp.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
                 ? dp.FileName[..^9]
                 : dp.FileName;
+            if (_lastDbItemsByBaseFile.TryGetValue(lookupName, out var dbItem))
+                dp.ApplyCatalogMetadata(dbItem);
             if (_lastDbIconByFile.TryGetValue(lookupName, out var url) || _lastDbIconByFile.TryGetValue(dp.FileName, out url))
                 dp.IconUrl = url;
         }
@@ -1322,6 +1467,69 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
+    [ObservableProperty] private bool _isCheckingCompatibility;
+
+    public bool CanCheckFabricCompatibility => _model?.LoaderType == ModLoaderType.Fabric;
+
+    [RelayCommand]
+    private async Task CheckAndFixCompatibilityAsync()
+    {
+        if (_model is null || IsCheckingCompatibility || IsCheckingModUpdates || IsUpdatingMods)
+            return;
+
+        var targetInstance = _model;
+        IsCheckingCompatibility = true;
+        ModsStatusIsError = false;
+        ModsStatusMessage = L(
+            "Проверка совместимости fabric.mod.json всех установленных модов...",
+            "Checking fabric.mod.json compatibility across all installed mods...");
+
+        try
+        {
+            var progress = new Progress<string>(msg => ModsStatusMessage = msg);
+            var res = await _catalogService.VerifyAndFixModCompatibilityAsync(targetInstance, autoDisableUnresolvable: true, progress);
+            if (_model?.Id != targetInstance.Id)
+                return;
+
+            await RefreshFilesAsync();
+            SyncFromModel();
+            if (res.FixedModsCount > 0 || res.DisabledModsCount > 0 || res.LoaderVersionAdjusted)
+                await _onLibraryChanged();
+
+            if (res.IssuesFound == 0)
+            {
+                ModsStatusIsError = false;
+                ModsStatusMessage = L(
+                    "Конфликтов совместимости не найдено — все моды готовы к запуску.",
+                    "No compatibility conflicts found — all mods are ready to launch.");
+            }
+            else if (res.RemainingWarnings.Count == 0)
+            {
+                ModsStatusIsError = false;
+                var details = res.Changes.Count > 0 ? $" ({string.Join(" ", res.Changes.Take(2))})" : string.Empty;
+                ModsStatusMessage = L(
+                    $"Совместимость восстановлена: выровнено версий — {res.FixedModsCount}, отключено — {res.DisabledModsCount}.{details}",
+                    $"Compatibility restored: aligned {res.FixedModsCount}, disabled {res.DisabledModsCount}.{details}");
+            }
+            else
+            {
+                ModsStatusIsError = true;
+                ModsStatusMessage = string.Join(" ", res.RemainingWarnings.Take(2));
+            }
+        }
+        catch (Exception ex)
+        {
+            ModsStatusIsError = true;
+            ModsStatusMessage = L(
+                $"Ошибка проверки совместимости: {ex.Message}",
+                $"Compatibility check failed: {ex.Message}");
+        }
+        finally
+        {
+            IsCheckingCompatibility = false;
+        }
+    }
+
     [RelayCommand]
     private Task CheckModUpdatesAsync() => CheckUpdatesInternalAsync(silent: false);
 
@@ -1463,7 +1671,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
+    // --- Universal Content Version Switcher (Mods, Resource Packs, Shaders, Datapacks) ---
     public ObservableCollection<ModVersionSwitchOptionViewModel> ModVersionOptions { get; } = [];
+
+    private ContentVersionSwitchTarget? _versionSwitchTarget;
 
     [ObservableProperty] private bool _isModVersionModalOpen;
     [ObservableProperty] private InstalledModRowViewModel? _versionSwitchMod;
@@ -1472,13 +1683,27 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     [ObservableProperty] private bool _showAllMcVersionsForMod;
     [ObservableProperty] private string? _modVersionModalError;
 
-    public string ModVersionModalTitle => VersionSwitchMod is null
-        ? string.Empty
-        : VersionSwitchMod.DisplayName;
+    public string ModVersionModalTitle => _versionSwitchTarget?.DisplayName ?? string.Empty;
 
-    public string ModVersionModalSubtitle => VersionSwitchMod is null || _model is null
-        ? string.Empty
-        : $"{_model.MinecraftVersion} · {_model.LoaderType}{(string.IsNullOrWhiteSpace(VersionSwitchMod.PlatformTag) ? string.Empty : $" · {VersionSwitchMod.PlatformTag}")}";
+    public string ModVersionModalSubtitle
+    {
+        get
+        {
+            if (_versionSwitchTarget is null || _model is null)
+                return string.Empty;
+
+            var platformLabel = _versionSwitchTarget.Platform switch
+            {
+                ModPlatform.Modrinth => " · Modrinth",
+                ModPlatform.CurseForge => " · CurseForge",
+                _ => string.Empty
+            };
+
+            return _versionSwitchTarget.ContentType == ModContentType.Mod
+                ? $"{_model.MinecraftVersion} · {_model.LoaderType}{platformLabel}"
+                : $"{_model.MinecraftVersion}{platformLabel}";
+        }
+    }
 
     partial void OnVersionSwitchModChanged(InstalledModRowViewModel? value)
     {
@@ -1488,8 +1713,8 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
     partial void OnShowAllMcVersionsForModChanged(bool value)
     {
-        if (IsModVersionModalOpen && VersionSwitchMod is not null)
-            _ = LoadModSwitchVersionsAsync(VersionSwitchMod);
+        if (IsModVersionModalOpen && _versionSwitchTarget is not null)
+            _ = LoadContentSwitchVersionsAsync(_versionSwitchTarget);
     }
 
     [RelayCommand]
@@ -1499,12 +1724,56 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             return;
 
         VersionSwitchMod = mod;
+        var e = mod.Entry;
+        _versionSwitchTarget = new ContentVersionSwitchTarget(
+            ModContentType.Mod,
+            e.Platform,
+            e.ProjectId,
+            e.VersionId,
+            e.VersionNumber,
+            e.DisplayName,
+            e.FileName,
+            e.FullPath,
+            e.IconUrl,
+            ModRow: mod);
+
+        OnPropertyChanged(nameof(ModVersionModalTitle));
+        OnPropertyChanged(nameof(ModVersionModalSubtitle));
         ModVersionModalError = null;
         ModVersionOptions.Clear();
         ShowAllMcVersionsForMod = false;
         IsModVersionModalOpen = true;
 
-        await LoadModSwitchVersionsAsync(mod);
+        await LoadContentSwitchVersionsAsync(_versionSwitchTarget);
+    }
+
+    [RelayCommand]
+    private async Task OpenContentVersionSwitcherAsync(LocalContentFileItem item)
+    {
+        if (_model is null || IsUpdatingMods || item.IsDirectory)
+            return;
+
+        VersionSwitchMod = null;
+        _versionSwitchTarget = new ContentVersionSwitchTarget(
+            item.ContentType,
+            item.Platform,
+            item.ProjectId,
+            item.VersionId,
+            item.VersionNumber,
+            item.EffectiveDisplayName,
+            item.FileName,
+            item.FullPath,
+            item.IconUrl,
+            ContentItem: item);
+
+        OnPropertyChanged(nameof(ModVersionModalTitle));
+        OnPropertyChanged(nameof(ModVersionModalSubtitle));
+        ModVersionModalError = null;
+        ModVersionOptions.Clear();
+        ShowAllMcVersionsForMod = false;
+        IsModVersionModalOpen = true;
+
+        await LoadContentSwitchVersionsAsync(_versionSwitchTarget);
     }
 
     [RelayCommand]
@@ -1513,11 +1782,12 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _modVersionLoadCts?.Cancel();
         IsModVersionModalOpen = false;
         VersionSwitchMod = null;
+        _versionSwitchTarget = null;
         ModVersionModalError = null;
         ModVersionOptions.Clear();
     }
 
-    private async Task LoadModSwitchVersionsAsync(InstalledModRowViewModel mod)
+    private async Task LoadContentSwitchVersionsAsync(ContentVersionSwitchTarget target)
     {
         if (_model is null)
             return;
@@ -1533,21 +1803,22 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         try
         {
-            var entry = mod.Entry;
-            var platform = entry.Platform;
-            var projectId = entry.ProjectId;
-            var currentVersionId = entry.VersionId;
+            var platform = target.Platform;
+            var projectId = target.ProjectId;
+            var currentVersionId = target.VersionId;
+            var displayName = target.DisplayName;
+            var iconUrl = target.IconUrl;
 
-            // If mod was added manually without catalog metadata yet, identify it once via SHA-512 / MurmurHash2
+            // If file was added manually without catalog metadata yet, identify it once via SHA-512 / MurmurHash2
             if (string.IsNullOrWhiteSpace(projectId) || platform == ModPlatform.Local)
             {
                 await _catalogService.CheckUpdatesAndEnrichIconsAsync(_model, cts.Token);
                 var dbMods = await _modRepository.GetByInstanceAsync(_model.Id, cts.Token);
-                var baseName = entry.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
-                    ? entry.FileName[..^9]
-                    : entry.FileName;
+                var baseName = target.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
+                    ? target.FileName[..^9]
+                    : target.FileName;
                 var matched = dbMods.FirstOrDefault(m =>
-                    string.Equals(m.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(m.FileName, target.FileName, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(
                         m.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase) ? m.FileName[..^9] : m.FileName,
                         baseName,
@@ -1558,39 +1829,66 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
                     platform = matched.Platform;
                     projectId = matched.ProjectId;
                     currentVersionId = matched.VersionId;
-                    mod.UpdateEntry(entry with
+                    if (!string.IsNullOrWhiteSpace(matched.DisplayName))
+                        displayName = matched.DisplayName;
+                    iconUrl = matched.IconUrl ?? iconUrl;
+
+                    _versionSwitchTarget = target with
                     {
-                        Platform = matched.Platform,
-                        ProjectId = matched.ProjectId,
-                        VersionId = matched.VersionId,
-                        IconUrl = matched.IconUrl ?? entry.IconUrl
-                    });
+                        Platform = platform,
+                        ProjectId = projectId,
+                        VersionId = currentVersionId,
+                        VersionNumber = matched.VersionNumber ?? target.VersionNumber,
+                        DisplayName = displayName,
+                        IconUrl = iconUrl
+                    };
+
+                    if (target.ModRow is not null)
+                    {
+                        target.ModRow.UpdateEntry(target.ModRow.Entry with
+                        {
+                            Platform = matched.Platform,
+                            ProjectId = matched.ProjectId,
+                            VersionId = matched.VersionId,
+                            IconUrl = matched.IconUrl ?? target.ModRow.Entry.IconUrl
+                        });
+                    }
+                    else if (target.ContentItem is not null)
+                    {
+                        target.ContentItem.ApplyCatalogMetadata(matched);
+                    }
+
+                    OnPropertyChanged(nameof(ModVersionModalTitle));
                     OnPropertyChanged(nameof(ModVersionModalSubtitle));
                 }
             }
 
             if (string.IsNullOrWhiteSpace(projectId) || platform == ModPlatform.Local)
             {
-                ModVersionModalError = "Этот мод не найден на Modrinth или CurseForge — смена версии доступна для модов из каталога.";
+                ModVersionModalError = L(
+                    "Этот файл не найден на Modrinth или CurseForge — смена версии доступна для контента из каталога.",
+                    "This file was not found on Modrinth or CurseForge — version switching is available for catalog items.");
                 return;
             }
 
             var mcFilter = ShowAllMcVersionsForMod ? null : _model.MinecraftVersion;
-            var loaderFilter = _model.LoaderType == ModLoaderType.Vanilla ? (ModLoaderType?)null : _model.LoaderType;
+            var loaderFilter = target.ContentType == ModContentType.Mod && _model.LoaderType != ModLoaderType.Vanilla
+                ? (ModLoaderType?)_model.LoaderType
+                : null;
             var versions = await _catalogService.GetVersionsAsync(
                 platform,
                 projectId,
                 mcFilter,
                 loaderFilter,
-                ModContentType.Mod,
+                target.ContentType,
                 cts.Token);
 
             if (cts.IsCancellationRequested)
                 return;
 
-            var currentBaseFile = entry.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
-                ? entry.FileName[..^9]
-                : entry.FileName;
+            var currentBaseFile = target.FileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase)
+                ? target.FileName[..^9]
+                : target.FileName;
 
             foreach (var v in versions.Take(40))
             {
@@ -1603,8 +1901,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             if (ModVersionOptions.Count == 0)
             {
                 ModVersionModalError = ShowAllMcVersionsForMod
-                    ? "Не найдено доступных версий для этого загрузчика."
-                    : $"Нет других версий для Minecraft {_model.MinecraftVersion} ({_model.LoaderType}). Включите «Все версии MC» выше, чтобы увидеть все релизы.";
+                    ? L("Не найдено доступных версий для этой сборки.", "No available versions found for this instance.")
+                    : L(
+                        $"Нет других версий для Minecraft {_model.MinecraftVersion}. Включите «Все версии MC» выше, чтобы увидеть все релизы.",
+                        $"No other versions found for Minecraft {_model.MinecraftVersion}. Enable \"All MC versions\" above to see all releases.");
             }
         }
         catch (OperationCanceledException)
@@ -1613,7 +1913,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            ModVersionModalError = $"Не удалось загрузить список версий: {ex.Message}";
+            ModVersionModalError = L($"Не удалось загрузить список версий: {ex.Message}", $"Failed to load versions: {ex.Message}");
         }
         finally
         {
@@ -1624,20 +1924,21 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     [RelayCommand]
     private async Task ApplyModVersionSwitchAsync(ModVersionSwitchOptionViewModel option)
     {
-        if (_model is null || VersionSwitchMod is null || IsApplyingModVersion || option.IsCurrent)
+        if (_model is null || _versionSwitchTarget is null || IsApplyingModVersion || option.IsCurrent)
             return;
 
         if (option.IsBlockedDistribution)
         {
             if (!string.IsNullOrWhiteSpace(option.Version.ManualDownloadPageUrl))
                 _dialogService.OpenUrlInBrowser(option.Version.ManualDownloadPageUrl);
-            ModVersionModalError = "Автор запретил прямую загрузку этой версии через API CurseForge — открыта страница файла в браузере.";
+            ModVersionModalError = L(
+                "Автор запретил прямую загрузку этой версии через API CurseForge — открыта страница файла в браузере.",
+                "The author disabled third-party downloads for this file on CurseForge — opened the file page in your browser.");
             return;
         }
 
-        var mod = VersionSwitchMod;
-        var entry = mod.Entry;
-        if (string.IsNullOrWhiteSpace(entry.ProjectId) || entry.Platform == ModPlatform.Local)
+        var target = _versionSwitchTarget;
+        if (string.IsNullOrWhiteSpace(target.ProjectId) || target.Platform == ModPlatform.Local)
             return;
 
         IsApplyingModVersion = true;
@@ -1646,34 +1947,392 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         try
         {
             var candidate = new ModUpdateCandidate(
-                entry.Platform,
-                entry.FileName,
-                entry.FullPath,
-                entry.ProjectId,
-                entry.DisplayName,
-                entry.VersionNumber,
+                target.Platform,
+                target.FileName,
+                target.FullPath,
+                target.ProjectId,
+                target.DisplayName,
+                target.VersionNumber,
                 option.Version,
-                entry.IconUrl);
+                target.IconUrl,
+                target.ContentType);
 
-            var progress = new Progress<string>(msg => ModsStatusMessage = msg);
+            var progress = new Progress<string>(msg =>
+            {
+                if (target.ContentType == ModContentType.Mod) ModsStatusMessage = msg;
+                else if (target.ContentType == ModContentType.ResourcePack) ResourcePacksStatusMessage = msg;
+                else if (target.ContentType == ModContentType.ShaderPack) ShaderPacksStatusMessage = msg;
+                else if (target.ContentType == ModContentType.DataPack) DatapacksStatusMessage = msg;
+            });
+
             await _catalogService.ApplyUpdatesAsync(_model, [candidate], progress);
 
-            _availableModUpdates.RemoveAll(u => string.Equals(u.InstalledFileName, entry.FileName, StringComparison.OrdinalIgnoreCase));
-            AvailableUpdatesCount = _availableModUpdates.Count;
+            if (target.ContentType == ModContentType.Mod)
+            {
+                _availableModUpdates.RemoveAll(u => string.Equals(u.InstalledFileName, target.FileName, StringComparison.OrdinalIgnoreCase));
+                AvailableUpdatesCount = _availableModUpdates.Count;
+            }
 
             IsModVersionModalOpen = false;
             VersionSwitchMod = null;
-            ModsStatusIsError = false;
-            ModsStatusMessage = $"Версия «{entry.DisplayName}» изменена на {option.Version.VersionNumber}.";
+            _versionSwitchTarget = null;
+
+            var doneMsg = L(
+                $"Версия «{target.DisplayName}» изменена на {option.Version.VersionNumber}.",
+                $"Switched \"{target.DisplayName}\" to {option.Version.VersionNumber}.");
+            if (target.ContentType == ModContentType.Mod)
+            {
+                ModsStatusIsError = false;
+                ModsStatusMessage = doneMsg;
+            }
+            else if (target.ContentType == ModContentType.ResourcePack)
+            {
+                ResourcePacksStatusMessage = doneMsg;
+            }
+            else if (target.ContentType == ModContentType.ShaderPack)
+            {
+                ShaderPacksStatusMessage = doneMsg;
+            }
+            else if (target.ContentType == ModContentType.DataPack)
+            {
+                DatapacksStatusMessage = doneMsg;
+            }
+
             await RefreshFilesAsync();
         }
         catch (Exception ex)
         {
-            ModVersionModalError = $"Ошибка смены версии: {ex.Message}";
+            ModVersionModalError = L($"Ошибка смены версии: {ex.Message}", $"Version switch failed: {ex.Message}");
         }
         finally
         {
             IsApplyingModVersion = false;
+        }
+    }
+
+    // --- Smart Conflict-Free Instance Minecraft Upgrade Wizard ---
+    public ObservableCollection<string> UpgradeMinecraftVersions { get; } = [];
+    public ObservableCollection<ModLoaderVersionInfo> AvailableUpgradeLoaderVersions { get; } = [];
+    public ObservableCollection<InstanceUpgradeRowViewModel> UpgradePlanRows { get; } = [];
+    public ObservableCollection<string> UpgradeConflictNotes { get; } = [];
+
+    [ObservableProperty] private bool _isUpgradeModalOpen;
+    [ObservableProperty] private string _upgradeTargetMcVersion = string.Empty;
+    [ObservableProperty] private ModLoaderType _upgradeTargetLoaderType = ModLoaderType.Fabric;
+    [ObservableProperty] private ModLoaderVersionInfo? _selectedUpgradeLoaderVersion;
+    [ObservableProperty] private bool _isLoadingUpgradeLoaderVersions;
+    [ObservableProperty] private bool _hasNoUpgradeLoaderVersions;
+    [ObservableProperty] private bool _isPlanningUpgrade;
+    [ObservableProperty] private bool _isApplyingUpgrade;
+    [ObservableProperty] private bool _upgradeAutoDisableIncompatible = true;
+    [ObservableProperty] private bool _upgradeIncludePacksAndShaders = true;
+    [ObservableProperty] private string? _upgradeStatusMessage;
+    [ObservableProperty] private bool _upgradeStatusIsError;
+    [ObservableProperty] private string _upgradeSummaryLine = string.Empty;
+    [ObservableProperty] private bool _hasUpgradePlan;
+
+    public bool UpgradeIsNotVanilla => UpgradeTargetLoaderType != ModLoaderType.Vanilla;
+    public bool HasUpgradeConflictNotes => UpgradeConflictNotes.Count > 0;
+    public bool CanAnalyzeUpgrade =>
+        !IsPlanningUpgrade && !IsApplyingUpgrade && !string.IsNullOrWhiteSpace(UpgradeTargetMcVersion) &&
+        (UpgradeTargetLoaderType == ModLoaderType.Vanilla || (!IsLoadingUpgradeLoaderVersions && !HasNoUpgradeLoaderVersions && SelectedUpgradeLoaderVersion is not null));
+    public bool CanApplyUpgrade =>
+        HasUpgradePlan && _currentUpgradePlan is not null && !IsPlanningUpgrade && !IsApplyingUpgrade && CanAnalyzeUpgrade;
+
+    partial void OnUpgradeTargetMcVersionChanged(string value)
+    {
+        if (!IsUpgradeModalOpen || string.IsNullOrWhiteSpace(value)) return;
+        HasUpgradePlan = false;
+        _currentUpgradePlan = null;
+        UpgradePlanRows.Clear();
+        UpgradeConflictNotes.Clear();
+        OnPropertyChanged(nameof(HasUpgradeConflictNotes));
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+        _ = LoadUpgradeLoaderVersionsAndPlanAsync();
+    }
+
+    partial void OnUpgradeTargetLoaderTypeChanged(ModLoaderType value)
+    {
+        OnPropertyChanged(nameof(UpgradeIsNotVanilla));
+        if (!IsUpgradeModalOpen) return;
+        HasUpgradePlan = false;
+        _currentUpgradePlan = null;
+        UpgradePlanRows.Clear();
+        UpgradeConflictNotes.Clear();
+        OnPropertyChanged(nameof(HasUpgradeConflictNotes));
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+        _ = LoadUpgradeLoaderVersionsAndPlanAsync();
+    }
+
+    partial void OnSelectedUpgradeLoaderVersionChanged(ModLoaderVersionInfo? value)
+    {
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+    }
+
+    partial void OnIsLoadingUpgradeLoaderVersionsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+    }
+
+    partial void OnHasNoUpgradeLoaderVersionsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+    }
+
+    partial void OnIsPlanningUpgradeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+    }
+
+    partial void OnIsApplyingUpgradeChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanAnalyzeUpgrade));
+        OnPropertyChanged(nameof(CanApplyUpgrade));
+    }
+
+    partial void OnHasUpgradePlanChanged(bool value) => OnPropertyChanged(nameof(CanApplyUpgrade));
+
+    partial void OnUpgradeIncludePacksAndShadersChanged(bool value)
+    {
+        if (IsUpgradeModalOpen && HasUpgradePlan && CanAnalyzeUpgrade)
+            _ = AnalyzeUpgradePlanAsync();
+    }
+
+    [RelayCommand]
+    private async Task OpenUpgradeModalAsync()
+    {
+        if (_model is null)
+            return;
+
+        IsInstanceSettingsModalOpen = false;
+        IsExportModalOpen = false;
+        IsModVersionModalOpen = false;
+
+        UpgradeStatusMessage = null;
+        UpgradeStatusIsError = false;
+        UpgradeSummaryLine = string.Empty;
+        UpgradePlanRows.Clear();
+        UpgradeConflictNotes.Clear();
+        OnPropertyChanged(nameof(HasUpgradeConflictNotes));
+        _currentUpgradePlan = null;
+        HasUpgradePlan = false;
+
+        if (!_mojangVersionsLoaded)
+            await LoadMojangVersionsAsync();
+
+        UpgradeMinecraftVersions.Clear();
+        foreach (var v in AvailableMinecraftVersions)
+        {
+            if (_model.LoaderType == ModLoaderType.Vanilla || ModLoaderCompatibility.IsPlausiblySupported(_model.LoaderType, v))
+                UpgradeMinecraftVersions.Add(v);
+        }
+        if (!UpgradeMinecraftVersions.Contains(_model.MinecraftVersion))
+            UpgradeMinecraftVersions.Insert(0, _model.MinecraftVersion);
+
+        var newestOther = UpgradeMinecraftVersions.FirstOrDefault(v =>
+            !string.Equals(v, _model.MinecraftVersion, StringComparison.OrdinalIgnoreCase) &&
+            SemanticVersionComparer.Compare(v, _model.MinecraftVersion) > 0);
+
+        IsUpgradeModalOpen = true;
+        UpgradeTargetLoaderType = _model.LoaderType;
+        UpgradeTargetMcVersion = newestOther ?? UpgradeMinecraftVersions.FirstOrDefault() ?? _model.MinecraftVersion;
+        await LoadUpgradeLoaderVersionsAndPlanAsync();
+    }
+
+    [RelayCommand]
+    private void CloseUpgradeModal()
+    {
+        if (IsApplyingUpgrade)
+            return;
+
+        _upgradeLoaderVersionsCts?.Cancel();
+        _upgradePlanCts?.Cancel();
+        IsUpgradeModalOpen = false;
+    }
+
+    private async Task LoadUpgradeLoaderVersionsAndPlanAsync()
+    {
+        if (_model is null || string.IsNullOrWhiteSpace(UpgradeTargetMcVersion))
+            return;
+
+        _upgradeLoaderVersionsCts?.Cancel();
+        _upgradeLoaderVersionsCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _upgradeLoaderVersionsCts = cts;
+
+        AvailableUpgradeLoaderVersions.Clear();
+        SelectedUpgradeLoaderVersion = null;
+        HasNoUpgradeLoaderVersions = false;
+
+        if (UpgradeTargetLoaderType == ModLoaderType.Vanilla)
+        {
+            IsLoadingUpgradeLoaderVersions = false;
+            await AnalyzeUpgradePlanAsync();
+            return;
+        }
+
+        if (!ModLoaderCompatibility.IsPlausiblySupported(UpgradeTargetLoaderType, UpgradeTargetMcVersion))
+        {
+            HasNoUpgradeLoaderVersions = true;
+            IsLoadingUpgradeLoaderVersions = false;
+            return;
+        }
+
+        IsLoadingUpgradeLoaderVersions = true;
+        try
+        {
+            var versions = await _modLoaderService.GetAvailableVersionsAsync(UpgradeTargetLoaderType, UpgradeTargetMcVersion, includeUnstable: true, cts.Token);
+            if (cts.IsCancellationRequested)
+                return;
+
+            foreach (var v in versions.Take(25))
+                AvailableUpgradeLoaderVersions.Add(v);
+
+            HasNoUpgradeLoaderVersions = AvailableUpgradeLoaderVersions.Count == 0;
+            SelectedUpgradeLoaderVersion = AvailableUpgradeLoaderVersions.FirstOrDefault(v => v.IsStable)
+                ?? AvailableUpgradeLoaderVersions.FirstOrDefault();
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch
+        {
+            HasNoUpgradeLoaderVersions = true;
+        }
+        finally
+        {
+            IsLoadingUpgradeLoaderVersions = false;
+        }
+
+        if (!cts.IsCancellationRequested && !HasNoUpgradeLoaderVersions && SelectedUpgradeLoaderVersion is not null)
+            await AnalyzeUpgradePlanAsync();
+    }
+
+    [RelayCommand]
+    private async Task AnalyzeUpgradePlanAsync()
+    {
+        if (_model is null || !CanAnalyzeUpgrade)
+            return;
+
+        _upgradePlanCts?.Cancel();
+        _upgradePlanCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _upgradePlanCts = cts;
+
+        IsPlanningUpgrade = true;
+        UpgradeStatusIsError = false;
+        UpgradeStatusMessage = L("Анализ модов и проверка совместимости...", "Analyzing mods and checking compatibility...");
+        UpgradePlanRows.Clear();
+        UpgradeConflictNotes.Clear();
+        OnPropertyChanged(nameof(HasUpgradeConflictNotes));
+        HasUpgradePlan = false;
+        _currentUpgradePlan = null;
+
+        try
+        {
+            var progress = new Progress<string>(msg => UpgradeStatusMessage = msg);
+            var loaderVer = UpgradeTargetLoaderType == ModLoaderType.Vanilla ? null : SelectedUpgradeLoaderVersion?.Version;
+
+            var plan = await _catalogService.PlanInstanceUpgradeAsync(
+                _model,
+                UpgradeTargetMcVersion,
+                UpgradeTargetLoaderType,
+                loaderVer,
+                UpgradeIncludePacksAndShaders,
+                progress,
+                cts.Token);
+
+            if (cts.IsCancellationRequested)
+                return;
+
+            _currentUpgradePlan = plan;
+            foreach (var item in plan.Items)
+                UpgradePlanRows.Add(new InstanceUpgradeRowViewModel(item));
+            foreach (var note in plan.ConflictResolutions)
+                UpgradeConflictNotes.Add(note);
+            OnPropertyChanged(nameof(HasUpgradeConflictNotes));
+
+            var upgCount = plan.Items.Count(i => i.Action == InstanceUpgradeItemAction.Upgrade);
+            var depCount = plan.Items.Count(i => i.Action == InstanceUpgradeItemAction.InstallDependency);
+            var disCount = plan.Items.Count(i => i.Action == InstanceUpgradeItemAction.DisableIncompatible);
+            var keepCount = plan.Items.Count(i => i.Action is InstanceUpgradeItemAction.KeepCompatible or InstanceUpgradeItemAction.KeepLocalUnknown);
+
+            UpgradeSummaryLine = L(
+                $"Обновятся: {upgCount} · Новые зависимости: {depCount} · Отключатся: {disCount} · Без изменений: {keepCount}",
+                $"Upgrade: {upgCount} · New dependencies: {depCount} · Disable: {disCount} · Unchanged: {keepCount}");
+            UpgradeStatusMessage = plan.Items.Count == 0
+                ? L("В сборке нет модов — будет обновлена только версия Minecraft и загрузчик.", "No mods installed — only Minecraft and loader versions will be updated.")
+                : null;
+            HasUpgradePlan = true;
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded
+        }
+        catch (Exception ex)
+        {
+            UpgradeStatusIsError = true;
+            UpgradeStatusMessage = L($"Ошибка анализа обновления: {ex.Message}", $"Upgrade analysis failed: {ex.Message}");
+        }
+        finally
+        {
+            IsPlanningUpgrade = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyInstanceUpgradeAsync()
+    {
+        if (_model is null || _currentUpgradePlan is null || !CanApplyUpgrade)
+            return;
+
+        IsApplyingUpgrade = true;
+        UpgradeStatusIsError = false;
+        UpgradeStatusMessage = L("Запуск обновления сборки...", "Starting instance upgrade...");
+
+        try
+        {
+            var progress = new Progress<string>(msg => UpgradeStatusMessage = msg);
+            var result = await _catalogService.ExecuteInstanceUpgradeAsync(
+                _model,
+                _currentUpgradePlan,
+                UpgradeAutoDisableIncompatible,
+                progress);
+
+            _availableModUpdates.Clear();
+            AvailableUpdatesCount = 0;
+
+            SyncFromModel();
+            await _onLibraryChanged();
+            await RefreshFilesAsync();
+
+            ModsStatusIsError = false;
+            var summary = L(
+                $"Сборка обновлена до MC {_model.MinecraftVersion} ({_model.LoaderType}): обновлено {result.UpgradedCount}, зависимостей {result.InstalledDependenciesCount}, отключено {result.DisabledCount}.",
+                $"Instance upgraded to MC {_model.MinecraftVersion} ({_model.LoaderType}): upgraded {result.UpgradedCount}, dependencies {result.InstalledDependenciesCount}, disabled {result.DisabledCount}.");
+            if (result.Warnings.Count > 0)
+                summary += " " + string.Join(" ", result.Warnings.Take(2));
+
+            ModsStatusMessage = summary;
+            IsUpgradeModalOpen = false;
+            _currentUpgradePlan = null;
+            HasUpgradePlan = false;
+        }
+        catch (Exception ex)
+        {
+            UpgradeStatusIsError = true;
+            UpgradeStatusMessage = L($"Ошибка обновления сборки: {ex.Message}", $"Instance upgrade failed: {ex.Message}");
+        }
+        finally
+        {
+            IsApplyingUpgrade = false;
         }
     }
 

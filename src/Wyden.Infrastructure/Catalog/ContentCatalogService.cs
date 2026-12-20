@@ -147,7 +147,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 project.ContentType,
                 ct).ConfigureAwait(false);
 
-            version = versions.FirstOrDefault();
+            version = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(versions).FirstOrDefault();
             if (version is null)
             {
                 throw new InvalidOperationException(
@@ -217,6 +217,7 @@ public sealed class ContentCatalogService : IContentCatalogService
         installedProjectIds.Add($"{project.Platform}:{project.ProjectId}");
 
         // 3. Auto-install required dependencies (for Mods)
+        var compatNotes = new List<string>();
         if (project.ContentType == ModContentType.Mod)
         {
             await InstallRequiredDependenciesRecursiveAsync(
@@ -229,6 +230,26 @@ public sealed class ContentCatalogService : IContentCatalogService
                 blocked,
                 statusProgress,
                 ct).ConfigureAwait(false);
+
+            // 3b. Automatically align Fabric mod versions if the newly installed mod conflicts with existing ones (e.g. Sodium <-> Iris <-> Sodium Extra)
+            if (targetInstance.LoaderType == ModLoaderType.Fabric && specificVersion is null)
+            {
+                try
+                {
+                    var fix = await VerifyAndFixModCompatibilityCoreAsync(
+                        targetInstance,
+                        runRemoteIdentify: false,
+                        autoDisableUnresolvable: false,
+                        statusProgress,
+                        ct).ConfigureAwait(false);
+                    if (fix.Changes.Count > 0)
+                        compatNotes.AddRange(fix.Changes);
+                }
+                catch
+                {
+                    // Non-fatal post-install alignment check
+                }
+            }
         }
 
         // 4. Resolve optional dependencies to suggest to the user
@@ -257,9 +278,11 @@ public sealed class ContentCatalogService : IContentCatalogService
             InstalledDependencyNames: installedDeps,
             OptionalDependencies: optionalHits,
             BlockedDownloads: blocked,
-            Message: installedDeps.Count > 0
-                ? $"Установлено: {project.Title} (+ зависимости: {string.Join(", ", installedDeps)})"
-                : $"Установлено: {project.Title}");
+            Message: compatNotes.Count > 0
+                ? $"Установлено: {project.Title} (выровнено для совместимости: {compatNotes.Count})"
+                : installedDeps.Count > 0
+                    ? $"Установлено: {project.Title} (+ зависимости: {string.Join(", ", installedDeps)})"
+                    : $"Установлено: {project.Title}");
     }
 
     public async Task<ContentInstallResult> CompleteManualCurseForgeImportAsync(
@@ -542,6 +565,48 @@ public sealed class ContentCatalogService : IContentCatalogService
             await _modRepository.UpsertAsync(dbItem, ct).ConfigureAwait(false);
         }
 
+        // Filter out single-mod updates that would break another installed Fabric mod's explicit Modrinth VersionId pin
+        // when that dependent mod has no update of its own (e.g. Iris 1.11.4 on MC 26.2 pinning Sodium 0.9.2).
+        if (instance.LoaderType == ModLoaderType.Fabric && updates.Count > 0)
+        {
+            var updatingProjects = new HashSet<string>(
+                updates.Where(u => u.ContentType == ModContentType.Mod).Select(u => $"{u.Platform}:{u.ProjectId}"),
+                StringComparer.OrdinalIgnoreCase);
+
+            var pinnedCurrentVersions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var file in scannedFiles)
+            {
+                if (file.Type != ModContentType.Mod || !file.IsEnabled)
+                    continue;
+
+                var (sha512, _, _) = fileHashes[file.FullPath];
+                if (!mrIdentified.TryGetValue(sha512, out var mrVer))
+                    continue;
+
+                var selfKey = $"{ModPlatform.Modrinth}:{mrVer.ProjectId}";
+                if (updatingProjects.Contains(selfKey))
+                    continue;
+
+                foreach (var dep in mrVer.Dependencies)
+                {
+                    if (dep.DependencyType == ModDependencyType.Required &&
+                        !string.IsNullOrWhiteSpace(dep.ProjectId) &&
+                        !string.IsNullOrWhiteSpace(dep.VersionId))
+                    {
+                        pinnedCurrentVersions[$"{ModPlatform.Modrinth}:{dep.ProjectId}"] = dep.VersionId;
+                    }
+                }
+            }
+
+            if (pinnedCurrentVersions.Count > 0)
+            {
+                updates.RemoveAll(u =>
+                    u.ContentType == ModContentType.Mod &&
+                    pinnedCurrentVersions.TryGetValue($"{u.Platform}:{u.ProjectId}", out var requiredVid) &&
+                    !string.Equals(u.LatestVersion.VersionId, requiredVid, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+
         await _manifestService.SaveAsync(instance, null, ct).ConfigureAwait(false);
         return updates;
     }
@@ -553,8 +618,7 @@ public sealed class ContentCatalogService : IContentCatalogService
         CancellationToken ct = default)
     {
         var updatedCount = 0;
-        var modsDir = _pathService.GetInstanceModsDirectory(instance.EffectiveFolderKey);
-        Directory.CreateDirectory(modsDir);
+        var touchedFabricMods = false;
 
         for (var i = 0; i < updates.Count; i++)
         {
@@ -564,6 +628,11 @@ public sealed class ContentCatalogService : IContentCatalogService
                 continue;
 
             statusProgress?.Report($"Обновление {i + 1}/{updates.Count}: {u.DisplayName} → {u.LatestVersion.VersionNumber}...");
+
+            var targetDir = !string.IsNullOrWhiteSpace(u.InstalledFullPath)
+                ? (Path.GetDirectoryName(u.InstalledFullPath) ?? GetContentSubDirectory(instance, u.ContentType))
+                : GetContentSubDirectory(instance, u.ContentType);
+            Directory.CreateDirectory(targetDir);
 
             var headers = u.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
             var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
@@ -577,12 +646,13 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             var wasDisabled = u.InstalledFileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
             var newFileName = wasDisabled ? u.LatestVersion.FileName + ".disabled" : u.LatestVersion.FileName;
-            var newDestPath = Path.Combine(modsDir, newFileName);
+            var newDestPath = Path.Combine(targetDir, newFileName);
 
             _fileLink.LinkOrCopy(pooled.PoolPath, newDestPath);
 
             // Remove old file if filename changed
-            if (!string.Equals(Path.GetFullPath(u.InstalledFullPath), Path.GetFullPath(newDestPath), StringComparison.OrdinalIgnoreCase) &&
+            if (!string.IsNullOrWhiteSpace(u.InstalledFullPath) &&
+                !string.Equals(Path.GetFullPath(u.InstalledFullPath), Path.GetFullPath(newDestPath), StringComparison.OrdinalIgnoreCase) &&
                 File.Exists(u.InstalledFullPath))
             {
                 try { File.Delete(u.InstalledFullPath); } catch { /* ignore */ }
@@ -596,7 +666,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 IsEnabled = !wasDisabled,
                 DisplayName = u.DisplayName,
                 VersionNumber = u.LatestVersion.VersionNumber,
-                ContentType = ModContentType.Mod,
+                ContentType = u.ContentType,
                 Platform = u.Platform,
                 ProjectId = u.ProjectId,
                 VersionId = u.LatestVersion.VersionId,
@@ -609,12 +679,1157 @@ public sealed class ContentCatalogService : IContentCatalogService
             }, ct).ConfigureAwait(false);
 
             updatedCount++;
+            if (u.ContentType == ModContentType.Mod && instance.LoaderType == ModLoaderType.Fabric)
+                touchedFabricMods = true;
+        }
+
+        // Verify Fabric mod compatibility after updating mods so Sodium/Iris/Sodium Extra stay mutually aligned
+        if (touchedFabricMods && updates.Count > 0)
+        {
+            statusProgress?.Report("Проверка совместимости обновлённых модов...");
+            try
+            {
+                await VerifyAndFixModCompatibilityCoreAsync(
+                    instance,
+                    runRemoteIdentify: false,
+                    autoDisableUnresolvable: false,
+                    statusProgress,
+                    ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Non-fatal post-update check
+            }
         }
 
         if (updatedCount > 0)
             await _manifestService.SaveAsync(instance, null, ct).ConfigureAwait(false);
 
         return updatedCount;
+    }
+
+    public async Task<InstanceUpgradePlan> PlanInstanceUpgradeAsync(
+        Instance instance,
+        string targetMinecraftVersion,
+        ModLoaderType targetLoaderType,
+        string? targetLoaderVersion,
+        bool includeResourceAndShaderPacks = true,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+
+        statusProgress?.Report("Определение установленных модов и контента...");
+        try
+        {
+            await CheckUpdatesAndEnrichIconsAsync(instance, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            // Continue with already known metadata if remote batch lookup partially failed
+        }
+
+        var gameDir = _pathService.GetInstanceGameDirectory(instance.EffectiveFolderKey);
+        var existingDb = await _modRepository.GetByInstanceAsync(instance.Id, ct).ConfigureAwait(false);
+        var dbByBaseName = new Dictionary<string, ModItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in existingDb)
+        {
+            var baseKey = NormalizeBaseFileName(item.FileName);
+            if (!dbByBaseName.ContainsKey(baseKey) || item.Platform != ModPlatform.Local)
+                dbByBaseName[baseKey] = item;
+        }
+
+        var scannedFiles = new List<(string FullPath, string FileName, ModContentType Type, bool IsEnabled, ModItem? DbItem)>();
+        ScanContentDir(Path.Combine(gameDir, "mods"), ModContentType.Mod, [".jar", ".jar.disabled"], dbByBaseName, scannedFiles);
+        if (includeResourceAndShaderPacks)
+        {
+            ScanContentDir(Path.Combine(gameDir, "resourcepacks"), ModContentType.ResourcePack, [".zip", ".zip.disabled"], dbByBaseName, scannedFiles);
+            ScanContentDir(Path.Combine(gameDir, "shaderpacks"), ModContentType.ShaderPack, [".zip", ".zip.disabled"], dbByBaseName, scannedFiles);
+        }
+
+        var planItems = new List<InstanceUpgradePlanItem>();
+        var conflictResolutions = new List<string>();
+
+        if (scannedFiles.Count == 0)
+        {
+            return new InstanceUpgradePlan(
+                instance.MinecraftVersion,
+                instance.LoaderType,
+                targetMinecraftVersion,
+                targetLoaderType,
+                targetLoaderVersion,
+                planItems,
+                conflictResolutions);
+        }
+
+        // 1. Fetch candidate versions for every identified content file targeting (targetMinecraftVersion, targetLoaderType)
+        var candidatesByKey = new ConcurrentDictionary<string, List<ModVersionFile>>(StringComparer.OrdinalIgnoreCase);
+        var displayNameByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var fileMetaByKey = new Dictionary<string, (string FullPath, string FileName, ModContentType Type, bool IsEnabled, ModItem DbItem)>(StringComparer.OrdinalIgnoreCase);
+        var localUnknownItems = new List<InstanceUpgradePlanItem>();
+
+        var identifiable = new List<(string Key, string FullPath, string FileName, ModContentType Type, bool IsEnabled, ModItem DbItem)>();
+        foreach (var f in scannedFiles)
+        {
+            var db = f.DbItem;
+            var displayName = !string.IsNullOrWhiteSpace(db?.DisplayName) ? db.DisplayName : StripExtension(f.FileName);
+            if (db is null || db.Platform == ModPlatform.Local || string.IsNullOrWhiteSpace(db.ProjectId))
+            {
+                var localIncompatibleMc = false;
+                string? localReason = null;
+                if (f.Type == ModContentType.Mod && f.IsEnabled && targetLoaderType == ModLoaderType.Fabric)
+                {
+                    var localJar = ModUpgradeConflictResolver.TryReadFabricJarConstraints(f.FullPath);
+                    if (localJar is not null &&
+                        localJar.Depends.TryGetValue("minecraft", out var mcPreds) &&
+                        !ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(targetMinecraftVersion, mcPreds))
+                    {
+                        localIncompatibleMc = true;
+                        localReason = $"Не совместим с MC {targetMinecraftVersion} (требует {string.Join(" || ", mcPreds)})";
+                    }
+                }
+
+                localUnknownItems.Add(new InstanceUpgradePlanItem(
+                    ContentType: f.Type,
+                    Platform: ModPlatform.Local,
+                    ProjectId: null,
+                    DisplayName: displayName,
+                    InstalledFileName: f.FileName,
+                    InstalledFullPath: f.FullPath,
+                    CurrentVersionNumber: db?.VersionNumber,
+                    TargetVersion: null,
+                    Action: f.Type == ModContentType.Mod
+                        ? (localIncompatibleMc
+                            ? InstanceUpgradeItemAction.DisableIncompatible
+                            : (f.IsEnabled ? InstanceUpgradeItemAction.KeepLocalUnknown : InstanceUpgradeItemAction.KeepCompatible))
+                        : InstanceUpgradeItemAction.KeepCompatible,
+                    Reason: localReason ?? (f.Type == ModContentType.Mod
+                        ? "Локальный файл (нет на Modrinth/CurseForge)"
+                        : "Локальный пак оставлен без изменений"),
+                    IconUrl: db?.IconUrl));
+                continue;
+            }
+
+            var key = $"{f.Type}:{db.Platform}:{db.ProjectId}:{f.FileName}";
+            fileMetaByKey[key] = (f.FullPath, f.FileName, f.Type, f.IsEnabled, db);
+            displayNameByKey[key] = displayName;
+            identifiable.Add((key, f.FullPath, f.FileName, f.Type, f.IsEnabled, db));
+        }
+
+        var doneCount = 0;
+        using var gate = new SemaphoreSlim(6, 6);
+        await Task.WhenAll(identifiable.Select(async item =>
+        {
+            await gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var loaderFilter = item.Type == ModContentType.Mod && targetLoaderType != ModLoaderType.Vanilla
+                    ? (ModLoaderType?)targetLoaderType
+                    : null;
+
+                var versions = await GetVersionsAsync(
+                    item.DbItem.Platform,
+                    item.DbItem.ProjectId!,
+                    targetMinecraftVersion,
+                    loaderFilter,
+                    item.Type,
+                    ct).ConfigureAwait(false);
+
+                // For shaders/resourcepacks, if exact MC version has no tag, check universal/all versions and keep existing if fine
+                var ordered = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(versions);
+                candidatesByKey[item.Key] = ordered;
+
+                var cur = Interlocked.Increment(ref doneCount);
+                statusProgress?.Report($"Проверка совместимости ({cur}/{identifiable.Count}): {displayNameByKey[item.Key]}...");
+            }
+            catch
+            {
+                candidatesByKey[item.Key] = [];
+            }
+            finally
+            {
+                gate.Release();
+            }
+        })).ConfigureAwait(false);
+
+        // 2. For Modrinth mods with explicit pinned VersionId dependencies (e.g. Iris -> Sodium), ensure pinned version is in candidate list if compatible
+        var modItems = identifiable.Where(x => x.Type == ModContentType.Mod).ToList();
+        var modKeyByProj = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var m in modItems)
+            modKeyByProj[$"{m.DbItem.Platform}:{m.DbItem.ProjectId}"] = m.Key;
+
+        var extraPinnedFetches = new List<(string TargetModKey, string PinnedVersionId)>();
+        foreach (var m in modItems)
+        {
+            if (m.DbItem.Platform != ModPlatform.Modrinth) continue;
+            if (!candidatesByKey.TryGetValue(m.Key, out var cands)) continue;
+
+            foreach (var cand in cands.Take(5))
+            {
+                foreach (var dep in cand.Dependencies)
+                {
+                    if (dep.DependencyType != ModDependencyType.Required ||
+                        string.IsNullOrWhiteSpace(dep.ProjectId) ||
+                        string.IsNullOrWhiteSpace(dep.VersionId))
+                        continue;
+
+                    if (!modKeyByProj.TryGetValue($"{ModPlatform.Modrinth}:{dep.ProjectId}", out var targetKey))
+                        continue;
+
+                    if (candidatesByKey.TryGetValue(targetKey, out var targetCands) &&
+                        !targetCands.Any(v => string.Equals(v.VersionId, dep.VersionId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        extraPinnedFetches.Add((targetKey, dep.VersionId));
+                    }
+                }
+            }
+        }
+
+        foreach (var (targetKey, pinnedVid) in extraPinnedFetches.Distinct())
+        {
+            try
+            {
+                var pinned = await _modrinth.GetVersionByIdAsync(pinnedVid, ct).ConfigureAwait(false);
+                if (pinned is not null &&
+                    pinned.GameVersions.Contains(targetMinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
+                    (targetLoaderType == ModLoaderType.Vanilla || pinned.Loaders.Count == 0 || pinned.Loaders.Contains(targetLoaderType)))
+                {
+                    if (candidatesByKey.TryGetValue(targetKey, out var list) &&
+                        !list.Any(v => string.Equals(v.VersionId, pinned.VersionId, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        list.Add(pinned);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore transient pin fetch failure
+            }
+        }
+
+        // 3. Run metadata constraint solver across all mods (resolves Sodium <-> Iris pins & Sodium <-> Indium incompatibilities!)
+        statusProgress?.Report("Разрешение зависимостей и конфликтов версий...");
+        var modCandidatesReadOnly = modItems.ToDictionary(
+            m => m.Key,
+            m => (IReadOnlyList<ModVersionFile>)(candidatesByKey.TryGetValue(m.Key, out var list) ? list : []),
+            StringComparer.OrdinalIgnoreCase);
+
+        var resolvedMods = ModUpgradeConflictResolver.ResolveMetadataConstraints(
+            modCandidatesReadOnly,
+            displayNameByKey,
+            conflictResolutions);
+
+        // Build plan items for Mods
+        var activeModProjects = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var requiredDepQueue = new List<(ModPlatform Platform, ModDependencyRef Dep, string RequiredBy)>();
+
+        foreach (var m in modItems)
+        {
+            var displayName = displayNameByKey[m.Key];
+            var db = m.DbItem;
+            var res = resolvedMods[m.Key];
+            activeModProjects.Add($"{db.Platform}:{db.ProjectId}");
+
+            if (res.MarkedIncompatible)
+            {
+                planItems.Add(new InstanceUpgradePlanItem(
+                    ModContentType.Mod,
+                    db.Platform,
+                    db.ProjectId,
+                    displayName,
+                    m.FileName,
+                    m.FullPath,
+                    db.VersionNumber,
+                    null,
+                    InstanceUpgradeItemAction.DisableIncompatible,
+                    res.ResolutionNote ?? $"Несовместим с другими модами на MC {targetMinecraftVersion}",
+                    db.IconUrl));
+                continue;
+            }
+
+            if (res.SelectedVersion is null)
+            {
+                planItems.Add(new InstanceUpgradePlanItem(
+                    ModContentType.Mod,
+                    db.Platform,
+                    db.ProjectId,
+                    displayName,
+                    m.FileName,
+                    m.FullPath,
+                    db.VersionNumber,
+                    null,
+                    m.IsEnabled ? InstanceUpgradeItemAction.DisableIncompatible : InstanceUpgradeItemAction.KeepCompatible,
+                    m.IsEnabled
+                        ? $"Нет версии под MC {targetMinecraftVersion} ({targetLoaderType})"
+                        : "Уже отключён (нет версии под новую MC)",
+                    db.IconUrl));
+                continue;
+            }
+
+            var targetVer = res.SelectedVersion;
+            var alreadySame =
+                (!string.IsNullOrWhiteSpace(db.VersionId) && string.Equals(db.VersionId, targetVer.VersionId, StringComparison.OrdinalIgnoreCase)) ||
+                (!string.IsNullOrWhiteSpace(db.Sha512) && !string.IsNullOrWhiteSpace(targetVer.Sha512) && string.Equals(db.Sha512, targetVer.Sha512, StringComparison.OrdinalIgnoreCase));
+
+            if (!targetVer.AllowDistribution || string.IsNullOrWhiteSpace(targetVer.DownloadUrl))
+            {
+                planItems.Add(new InstanceUpgradePlanItem(
+                    ModContentType.Mod,
+                    db.Platform,
+                    db.ProjectId,
+                    displayName,
+                    m.FileName,
+                    m.FullPath,
+                    db.VersionNumber,
+                    targetVer,
+                    InstanceUpgradeItemAction.ManualBlocked,
+                    "Автор запретил автоскачивание через CurseForge API",
+                    db.IconUrl));
+                continue;
+            }
+
+            // Collect required dependencies of upgraded mod
+            if (m.IsEnabled)
+            {
+                foreach (var dep in targetVer.Dependencies)
+                {
+                    if (dep.DependencyType == ModDependencyType.Required && !string.IsNullOrWhiteSpace(dep.ProjectId))
+                        requiredDepQueue.Add((db.Platform, dep, displayName));
+                }
+            }
+
+            planItems.Add(new InstanceUpgradePlanItem(
+                ModContentType.Mod,
+                db.Platform,
+                db.ProjectId,
+                displayName,
+                m.FileName,
+                m.FullPath,
+                db.VersionNumber,
+                targetVer,
+                alreadySame ? InstanceUpgradeItemAction.KeepCompatible : InstanceUpgradeItemAction.Upgrade,
+                alreadySame
+                    ? "Уже совместим с целевой версией"
+                    : (res.ResolutionNote ?? $"Обновление до {targetVer.VersionNumber}"),
+                db.IconUrl));
+        }
+
+        // 4. Resolve missing required dependencies on target MC version (e.g. Fabric API / Cloth Config / YACL)
+        var addedDepProjects = new HashSet<string>(activeModProjects, StringComparer.OrdinalIgnoreCase);
+        foreach (var (platform, dep, requiredBy) in requiredDepQueue)
+        {
+            var depKey = $"{platform}:{dep.ProjectId}";
+            if (!addedDepProjects.Add(depKey))
+                continue;
+
+            try
+            {
+                IModPlatformClient provider = platform == ModPlatform.CurseForge ? _curseForge : _modrinth;
+                var depProj = await provider.GetProjectAsync(dep.ProjectId, ct).ConfigureAwait(false);
+                if (depProj is null)
+                    continue;
+
+                ModVersionFile? depVer = null;
+                if (platform == ModPlatform.Modrinth && !string.IsNullOrWhiteSpace(dep.VersionId))
+                {
+                    var exact = await _modrinth.GetVersionByIdAsync(dep.VersionId, ct).ConfigureAwait(false);
+                    if (exact is not null &&
+                        exact.GameVersions.Contains(targetMinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
+                        (targetLoaderType == ModLoaderType.Vanilla || exact.Loaders.Count == 0 || exact.Loaders.Contains(targetLoaderType)))
+                    {
+                        depVer = exact;
+                    }
+                }
+
+                if (depVer is null)
+                {
+                    var loaderFilter = targetLoaderType == ModLoaderType.Vanilla ? (ModLoaderType?)null : targetLoaderType;
+                    var depVersions = await provider.GetVersionsAsync(dep.ProjectId, targetMinecraftVersion, loaderFilter, ModContentType.Mod, ct).ConfigureAwait(false);
+                    depVer = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(depVersions).FirstOrDefault();
+                }
+
+                if (depVer is null)
+                    continue;
+
+                var blocked = !depVer.AllowDistribution || string.IsNullOrWhiteSpace(depVer.DownloadUrl);
+                planItems.Add(new InstanceUpgradePlanItem(
+                    ModContentType.Mod,
+                    platform,
+                    dep.ProjectId,
+                    depProj.Title,
+                    depVer.FileName,
+                    null,
+                    null,
+                    depVer,
+                    blocked ? InstanceUpgradeItemAction.ManualBlocked : InstanceUpgradeItemAction.InstallDependency,
+                    blocked
+                        ? $"Требуется для {requiredBy} (ручная загрузка CurseForge)"
+                        : $"Обязательная зависимость для {requiredBy}",
+                    depProj.IconUrl));
+            }
+            catch
+            {
+                // Non-critical dependency lookup failure
+            }
+        }
+
+        // 5. ResourcePacks & ShaderPacks upgrades (non-destructive: if no new version exists, keep existing pack intact)
+        foreach (var p in identifiable.Where(x => x.Type is ModContentType.ResourcePack or ModContentType.ShaderPack))
+        {
+            var displayName = displayNameByKey[p.Key];
+            var db = p.DbItem;
+            var best = candidatesByKey.TryGetValue(p.Key, out var list) ? list.FirstOrDefault() : null;
+            if (best is null)
+            {
+                planItems.Add(new InstanceUpgradePlanItem(
+                    p.Type, db.Platform, db.ProjectId, displayName, p.FileName, p.FullPath, db.VersionNumber,
+                    null, InstanceUpgradeItemAction.KeepCompatible,
+                    "Оставлен без изменений (совместим)", db.IconUrl));
+                continue;
+            }
+
+            var same = !string.IsNullOrWhiteSpace(db.VersionId) && string.Equals(db.VersionId, best.VersionId, StringComparison.OrdinalIgnoreCase);
+            if (!best.AllowDistribution || string.IsNullOrWhiteSpace(best.DownloadUrl))
+            {
+                planItems.Add(new InstanceUpgradePlanItem(
+                    p.Type, db.Platform, db.ProjectId, displayName, p.FileName, p.FullPath, db.VersionNumber,
+                    best, InstanceUpgradeItemAction.KeepCompatible,
+                    "Оставлен текущий файл", db.IconUrl));
+                continue;
+            }
+
+            planItems.Add(new InstanceUpgradePlanItem(
+                p.Type, db.Platform, db.ProjectId, displayName, p.FileName, p.FullPath, db.VersionNumber,
+                best, same ? InstanceUpgradeItemAction.KeepCompatible : InstanceUpgradeItemAction.Upgrade,
+                same ? "Уже актуальная версия" : $"Обновление до {best.VersionNumber}", db.IconUrl));
+        }
+
+        planItems.AddRange(localUnknownItems);
+
+        // Sort so actionable changes appear at top (Upgrade -> InstallDependency -> DisableIncompatible -> ManualBlocked -> Keep)
+        var orderedPlan = planItems
+            .OrderBy(i => i.Action switch
+            {
+                InstanceUpgradeItemAction.Upgrade => 0,
+                InstanceUpgradeItemAction.InstallDependency => 1,
+                InstanceUpgradeItemAction.DisableIncompatible => 2,
+                InstanceUpgradeItemAction.ManualBlocked => 3,
+                InstanceUpgradeItemAction.KeepLocalUnknown => 4,
+                _ => 5
+            })
+            .ThenBy(i => i.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return new InstanceUpgradePlan(
+            instance.MinecraftVersion,
+            instance.LoaderType,
+            targetMinecraftVersion,
+            targetLoaderType,
+            targetLoaderVersion,
+            orderedPlan,
+            conflictResolutions);
+    }
+
+    public async Task<InstanceUpgradeResult> ExecuteInstanceUpgradeAsync(
+        Instance instance,
+        InstanceUpgradePlan plan,
+        bool autoDisableIncompatible = true,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+        ArgumentNullException.ThrowIfNull(plan);
+
+        var warnings = new List<string>();
+        var blocked = new List<BlockedCurseForgeDownload>();
+        var upgradedCount = 0;
+        var installedDepsCount = 0;
+        var disabledCount = 0;
+        var skippedCount = 0;
+
+        // 1. Download all planned Upgrade / InstallDependency items to the shared asset pool first
+        var toDownload = plan.Items
+            .Where(i => i.Action is InstanceUpgradeItemAction.Upgrade or InstanceUpgradeItemAction.InstallDependency && i.TargetVersion is not null)
+            .ToList();
+
+        var stagedDownloads = new List<(InstanceUpgradePlanItem Item, ModVersionFile Version, PooledAssetInfo Asset)>();
+        for (var i = 0; i < toDownload.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var item = toDownload[i];
+            var ver = item.TargetVersion!;
+            if (!ver.AllowDistribution || string.IsNullOrWhiteSpace(ver.DownloadUrl))
+            {
+                skippedCount++;
+                continue;
+            }
+
+            statusProgress?.Report($"Скачивание {i + 1}/{toDownload.Count}: {item.DisplayName} ({ver.VersionNumber})...");
+            try
+            {
+                var headers = item.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
+                var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                    ver.DownloadUrl,
+                    ver.Sha512,
+                    ver.Sha1,
+                    ver.FileName,
+                    headers,
+                    null,
+                    ct).ConfigureAwait(false);
+                stagedDownloads.Add((item, ver, pooled));
+            }
+            catch (HttpRequestException ex) when (item.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
+            {
+                blocked.Add(new BlockedCurseForgeDownload(
+                    item.ProjectId ?? string.Empty,
+                    item.DisplayName,
+                    ver.FileName,
+                    ver.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{item.ProjectId}",
+                    item.ContentType,
+                    item.IconUrl,
+                    ver.VersionId,
+                    ver.VersionNumber,
+                    ver.Dependencies));
+                warnings.Add($"{item.DisplayName}: CurseForge ограничил прямое скачивание (HTTP 403).");
+            }
+            catch (Exception ex)
+            {
+                skippedCount++;
+                warnings.Add($"{item.DisplayName}: ошибка загрузки ({ex.Message}).");
+            }
+        }
+
+        // 2. Apply all downloaded files into instance folders + update SQLite
+        for (var idx = 0; idx < stagedDownloads.Count; idx++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var (item, ver, pooled) = stagedDownloads[idx];
+            var targetDir = !string.IsNullOrWhiteSpace(item.InstalledFullPath)
+                ? (Path.GetDirectoryName(item.InstalledFullPath) ?? GetContentSubDirectory(instance, item.ContentType))
+                : GetContentSubDirectory(instance, item.ContentType);
+            Directory.CreateDirectory(targetDir);
+
+            var wasDisabled = !string.IsNullOrWhiteSpace(item.InstalledFileName) &&
+                              item.InstalledFileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
+            var newFileName = wasDisabled ? ver.FileName + ".disabled" : ver.FileName;
+            var newDestPath = Path.Combine(targetDir, newFileName);
+
+            _fileLink.LinkOrCopy(pooled.PoolPath, newDestPath);
+
+            if (!string.IsNullOrWhiteSpace(item.InstalledFullPath) &&
+                !string.Equals(Path.GetFullPath(item.InstalledFullPath), Path.GetFullPath(newDestPath), StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(item.InstalledFullPath))
+            {
+                try { File.Delete(item.InstalledFullPath); } catch { /* ignore */ }
+            }
+
+            if (!string.IsNullOrWhiteSpace(item.InstalledFileName))
+                await _modRepository.DeleteByFileNameAsync(instance.Id, item.InstalledFileName, ct).ConfigureAwait(false);
+
+            await _modRepository.UpsertAsync(new ModItem
+            {
+                InstanceId = instance.Id,
+                FileName = newFileName,
+                IsEnabled = !wasDisabled,
+                DisplayName = item.DisplayName,
+                VersionNumber = ver.VersionNumber,
+                ContentType = item.ContentType,
+                Platform = item.Platform,
+                ProjectId = item.ProjectId,
+                VersionId = ver.VersionId,
+                IconUrl = item.IconUrl,
+                Sha1 = pooled.Sha1,
+                Sha512 = pooled.Sha512,
+                Murmur2 = pooled.Murmur2,
+                Dependencies = ver.Dependencies.ToList(),
+                InstalledAt = DateTimeOffset.UtcNow
+            }, ct).ConfigureAwait(false);
+
+            if (item.Action == InstanceUpgradeItemAction.InstallDependency)
+                installedDepsCount++;
+            else
+                upgradedCount++;
+        }
+
+        // 3. Collect ManualBlocked items for caller awareness
+        foreach (var item in plan.Items.Where(i => i.Action == InstanceUpgradeItemAction.ManualBlocked && i.TargetVersion is not null))
+        {
+            var ver = item.TargetVersion!;
+            blocked.Add(new BlockedCurseForgeDownload(
+                item.ProjectId ?? string.Empty,
+                item.DisplayName,
+                ver.FileName,
+                ver.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{item.ProjectId}",
+                item.ContentType,
+                item.IconUrl,
+                ver.VersionId,
+                ver.VersionNumber,
+                ver.Dependencies));
+        }
+
+        // 4. Auto-disable incompatible mods (.jar -> .jar.disabled) so game launches without crash
+        if (autoDisableIncompatible)
+        {
+            foreach (var item in plan.Items.Where(i =>
+                i.Action == InstanceUpgradeItemAction.DisableIncompatible &&
+                i.ContentType == ModContentType.Mod &&
+                !string.IsNullOrWhiteSpace(i.InstalledFullPath) &&
+                File.Exists(i.InstalledFullPath)))
+            {
+                var src = item.InstalledFullPath!;
+                if (src.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var dst = src + ".disabled";
+                try
+                {
+                    File.Move(src, dst, overwrite: true);
+                    await _modRepository.DeleteByFileNameAsync(instance.Id, item.InstalledFileName, ct).ConfigureAwait(false);
+                    await _modRepository.UpsertAsync(new ModItem
+                    {
+                        InstanceId = instance.Id,
+                        FileName = Path.GetFileName(dst),
+                        IsEnabled = false,
+                        DisplayName = item.DisplayName,
+                        VersionNumber = item.CurrentVersionNumber,
+                        ContentType = ModContentType.Mod,
+                        Platform = item.Platform,
+                        ProjectId = item.ProjectId,
+                        IconUrl = item.IconUrl,
+                        InstalledAt = DateTimeOffset.UtcNow
+                    }, ct).ConfigureAwait(false);
+                    disabledCount++;
+                }
+                catch (Exception ex)
+                {
+                    warnings.Add($"Не удалось отключить {item.DisplayName}: {ex.Message}");
+                }
+            }
+        }
+
+        // 5. Update instance version & loader metadata BEFORE running full Fabric compatibility alignment
+        instance.MinecraftVersion = plan.TargetMinecraftVersion;
+        instance.LoaderType = plan.TargetLoaderType;
+        instance.LoaderVersion = plan.TargetLoaderType == ModLoaderType.Vanilla ? null : plan.TargetLoaderVersion;
+
+        await _instanceRepository.UpsertInstanceAsync(instance, ct).ConfigureAwait(false);
+
+        // 6. Full-instance Fabric JAR SemVer verification & two-way conflict alignment (checks ALL enabled mods: upgraded + kept + local!)
+        if (plan.TargetLoaderType == ModLoaderType.Fabric)
+        {
+            statusProgress?.Report("Полная проверка совместимости fabric.mod.json (Sodium / Iris / Sodium Extra и др.)...");
+            var compatFix = await VerifyAndFixModCompatibilityCoreAsync(
+                instance,
+                runRemoteIdentify: false,
+                autoDisableUnresolvable: autoDisableIncompatible,
+                statusProgress,
+                ct).ConfigureAwait(false);
+
+            upgradedCount += compatFix.FixedModsCount;
+            disabledCount += compatFix.DisabledModsCount;
+            warnings.AddRange(compatFix.Changes);
+            warnings.AddRange(compatFix.RemainingWarnings);
+        }
+
+        await _instanceRepository.UpsertInstanceAsync(instance, ct).ConfigureAwait(false);
+        await _manifestService.SaveAsync(instance, null, ct).ConfigureAwait(false);
+
+        statusProgress?.Report($"Готово! Обновлено модов: {upgradedCount}, зависимостей: {installedDepsCount}, отключено несовместимых: {disabledCount}.");
+        return new InstanceUpgradeResult(upgradedCount, installedDepsCount, disabledCount, skippedCount, warnings, blocked);
+    }
+
+    public Task<ModCompatibilityFixResult> VerifyAndFixModCompatibilityAsync(
+        Instance instance,
+        bool autoDisableUnresolvable = true,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default) =>
+        VerifyAndFixModCompatibilityCoreAsync(instance, runRemoteIdentify: true, autoDisableUnresolvable, statusProgress, ct);
+
+    private sealed class LiveFabricModSlot
+    {
+        public required string FullPath { get; set; }
+        public required string FileName { get; set; }
+        public required string DisplayName { get; set; }
+        public required ModPlatform Platform { get; set; }
+        public string? ProjectId { get; set; }
+        public string? VersionId { get; set; }
+        public string? VersionNumber { get; set; }
+        public string? IconUrl { get; set; }
+        public ModUpgradeConflictResolver.FabricJarConstraints? Constraints { get; set; }
+        public bool IsDisabled { get; set; }
+        public bool Modified { get; set; }
+        public ModVersionFile? NewVersion { get; set; }
+        public PooledAssetInfo? NewAsset { get; set; }
+    }
+
+    /// <summary>
+    /// Full-instance Fabric mod compatibility verifier & two-way solver.
+    /// Reads fabric.mod.json (including provides, conflicts, breaks, and embedded META-INF/jars) for EVERY enabled mod,
+    /// checks minecraft/fabricloader/depends/breaks, and resolves conflicts from either side (e.g. aligning Sodium ↔ Iris ↔ Sodium Extra).
+    /// </summary>
+    private async Task<ModCompatibilityFixResult> VerifyAndFixModCompatibilityCoreAsync(
+        Instance instance,
+        bool runRemoteIdentify,
+        bool autoDisableUnresolvable,
+        IProgress<string>? statusProgress,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(instance);
+
+        if (instance.LoaderType != ModLoaderType.Fabric)
+            return new ModCompatibilityFixResult(0, 0, 0, false, [], []);
+
+        if (runRemoteIdentify)
+        {
+            statusProgress?.Report("Определение метаданных установленных модов...");
+            try
+            {
+                await CheckUpdatesAndEnrichIconsAsync(instance, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Continue with already-stored DB metadata
+            }
+        }
+
+        var gameDir = _pathService.GetInstanceGameDirectory(instance.EffectiveFolderKey);
+        var modsDir = Path.Combine(gameDir, "mods");
+        if (!Directory.Exists(modsDir))
+            return new ModCompatibilityFixResult(0, 0, 0, false, [], []);
+
+        var dbMods = await _modRepository.GetByInstanceAsync(instance.Id, ct).ConfigureAwait(false);
+        var dbByBase = new Dictionary<string, ModItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in dbMods)
+        {
+            var baseKey = NormalizeBaseFileName(item.FileName);
+            if (!dbByBase.ContainsKey(baseKey) || item.Platform != ModPlatform.Local)
+                dbByBase[baseKey] = item;
+        }
+
+        var slots = new List<LiveFabricModSlot>();
+        foreach (var jarPath in Directory.EnumerateFiles(modsDir, "*.jar"))
+        {
+            var fileName = Path.GetFileName(jarPath);
+            var baseKey = NormalizeBaseFileName(fileName);
+            dbByBase.TryGetValue(baseKey, out var db);
+            var constraints = ModUpgradeConflictResolver.TryReadFabricJarConstraints(jarPath);
+            slots.Add(new LiveFabricModSlot
+            {
+                FullPath = jarPath,
+                FileName = fileName,
+                DisplayName = !string.IsNullOrWhiteSpace(db?.DisplayName) ? db.DisplayName : (constraints?.ModId ?? StripExtension(fileName)),
+                Platform = db?.Platform ?? ModPlatform.Local,
+                ProjectId = db?.ProjectId,
+                VersionId = db?.VersionId,
+                VersionNumber = db?.VersionNumber ?? constraints?.Version,
+                IconUrl = db?.IconUrl,
+                Constraints = constraints
+            });
+        }
+
+        if (slots.Count == 0)
+            return new ModCompatibilityFixResult(0, 0, 0, false, [], []);
+
+        var changes = new List<string>();
+        var remainingWarnings = new List<string>();
+        var candidateCache = new Dictionary<string, List<ModVersionFile>>(StringComparer.OrdinalIgnoreCase);
+        var jarConstraintCache = new Dictionary<string, (PooledAssetInfo Asset, ModUpgradeConflictResolver.FabricJarConstraints Constraints)>(StringComparer.OrdinalIgnoreCase);
+        var triedSwitches = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        var loaderAdjusted = false;
+        var effectiveLoaderVersion = instance.LoaderVersion;
+
+        List<ModUpgradeConflictResolver.FabricConstraintViolation> GetCurrentViolations(string? loaderVer)
+        {
+            var excluded = new HashSet<int>();
+            var list = new List<ModUpgradeConflictResolver.FabricJarConstraints?>(slots.Count);
+            for (var i = 0; i < slots.Count; i++)
+            {
+                if (slots[i].IsDisabled)
+                    excluded.Add(i);
+                list.Add(slots[i].Constraints);
+            }
+            return ModUpgradeConflictResolver.ValidateFabricModSet(list, instance.MinecraftVersion, loaderVer, excluded);
+        }
+
+        var initialViolations = GetCurrentViolations(effectiveLoaderVersion);
+        var issuesFound = initialViolations.Count;
+        if (issuesFound == 0)
+            return new ModCompatibilityFixResult(0, 0, 0, false, [], []);
+
+        async Task<List<ModVersionFile>> GetCandidatesForSlotAsync(LiveFabricModSlot slot)
+        {
+            if (string.IsNullOrWhiteSpace(slot.ProjectId) || slot.Platform == ModPlatform.Local)
+                return [];
+
+            var cacheKey = $"{slot.Platform}:{slot.ProjectId}";
+            if (candidateCache.TryGetValue(cacheKey, out var cached))
+                return cached;
+
+            try
+            {
+                var vers = await GetVersionsAsync(
+                    slot.Platform,
+                    slot.ProjectId,
+                    instance.MinecraftVersion,
+                    ModLoaderType.Fabric,
+                    ModContentType.Mod,
+                    ct).ConfigureAwait(false);
+                var ordered = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(vers);
+                candidateCache[cacheKey] = ordered;
+                return ordered;
+            }
+            catch
+            {
+                candidateCache[cacheKey] = [];
+                return [];
+            }
+        }
+
+        async Task<(PooledAssetInfo Asset, ModUpgradeConflictResolver.FabricJarConstraints Constraints)?> DownloadAndReadCandidateAsync(
+            LiveFabricModSlot slot,
+            ModVersionFile cand)
+        {
+            if (!cand.AllowDistribution || string.IsNullOrWhiteSpace(cand.DownloadUrl))
+                return null;
+
+            var key = $"{slot.Platform}:{slot.ProjectId}:{cand.VersionId}";
+            if (jarConstraintCache.TryGetValue(key, out var cached))
+                return cached;
+
+            try
+            {
+                var headers = slot.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
+                var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                    cand.DownloadUrl, cand.Sha512, cand.Sha1, cand.FileName, headers, null, ct).ConfigureAwait(false);
+                var parsed = ModUpgradeConflictResolver.TryReadFabricJarConstraints(pooled.PoolPath);
+                if (parsed is null)
+                    return null;
+
+                var entry = (pooled, parsed);
+                jarConstraintCache[key] = entry;
+                return entry;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        async Task<bool> TrySwitchSlotToResolveAsync(
+            int slotIdx,
+            Func<ModUpgradeConflictResolver.FabricJarConstraints, bool> satisfiesImmediateNeed,
+            int currentHardViolations,
+            bool allowTemporaryDepMismatchWhenFixingBreaks,
+            string reasonLabel)
+        {
+            var slot = slots[slotIdx];
+            var candidates = await GetCandidatesForSlotAsync(slot).ConfigureAwait(false);
+            if (candidates.Count == 0)
+                return false;
+
+            var origConstraints = slot.Constraints;
+            var origVersionId = slot.VersionId;
+            var origVersionNumber = slot.VersionNumber;
+
+            ModVersionFile? bestCand = null;
+            PooledAssetInfo? bestAsset = null;
+            ModUpgradeConflictResolver.FabricJarConstraints? bestConstraints = null;
+            var bestScore = int.MaxValue;
+
+            foreach (var cand in candidates.Take(16))
+            {
+                if (!string.IsNullOrWhiteSpace(origVersionId) &&
+                    string.Equals(cand.VersionId, origVersionId, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var switchKey = $"{slotIdx}:{cand.VersionId}";
+                if (triedSwitches.Contains(switchKey))
+                    continue;
+
+                var loaded = await DownloadAndReadCandidateAsync(slot, cand).ConfigureAwait(false);
+                if (loaded is null)
+                    continue;
+
+                var (asset, info) = loaded.Value;
+                if (!satisfiesImmediateNeed(info))
+                    continue;
+
+                // Evaluate candidate against the ENTIRE mod set!
+                slot.Constraints = info;
+                var nextViolations = GetCurrentViolations(effectiveLoaderVersion);
+                var nextMcErrors = nextViolations.Count(v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.MinecraftVersionMismatch);
+                var nextBreakErrors = nextViolations.Count(v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModBreaksConflict);
+                var nextDepErrors = nextViolations.Count(v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModDependencyVersionMismatch);
+                slot.Constraints = origConstraints;
+
+                // Never introduce a new Minecraft mismatch
+                if (nextMcErrors > 0 && info.Depends.TryGetValue("minecraft", out var mp) &&
+                    !ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(instance.MinecraftVersion, mp))
+                    continue;
+
+                // Weight: MC mismatch (1000) > Breaks (100) > Dep mismatch (10)
+                var score = nextMcErrors * 1000 + nextBreakErrors * 100 + nextDepErrors * 10;
+                var totalNext = nextMcErrors + nextBreakErrors + nextDepErrors;
+
+                // Accept if strictly fewer violations OR if fixing a Breaks conflict with 0 remaining breaks (so next pass aligns add-ons like Sodium Extra)
+                var acceptable = totalNext < currentHardViolations ||
+                                 (allowTemporaryDepMismatchWhenFixingBreaks && nextBreakErrors == 0 && nextMcErrors == 0);
+
+                if (acceptable && score < bestScore)
+                {
+                    bestScore = score;
+                    bestCand = cand;
+                    bestAsset = asset;
+                    bestConstraints = info;
+                    if (score == 0)
+                        break; // Perfect 0-conflict match found!
+                }
+            }
+
+            if (bestCand is null || bestAsset is null || bestConstraints is null)
+                return false;
+
+            if (!string.IsNullOrWhiteSpace(origVersionId))
+                triedSwitches.Add($"{slotIdx}:{origVersionId}");
+            triedSwitches.Add($"{slotIdx}:{bestCand.VersionId}");
+            slot.Constraints = bestConstraints;
+            slot.VersionId = bestCand.VersionId;
+            slot.VersionNumber = bestCand.VersionNumber;
+            slot.NewVersion = bestCand;
+            slot.NewAsset = bestAsset;
+            slot.Modified = true;
+            changes.Add($"{slot.DisplayName}: подобрана совместимая версия {bestCand.VersionNumber} ({reasonLabel}).");
+            return true;
+        }
+
+        // Iterative fixed-point two-way solver (up to 16 passes)
+        for (var pass = 0; pass < 16; pass++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var violations = GetCurrentViolations(effectiveLoaderVersion);
+            if (violations.Count == 0)
+                break;
+
+            // 1. Handle Fabric Loader version mismatch first (just switch loader to Latest stable by clearing pinned old version)
+            var loaderErr = violations.FirstOrDefault(v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.LoaderVersionMismatch);
+            if (loaderErr is not null && !string.IsNullOrWhiteSpace(effectiveLoaderVersion))
+            {
+                changes.Add($"Fabric Loader обновлён с {effectiveLoaderVersion} на актуальную стабильную версию (требует {slots[loaderErr.SourceIndex].DisplayName}: {string.Join(" || ", loaderErr.Predicates)}).");
+                effectiveLoaderVersion = null;
+                instance.LoaderVersion = null;
+                loaderAdjusted = true;
+                continue;
+            }
+
+            var hardViolations = violations.Where(v => v.Kind != ModUpgradeConflictResolver.FabricViolationKind.LoaderVersionMismatch).ToList();
+            if (hardViolations.Count == 0)
+                break;
+
+            var currentHardCount = hardViolations.Count;
+
+            // Pick highest-priority violation: Minecraft mismatch -> Breaks -> Dependency mismatch
+            var v = hardViolations.FirstOrDefault(x => x.Kind == ModUpgradeConflictResolver.FabricViolationKind.MinecraftVersionMismatch)
+                    ?? hardViolations.FirstOrDefault(x => x.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModBreaksConflict)
+                    ?? hardViolations[0];
+
+            var resolvedStep = false;
+
+            if (v.Kind == ModUpgradeConflictResolver.FabricViolationKind.MinecraftVersionMismatch)
+            {
+                var src = slots[v.SourceIndex];
+                statusProgress?.Report($"Подбор версии {src.DisplayName} для MC {instance.MinecraftVersion}...");
+                resolvedStep = await TrySwitchSlotToResolveAsync(
+                    v.SourceIndex,
+                    info => !info.Depends.TryGetValue("minecraft", out var mp) ||
+                            ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(instance.MinecraftVersion, mp),
+                    currentHardCount,
+                    allowTemporaryDepMismatchWhenFixingBreaks: false,
+                    $"совместимость с MC {instance.MinecraftVersion}").ConfigureAwait(false);
+
+                if (!resolvedStep && autoDisableUnresolvable)
+                {
+                    src.IsDisabled = true;
+                    changes.Add($"{src.DisplayName}: отключён (.jar.disabled) — нет сборки под MC {instance.MinecraftVersion}.");
+                    resolvedStep = true;
+                }
+            }
+            else if (v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModBreaksConflict && v.TargetIndex >= 0)
+            {
+                var src = slots[v.SourceIndex];
+                var dst = slots[v.TargetIndex];
+                statusProgress?.Report($"Разрешение конфликта {src.DisplayName} ↔ {dst.DisplayName}...");
+
+                // Step 1: Try upgrading/switching target (e.g. newer Iris that Sodium doesn't break)
+                resolvedStep = await TrySwitchSlotToResolveAsync(
+                    v.TargetIndex,
+                    info => !ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(info.Version, v.Predicates),
+                    currentHardCount,
+                    allowTemporaryDepMismatchWhenFixingBreaks: true,
+                    $"совместимость с {src.DisplayName}").ConfigureAwait(false);
+
+                // Step 2: If target has no compatible version (e.g. Iris 1.11.4 is latest on MC 26.2), step source (Sodium 0.9.4 -> 0.9.2) to a build that does NOT break target!
+                if (!resolvedStep)
+                {
+                    resolvedStep = await TrySwitchSlotToResolveAsync(
+                        v.SourceIndex,
+                        info => !info.Breaks.TryGetValue(v.TargetModId, out var bp) ||
+                                !ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(v.ActualVersion, bp),
+                        currentHardCount,
+                        allowTemporaryDepMismatchWhenFixingBreaks: true,
+                        $"совместимость с {dst.DisplayName}").ConfigureAwait(false);
+                }
+
+                // Step 3: If structurally incompatible (e.g. Sodium 0.6+ vs Indium), disable the lower-priority mod
+                if (!resolvedStep && autoDisableUnresolvable)
+                {
+                    var srcPrio = ModUpgradeConflictResolver.GetModKeepPriority(src.Constraints?.ModId);
+                    var dstPrio = ModUpgradeConflictResolver.GetModKeepPriority(dst.Constraints?.ModId);
+                    var disableIdx = dstPrio <= srcPrio ? v.TargetIndex : v.SourceIndex;
+                    var keptIdx = disableIdx == v.TargetIndex ? v.SourceIndex : v.TargetIndex;
+                    slots[disableIdx].IsDisabled = true;
+                    changes.Add($"{slots[disableIdx].DisplayName}: отключён (.jar.disabled) из-за несовместимости с {slots[keptIdx].DisplayName}.");
+                    resolvedStep = true;
+                }
+            }
+            else if (v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModDependencyVersionMismatch && v.TargetIndex >= 0)
+            {
+                var src = slots[v.SourceIndex];
+                var dst = slots[v.TargetIndex];
+                statusProgress?.Report($"Выравнивание версий {src.DisplayName} ↔ {dst.DisplayName}...");
+
+                // Step 1: Try adjusting Target (e.g. Sodium 0.9.3 -> 0.9.4 on MC 26.3, which satisfies both Iris >=0.9.3- and Sodium Extra =0.9.4!)
+                resolvedStep = await TrySwitchSlotToResolveAsync(
+                    v.TargetIndex,
+                    info => ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(info.Version, v.Predicates),
+                    currentHardCount,
+                    allowTemporaryDepMismatchWhenFixingBreaks: false,
+                    $"требуется для {src.DisplayName}").ConfigureAwait(false);
+
+                // Step 2: If Target cannot move without breaking another mod (e.g. Sodium pinned to 0.9.2 for Iris on MC 26.2), adjust Source (Sodium Extra 0.9.6 -> 0.9.5)!
+                if (!resolvedStep)
+                {
+                    resolvedStep = await TrySwitchSlotToResolveAsync(
+                        v.SourceIndex,
+                        info => !info.Depends.TryGetValue(v.TargetModId, out var dp) ||
+                                ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(v.ActualVersion, dp),
+                        currentHardCount,
+                        allowTemporaryDepMismatchWhenFixingBreaks: false,
+                        $"совместимость с {dst.DisplayName} {v.ActualVersion}").ConfigureAwait(false);
+                }
+
+                // Step 3: If neither side has a compatible build, disable the dependent add-on
+                if (!resolvedStep && autoDisableUnresolvable)
+                {
+                    src.IsDisabled = true;
+                    changes.Add($"{src.DisplayName}: отключён (.jar.disabled) — требует {v.TargetModId} ({string.Join(" || ", v.Predicates)}), установлена {v.ActualVersion}.");
+                    resolvedStep = true;
+                }
+            }
+
+            if (!resolvedStep)
+                break;
+        }
+
+        // Persist all resolved file replacements & disables onto disk + SQLite
+        var fixedCount = 0;
+        var disabledCount = 0;
+
+        foreach (var slot in slots)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (slot.IsDisabled)
+            {
+                if (File.Exists(slot.FullPath) && !slot.FullPath.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase))
+                {
+                    var dst = slot.FullPath + ".disabled";
+                    try
+                    {
+                        File.Move(slot.FullPath, dst, overwrite: true);
+                        await _modRepository.DeleteByFileNameAsync(instance.Id, slot.FileName, ct).ConfigureAwait(false);
+                        await _modRepository.UpsertAsync(new ModItem
+                        {
+                            InstanceId = instance.Id,
+                            FileName = Path.GetFileName(dst),
+                            IsEnabled = false,
+                            DisplayName = slot.DisplayName,
+                            VersionNumber = slot.VersionNumber,
+                            ContentType = ModContentType.Mod,
+                            Platform = slot.Platform,
+                            ProjectId = slot.ProjectId,
+                            VersionId = slot.VersionId,
+                            IconUrl = slot.IconUrl,
+                            InstalledAt = DateTimeOffset.UtcNow
+                        }, ct).ConfigureAwait(false);
+                        disabledCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        remainingWarnings.Add($"Не удалось отключить {slot.DisplayName}: {ex.Message}");
+                    }
+                }
+                continue;
+            }
+
+            if (slot.Modified && slot.NewVersion is { } newVer && slot.NewAsset is { } newAsset)
+            {
+                var newDestPath = Path.Combine(modsDir, newVer.FileName);
+                _fileLink.LinkOrCopy(newAsset.PoolPath, newDestPath);
+
+                if (!string.Equals(Path.GetFullPath(slot.FullPath), Path.GetFullPath(newDestPath), StringComparison.OrdinalIgnoreCase) &&
+                    File.Exists(slot.FullPath))
+                {
+                    try { File.Delete(slot.FullPath); } catch { /* ignore */ }
+                }
+
+                await _modRepository.DeleteByFileNameAsync(instance.Id, slot.FileName, ct).ConfigureAwait(false);
+                await _modRepository.UpsertAsync(new ModItem
+                {
+                    InstanceId = instance.Id,
+                    FileName = newVer.FileName,
+                    IsEnabled = true,
+                    DisplayName = slot.DisplayName,
+                    VersionNumber = newVer.VersionNumber,
+                    ContentType = ModContentType.Mod,
+                    Platform = slot.Platform,
+                    ProjectId = slot.ProjectId,
+                    VersionId = newVer.VersionId,
+                    IconUrl = slot.IconUrl,
+                    Sha1 = newAsset.Sha1,
+                    Sha512 = newAsset.Sha512,
+                    Murmur2 = newAsset.Murmur2,
+                    Dependencies = newVer.Dependencies.ToList(),
+                    InstalledAt = DateTimeOffset.UtcNow
+                }, ct).ConfigureAwait(false);
+                fixedCount++;
+            }
+        }
+
+        if (loaderAdjusted)
+            await _instanceRepository.UpsertInstanceAsync(instance, ct).ConfigureAwait(false);
+
+        if (fixedCount > 0 || disabledCount > 0 || loaderAdjusted)
+            await _manifestService.SaveAsync(instance, null, ct).ConfigureAwait(false);
+
+        // Report any remaining unresolved violations clearly
+        foreach (var rem in GetCurrentViolations(effectiveLoaderVersion))
+        {
+            var srcName = slots[rem.SourceIndex].DisplayName;
+            var msg = rem.Kind switch
+            {
+                ModUpgradeConflictResolver.FabricViolationKind.MinecraftVersionMismatch =>
+                    $"Конфликт MC: {srcName} требует minecraft {string.Join(" || ", rem.Predicates)}, сборка на {instance.MinecraftVersion}.",
+                ModUpgradeConflictResolver.FabricViolationKind.ModBreaksConflict when rem.TargetIndex >= 0 =>
+                    $"Конфликт: {srcName} несовместим с {slots[rem.TargetIndex].DisplayName} ({rem.ActualVersion}).",
+                ModUpgradeConflictResolver.FabricViolationKind.ModDependencyVersionMismatch when rem.TargetIndex >= 0 =>
+                    $"Зависимость: {srcName} требует {rem.TargetModId} {string.Join(" || ", rem.Predicates)}, установлена {rem.ActualVersion}.",
+                _ => $"Предупреждение совместимости: {srcName} ({rem.TargetModId})."
+            };
+            if (!remainingWarnings.Contains(msg, StringComparer.Ordinal))
+                remainingWarnings.Add(msg);
+        }
+
+        return new ModCompatibilityFixResult(issuesFound, fixedCount, disabledCount, loaderAdjusted, changes, remainingWarnings);
     }
 
     public Task<string?> GetCachedContentIconPathAsync(string? iconUrl, string cacheKey, CancellationToken ct = default)
@@ -679,11 +1894,21 @@ public sealed class ContentCatalogService : IContentCatalogService
             var depProjId = dep.ProjectId;
             ModVersionFile? pinnedVersion = null;
 
-            // Some Modrinth dependencies specify version_id without project_id
-            if (string.IsNullOrWhiteSpace(depProjId) && !string.IsNullOrWhiteSpace(dep.VersionId) && platform == ModPlatform.Modrinth)
+            // Always honor explicit Modrinth pinned version_id (e.g. Iris Shaders -> exact compatible Sodium build)
+            if (!string.IsNullOrWhiteSpace(dep.VersionId) && platform == ModPlatform.Modrinth)
             {
-                pinnedVersion = await _modrinth.GetVersionByIdAsync(dep.VersionId, ct).ConfigureAwait(false);
-                depProjId = pinnedVersion?.ProjectId ?? string.Empty;
+                var exact = await _modrinth.GetVersionByIdAsync(dep.VersionId, ct).ConfigureAwait(false);
+                if (exact is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(depProjId))
+                        depProjId = exact.ProjectId;
+
+                    if (exact.GameVersions.Contains(targetInstance.MinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
+                        (targetInstance.LoaderType == ModLoaderType.Vanilla || exact.Loaders.Count == 0 || exact.Loaders.Contains(targetInstance.LoaderType)))
+                    {
+                        pinnedVersion = exact;
+                    }
+                }
             }
 
             if (string.IsNullOrWhiteSpace(depProjId))
@@ -706,7 +1931,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     targetInstance.LoaderType,
                     ModContentType.Mod,
                     ct).ConfigureAwait(false);
-                depVersion = vers.FirstOrDefault();
+                depVersion = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(vers).FirstOrDefault();
             }
 
             if (depVersion is null)

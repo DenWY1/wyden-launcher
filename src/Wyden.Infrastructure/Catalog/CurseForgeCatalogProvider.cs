@@ -842,6 +842,16 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
             }
         }
 
+        var releaseTypeNum = el.TryGetProperty("releaseType", out var relTypeProp) && relTypeProp.ValueKind == JsonValueKind.Number
+            ? relTypeProp.GetInt32()
+            : 1;
+        var versionType = releaseTypeNum switch
+        {
+            2 => "beta",
+            3 => "alpha",
+            _ => "release"
+        };
+
         var manualUrl = $"https://www.curseforge.com/projects/{modId}/files/{fileId}";
 
         return new ModVersionFile(
@@ -860,7 +870,8 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
             Dependencies: deps,
             PublishedAt: published,
             AllowDistribution: allowDist,
-            ManualDownloadPageUrl: manualUrl);
+            ManualDownloadPageUrl: manualUrl,
+            VersionType: versionType);
     }
 
     private static int MapClassId(ModContentType type) => type switch

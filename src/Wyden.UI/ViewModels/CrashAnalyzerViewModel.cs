@@ -18,6 +18,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
     private readonly IGameLauncher _gameLauncher;
     private readonly IPlatformDialogService _dialogService;
     private readonly Action _onOpenAiSettings;
+    private readonly Action<string>? _onOpenInstanceMods;
 
     private CrashReport? _currentReport;
     private CancellationTokenSource? _aiCts;
@@ -27,13 +28,15 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
         IAiAssistantClient aiClient,
         IGameLauncher gameLauncher,
         IPlatformDialogService dialogService,
-        Action onOpenAiSettings)
+        Action onOpenAiSettings,
+        Action<string>? onOpenInstanceMods = null)
     {
         _crashAnalyzer = crashAnalyzer;
         _aiClient = aiClient;
         _gameLauncher = gameLauncher;
         _dialogService = dialogService;
         _onOpenAiSettings = onOpenAiSettings;
+        _onOpenInstanceMods = onOpenInstanceMods;
     }
 
     public ObservableCollection<string> SuspectedMods { get; } = [];
@@ -45,6 +48,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
     [ObservableProperty] private string _exitCodeBadge = string.Empty;
     [ObservableProperty] private string _diagnosisTitle = string.Empty;
     [ObservableProperty] private string _diagnosisExplanation = string.Empty;
+    [ObservableProperty] private string? _technicalRootCause;
     [ObservableProperty] private string _logExcerpt = string.Empty;
     [ObservableProperty] private string? _crashFilePath;
     [ObservableProperty] private bool _isCriticalSeverity;
@@ -57,12 +61,15 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
     [ObservableProperty] private string? _aiErrorText;
 
     public bool HasSuspectedMods => SuspectedMods.Count > 0;
+    public bool HasTechnicalRootCause => !string.IsNullOrWhiteSpace(TechnicalRootCause);
+    public bool CanOpenInstanceMods => _onOpenInstanceMods is not null && !string.IsNullOrWhiteSpace(_currentReport?.InstanceId);
     public bool HasCrashFile => !string.IsNullOrWhiteSpace(CrashFilePath) && File.Exists(CrashFilePath);
     public bool HasLogExcerpt => !string.IsNullOrWhiteSpace(LogExcerpt);
     public bool HasAiAnalysis => !string.IsNullOrWhiteSpace(AiAnalysisText);
     public bool HasAiError => !string.IsNullOrWhiteSpace(AiErrorText);
     public bool ShowAiPanel => IsAiAnalyzing || HasAiAnalysis || HasAiError;
 
+    partial void OnTechnicalRootCauseChanged(string? value) => OnPropertyChanged(nameof(HasTechnicalRootCause));
     partial void OnCrashFilePathChanged(string? value) => OnPropertyChanged(nameof(HasCrashFile));
     partial void OnLogExcerptChanged(string value) => OnPropertyChanged(nameof(HasLogExcerpt));
     partial void OnIsAiAnalyzingChanged(bool value) => OnPropertyChanged(nameof(ShowAiPanel));
@@ -101,6 +108,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
             ExitCodeBadge = exitCode != 0 ? $"Exit {exitCode}" : "Log Check";
             DiagnosisTitle = report.Title;
             DiagnosisExplanation = report.Explanation;
+            TechnicalRootCause = report.TechnicalRootCause;
             LogExcerpt = report.LogExcerpt;
             CrashFilePath = report.CrashReportFilePath;
             IsCriticalSeverity = report.Severity == CrashSeverity.Critical;
@@ -114,16 +122,19 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
                 SuggestedActions.Add(act);
 
             OnPropertyChanged(nameof(HasSuspectedMods));
+            OnPropertyChanged(nameof(CanOpenInstanceMods));
         }
         catch (Exception ex)
         {
-            DiagnosisTitle = "Ошибка анализа краша";
+            DiagnosisTitle = L("Ошибка анализа краша", "Crash analysis error");
             DiagnosisExplanation = ex.Message;
+            TechnicalRootCause = null;
             LogExcerpt = string.Empty;
             CrashFilePath = null;
             SuspectedMods.Clear();
             SuggestedActions.Clear();
             OnPropertyChanged(nameof(HasSuspectedMods));
+            OnPropertyChanged(nameof(CanOpenInstanceMods));
         }
         finally
         {
@@ -156,6 +167,8 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
         sb.AppendLine($"Instance: {InstanceName} ({ExitCodeBadge})");
         sb.AppendLine($"Diagnosis: {DiagnosisTitle}");
         sb.AppendLine(DiagnosisExplanation);
+        if (!string.IsNullOrWhiteSpace(TechnicalRootCause))
+            sb.AppendLine($"Root cause: {TechnicalRootCause}");
         if (SuspectedMods.Count > 0)
             sb.AppendLine($"Suspected: {string.Join(", ", SuspectedMods)}");
         if (!string.IsNullOrWhiteSpace(AiAnalysisText))
@@ -224,5 +237,16 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
     {
         Close();
         _onOpenAiSettings();
+    }
+
+    [RelayCommand]
+    private void OpenInstanceMods()
+    {
+        var id = _currentReport?.InstanceId;
+        if (string.IsNullOrWhiteSpace(id) || _onOpenInstanceMods is null)
+            return;
+
+        Close();
+        _onOpenInstanceMods(id);
     }
 }

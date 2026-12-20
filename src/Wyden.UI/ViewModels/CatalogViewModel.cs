@@ -1379,7 +1379,9 @@ public sealed partial class CatalogViewModel : ViewModelBase
             await _onLibraryChanged();
 
             InstallStatusIsError = false;
-            InstallStatusText = $"Сборка «{res.CreatedInstance.Name}» создана (установлено файлов: {res.InstalledFilesCount}).";
+            InstallStatusText = L(
+                $"Сборка «{res.CreatedInstance.Name}» успешно импортирована (установлено файлов: {res.InstalledFilesCount}).",
+                $"Instance \"{res.CreatedInstance.Name}\" imported successfully ({res.InstalledFilesCount} files installed).");
             ScheduleInstallStatusAutoClear();
 
             if (res.BlockedDownloads.Count > 0)
