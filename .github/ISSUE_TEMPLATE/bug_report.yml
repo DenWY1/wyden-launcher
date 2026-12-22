@@ -1,55 +1,65 @@
-name: Bug Report
-description: Report a crash, launch error, or UI issue in Wyden Launcher
+name: Bug report
+description: Report a bug or crash in Wyden Launcher
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for helping test Wyden Launcher! Please include `launcher.log` (**Settings → About → Open logs folder**) whenever possible.
+        Thanks for helping improve Wyden Launcher! Please fill in the details below so we can reproduce and fix the issue quickly.
 
-  - type: textarea
-    id: summary
+  - type: input
+    id: launcher_version
     attributes:
-      label: What happened?
-      description: Clear description of the bug and what you expected to happen.
-    validations:
-      required: true
-
-  - type: textarea
-    id: repro
-    attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Create Fabric 1.21.4 instance
-        2. Click Play
-        3. ...
+      label: Wyden Launcher version
+      description: Shown in the top-left corner of the window or in Settings → About.
+      placeholder: "e.g. 0.1.3-beta"
     validations:
       required: true
 
   - type: input
-    id: version
+    id: mc_version
     attributes:
-      label: Wyden version & Windows version
-      description: You can copy this from Settings → About → Copy system info
-      placeholder: "Wyden Launcher 0.1.0-beta / Windows 11 x64"
+      label: Minecraft version & mod loader (if applicable)
+      placeholder: "e.g. 1.21.4 Fabric 0.16.10, or N/A"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: os_version
+    attributes:
+      label: Windows version
+      options:
+        - Windows 11 (x64)
+        - Windows 10 (x64)
+        - Other
     validations:
       required: true
 
-  - type: dropdown
-    id: account_type
+  - type: textarea
+    id: description
     attributes:
-      label: Account type
-      options:
-        - Microsoft
-        - Ely.by / Yggdrasil
-        - Offline
-        - Not applicable
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen instead.
     validations:
-      required: false
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error ...
+    validations:
+      required: true
 
   - type: textarea
     id: logs
     attributes:
-      label: Relevant log output (launcher.log or crash report)
+      label: Logs or crash report (optional)
+      description: Attach or paste relevant lines from `%APPDATA%\Wyden\logs\launcher.log` or the game crash log. Please remove any personal tokens or paths if needed.
       render: text
+    validations:
+      required: false

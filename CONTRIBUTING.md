@@ -2,33 +2,33 @@
 
 Thank you for your interest in contributing to **Wyden Launcher**!
 
-## Requirements
+## Ways to Contribute
 
+- **Report bugs:** Open an issue using the [Bug Report](.github/ISSUE_TEMPLATE/bug_report.yml) form and attach relevant lines from `%APPDATA%\Wyden\logs\launcher.log`.
+- **Suggest improvements:** Use the [Feature Request](.github/ISSUE_TEMPLATE/feature_request.yml) form.
+- **Submit code or localization fixes:** Fork the repository, create a feature branch from `main`, and open a Pull Request.
+
+## Development Setup
+
+### Prerequisites
 - Windows 10/11 (x64)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-## Building & Testing Locally
-
+### Build, Test & Run
 ```powershell
 dotnet build Wyden.sln -c Debug
-dotnet test Wyden.sln -c Debug
+dotnet test Wyden.sln -c Release
 dotnet run --project src/Wyden.UI/Wyden.UI.csproj
 ```
 
-### Optional: Local CurseForge API Key
+## Guidelines
 
-Public source control does not contain any CurseForge API keys. To test CurseForge catalog queries locally, either:
-1. Enter your own key in **Settings → Integrations → Use custom CurseForge API Key**, or
-2. Copy `Directory.Build.secrets.props.example` to `Directory.Build.secrets.props` (git-ignored) and paste your key inside `<WydenCurseForgeApiKey>`.
+1. **Architecture:** Keep domain models and interfaces in `Wyden.Core` (zero Avalonia/UI references), backend services in `Wyden.Infrastructure`, and Avalonia views/ViewModels in `Wyden.UI`.
+2. **Localization:** Any user-visible string added to `src/Wyden.UI/Localization/Strings.ru.axaml` must have a matching key in `src/Wyden.UI/Localization/Strings.en.axaml`.
+3. **Tests:** Run `dotnet test Wyden.sln -c Release` and make sure all tests pass with zero build warnings before opening a PR.
+4. **Secrets:** Never commit API keys, tokens, or `Directory.Build.secrets.props`.
+5. **License:** All contributions to this repository are licensed under **GNU GPL-3.0** (see [LICENSE](LICENSE)).
 
-## Architecture Guidelines
+## Security & Code Signing
 
-- Keep `src/Wyden.Core` free of any Avalonia or UI dependencies.
-- All UI styling must use theme `DynamicResource` tokens (no hardcoded hex colors in `Views/` or `Controls/`).
-- Keep `Strings.ru.axaml` and `Strings.en.axaml` strictly in 1:1 key parity.
-- All views, windows, controls, and `DataTemplate`s must specify `x:DataType` (compiled bindings).
-- Do not introduce WebView, Electron, or embedded browser dependencies.
-
-## License
-
-By contributing to this repository, you agree that your contributions will be licensed under the **GNU General Public License v3.0 (GPL-3.0)**.
+If you discover a security vulnerability, please avoid posting exploit details publicly in an issue and contact the maintainer privately. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for release signing rules.

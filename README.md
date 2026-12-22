@@ -1,19 +1,29 @@
 # Wyden Launcher
 
-Native Windows desktop launcher for Minecraft built with C#, .NET 10, and Avalonia UI (Skia rendering, zero Electron/WebView).
+A native Windows Minecraft launcher written in C# (.NET 10) and Avalonia UI. Everything renders on Skia - no Electron, no WebView bloat.
 
-**Website:** [wydenmc.net](https://wydenmc.net)
+Website: https://wydenmc.net
 
-## Features
+## What's in it
 
-- **Instances & Mod Loaders:** Vanilla, Fabric, Forge, and NeoForge installation with strict Minecraft/loader version compatibility, collections, smooth drag-and-drop ordering, cloning, safe deletion (Recycle Bin), and selective `.mrpack` / `.zip` export.
-- **Mod & Content Catalog:** Modrinth API v2 and CurseForge Core API search covering Mods, Modpacks, Resource Packs, Shaders, and **Datapacks** with paged (`25` / `50` / `100`) or infinite feed browsing, category/environment/open-source filters, automatic dependency installation, version switching, and one-click updates.
-- **Native 3D Character Viewport:** Interactive 360° skin and cape renderer built directly on Skia (Classic/Slim arm models, overlay layers, Microsoft Capes API equip/hide).
-- **Accounts:** Microsoft Live Device Code OAuth (with optional custom Azure App Client ID), Ely.by / Yggdrasil (`authlib-injector`), and offline profiles. Tokens and API keys are encrypted at rest via Windows DPAPI.
-- **Automatic Java Management:** Detects required Java major versions from Mojang metadata and downloads portable Eclipse Temurin (Adoptium) builds on demand.
-- **Settings Sync, Servers, Backups & Importer:** Key-level `options.txt` and `servers.dat` sync across instances, live server pinging with quick join and drag-and-drop reordering, ZIP world backups, cross-instance screenshots gallery, and import from Prism/MultiMC, Modrinth App, CurseForge, ATLauncher, TLauncher, and `.minecraft`.
-- **Diagnostics:** Live game log console, rule-based offline crash analyzer, rotating `launcher.log`, and an optional OpenAI-compatible assistant (Ollama, LM Studio, or external API; disabled by default).
-- **Coming Soon:** Local Minecraft server hosting panel and online social features (friends, presence, chat).
+**Instances & loaders**
+Installs Vanilla, Fabric, Forge, and NeoForge with strict Minecraft/loader version checks. You can group packs into collections, reorder them via drag-and-drop, clone setups, or export only specific files to `.mrpack` / `.zip`. Deleting an instance sends it to the Recycle Bin instead of wiping it permanently.
+
+**Modrinth & CurseForge**
+Browse mods, modpacks, resource packs, shaders, and datapacks directly inside the launcher. Dependencies get pulled automatically. You can swap versions anytime, update in one click, and filter by category, client/server side, or open-source license.
+
+**Accounts & Java**
+Supports Microsoft login via Device Code OAuth (you can plug in your own Azure App Client ID if you want), Ely.by / Yggdrasil through `authlib-injector`, and offline profiles. Tokens and API keys stay encrypted locally with Windows DPAPI. Java doesn't need manual setup either - the launcher reads Mojang's metadata and grabs a portable Eclipse Temurin build for whatever version the pack asks for.
+
+**Skins, worlds & sync**
+Skins and capes render in 3D straight on Skia (Classic/Slim arms, overlay layers, plus equipping or hiding Microsoft capes). You can sync specific `options.txt` keys and `servers.dat` across packs, ping servers and jump right in, back up worlds to ZIP, and view screenshots from every instance in one place.
+
+**Import & debugging**
+If you're moving from Prism/MultiMC, Modrinth App, CurseForge, ATLauncher, TLauncher, or a plain `.minecraft` folder, you can import your setups directly. When something crashes, there's a live log console, an offline crash analyzer, and an optional OpenAI-compatible helper (Ollama, LM Studio, or an external API - off by default).
+
+## Coming soon
+
+Local Minecraft server hosting panel and online social features (friends, presence, chat).
 
 ## Repository Structure
 
@@ -43,7 +53,7 @@ dotnet run --project src/Wyden.UI/Wyden.UI.csproj
 
 ### Packaging a Windows Release
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\prepare-release.ps1 -Version 0.1.0-beta -Mode BundledSelfContained
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\prepare-release.ps1 -Version 0.1.3-beta -Mode BundledSelfContained
 ```
 
 To use CurseForge API features in local development, enter your key in **Settings → Integrations → Use custom CurseForge API Key**, copy `Directory.Build.secrets.props.example` to `Directory.Build.secrets.props` (git-ignored), or set the `CURSEFORGE_API_KEY` / `WYDEN_CURSEFORGE_API_KEY` environment variable.
