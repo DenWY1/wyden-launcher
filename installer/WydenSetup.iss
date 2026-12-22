@@ -46,6 +46,7 @@ VersionInfoVersion={#AppNumericVersion}
 VersionInfoCompany={#AppPublisher}
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppNumericVersion}
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoDescription={#AppName} Setup ({#AppVersion})
 DefaultDirName={autopf}\{#AppShortName}
 DefaultGroupName={#AppName}
