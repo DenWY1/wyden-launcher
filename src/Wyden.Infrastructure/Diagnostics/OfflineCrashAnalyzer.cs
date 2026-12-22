@@ -226,6 +226,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
         {
             using var zip = ZipFile.OpenRead(jarPath);
             var fileName = Path.GetFileName(jarPath);
+            var quiltEntry = zip.GetEntry("quilt.mod.json");
             var fabricEntry = zip.GetEntry("fabric.mod.json");
             var neoEntry = zip.GetEntry("META-INF/neoforge.mods.toml");
             var forgeEntry = zip.GetEntry("META-INF/mods.toml");
@@ -236,7 +237,39 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             var packages = new List<string>();
             var mixins = new List<string>();
 
-            if (fabricEntry is not null)
+            if (quiltEntry is not null)
+            {
+                using var stream = quiltEntry.Open();
+                using var doc = JsonDocument.Parse(stream);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("quilt_loader", out var ql) && ql.ValueKind == JsonValueKind.Object)
+                {
+                    modId = ql.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : null;
+                    version = ql.TryGetProperty("version", out var vEl) && vEl.ValueKind == JsonValueKind.String ? vEl.GetString() : null;
+                    if (ql.TryGetProperty("metadata", out var metaEl) && metaEl.ValueKind == JsonValueKind.Object)
+                        displayName = metaEl.TryGetProperty("name", out var nEl) && nEl.ValueKind == JsonValueKind.String ? nEl.GetString() : null;
+                }
+
+                if (root.TryGetProperty("mixin", out var mixSingle))
+                {
+                    if (mixSingle.ValueKind == JsonValueKind.String)
+                    {
+                        var cfg = mixSingle.GetString();
+                        if (!string.IsNullOrWhiteSpace(cfg)) mixins.Add(cfg);
+                    }
+                    else if (mixSingle.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in mixSingle.EnumerateArray())
+                        {
+                            var cfg = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+                            if (!string.IsNullOrWhiteSpace(cfg) && !mixins.Contains(cfg, StringComparer.OrdinalIgnoreCase))
+                                mixins.Add(cfg);
+                        }
+                    }
+                }
+            }
+
+            if (fabricEntry is not null && string.IsNullOrWhiteSpace(modId))
             {
                 using var stream = fabricEntry.Open();
                 using var doc = JsonDocument.Parse(stream);
@@ -295,7 +328,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
                 }
             }
 
-            if (string.IsNullOrWhiteSpace(modId) && !isForgeLike && fabricEntry is null)
+            if (string.IsNullOrWhiteSpace(modId) && !isForgeLike && fabricEntry is null && quiltEntry is null)
                 return null;
 
             return new InstalledModInfo(
@@ -303,7 +336,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
                 DisplayName: string.IsNullOrWhiteSpace(displayName) ? (modId ?? fileName) : displayName,
                 Version: version ?? string.Empty,
                 FileName: fileName,
-                IsFabric: fabricEntry is not null,
+                IsFabric: fabricEntry is not null || quiltEntry is not null,
                 IsForgeLike: isForgeLike,
                 PackagePrefixes: packages,
                 MixinConfigs: mixins);
@@ -990,7 +1023,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
         if (instance is null || installedMods.Count == 0)
             return wrong;
 
-        if (instance.LoaderType == ModLoaderType.Fabric)
+        if (instance.LoaderType is ModLoaderType.Fabric or ModLoaderType.Quilt)
         {
             foreach (var m in installedMods.Where(m => m.IsForgeLike && !m.IsFabric).Take(4))
                 wrong.Add($"{m.DisplayName} ({m.FileName})");
@@ -1015,7 +1048,8 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
 
             if (modId.Equals("minecraft", StringComparison.OrdinalIgnoreCase) ||
                 modId.Equals("java", StringComparison.OrdinalIgnoreCase) ||
-                modId.Equals("fabricloader", StringComparison.OrdinalIgnoreCase))
+                modId.Equals("fabricloader", StringComparison.OrdinalIgnoreCase) ||
+                modId.Equals("quilt_loader", StringComparison.OrdinalIgnoreCase))
                 continue;
 
             var installed = installedMods.FirstOrDefault(im => im.ModId.Equals(modId, StringComparison.OrdinalIgnoreCase));

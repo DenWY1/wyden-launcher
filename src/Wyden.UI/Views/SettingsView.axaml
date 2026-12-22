@@ -426,13 +426,24 @@
                                                        FontSize="12.5"
                                                        TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                            <Button Classes="chip" MinHeight="32" Padding="10,0" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="8" Content="+ Java 8" />
-                                            <Button Classes="chip" MinHeight="32" Padding="10,0" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="17" Content="+ Java 17" />
-                                            <Button Classes="chip" MinHeight="32" Padding="10,0" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="21" Content="+ Java 21" />
-                                            <Button MinHeight="32" Padding="12,0" FontSize="12.5" IsEnabled="{Binding !IsScanningJava}" Command="{Binding ScanJavaRuntimesCommand}" Content="{DynamicResource Loc.Settings.JavaScanBtn}" />
-                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                MinHeight="32"
+                                                Padding="12,0"
+                                                FontSize="12.5"
+                                                VerticalAlignment="Center"
+                                                IsEnabled="{Binding !IsScanningJava}"
+                                                Command="{Binding ScanJavaRuntimesCommand}"
+                                                Content="{DynamicResource Loc.Settings.JavaScanBtn}" />
                                     </Grid>
+
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" Margin="0,0,6,6" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="8" Content="+ Java 8" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" Margin="0,0,6,6" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="11" Content="+ Java 11" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" Margin="0,0,6,6" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="16" Content="+ Java 16" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" Margin="0,0,6,6" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="17" Content="+ Java 17" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" Margin="0,0,6,6" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="21" Content="+ Java 21" />
+                                        <Button Classes="chip" MinHeight="30" Padding="10,0" Margin="0,0,6,6" FontSize="12.5" IsEnabled="{Binding !IsInstallingJava}" Command="{Binding InstallManagedJavaCommand}" CommandParameter="25" Content="+ Java 25" />
+                                    </WrapPanel>
 
                                     <ItemsControl ItemsSource="{Binding DetectedJavaRuntimes}" IsVisible="{Binding HasDetectedJavaRuntimes}">
                                         <ItemsControl.ItemTemplate>
@@ -445,8 +456,8 @@
                                                         Margin="0,0,0,6">
                                                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                                                         <Border Grid.Column="0"
-                                                                Background="{DynamicResource BgBase}"
-                                                                BorderBrush="{DynamicResource BorderDefault}"
+                                                                Background="{DynamicResource BgHover}"
+                                                                BorderBrush="{DynamicResource BorderHover}"
                                                                 BorderThickness="1"
                                                                 CornerRadius="5"
                                                                 Padding="8,3"
@@ -709,11 +720,12 @@
                                             Content="{DynamicResource Loc.Settings.CurseForgeTestBtn}" />
                                 </Grid>
 
-                                <CheckBox IsChecked="{Binding UseCustomCurseForgeApiKey}"
+                                <CheckBox IsVisible="{Binding DeveloperModeEnabled}"
+                                          IsChecked="{Binding UseCustomCurseForgeApiKey}"
                                           Content="{DynamicResource Loc.Settings.UseCustomCurseForgeKey}"
                                           FontSize="13.5" />
 
-                                <StackPanel IsVisible="{Binding UseCustomCurseForgeApiKey}" Spacing="6">
+                                <StackPanel IsVisible="{Binding ShowCustomCurseForgeKeyInput}" Spacing="6">
                                     <TextBox Text="{Binding CurseForgeApiKey}" PasswordChar="•" PlaceholderText="$2a$10$..." FontFamily="{StaticResource MonoFontFamily}" />
                                     <TextBlock Text="{Binding CurseForgeKeyFormatHint}"
                                                IsVisible="{Binding CurseForgeKeyFormatHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -733,6 +745,46 @@
                                 <TextBlock Text="Custom Microsoft Azure Client ID" FontSize="14.5" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
                                 <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Settings.AzureClientIdDesc}" />
                                 <TextBox Text="{Binding CustomMicrosoftClientId}" PlaceholderText="{DynamicResource Loc.Settings.LeaveEmptyDefault}" FontFamily="{StaticResource MonoFontFamily}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Discord Rich Presence -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="Discord Rich Presence" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DiscordRpcDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding DiscordRpcEnabled}" VerticalAlignment="Center" />
+                            </Grid>
+
+                            <StackPanel Spacing="12" IsEnabled="{Binding DiscordRpcEnabled}">
+                                <CheckBox IsChecked="{Binding DiscordRpcShowServerAddress}"
+                                          Content="{DynamicResource Loc.Settings.DiscordRpcShowServer}"
+                                          FontSize="13.5" />
+
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <Panel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding DiscordRpcStatusText}"
+                                                   IsVisible="{Binding IsDiscordRpcConnected}"
+                                                   FontSize="12.5"
+                                                   Foreground="{DynamicResource StatusSuccess}"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding DiscordRpcStatusText}"
+                                                   IsVisible="{Binding IsDiscordRpcWarning}"
+                                                   FontSize="12.5"
+                                                   Foreground="{DynamicResource StatusWarning}"
+                                                   TextWrapping="Wrap" />
+                                    </Panel>
+                                    <Button Grid.Column="1"
+                                            MinHeight="34"
+                                            Padding="14,0"
+                                            IsEnabled="{Binding !IsTestingDiscordRpc}"
+                                            Command="{Binding TestDiscordRpcCommand}"
+                                            Content="{DynamicResource Loc.Settings.DiscordRpcTestBtn}" />
+                                </Grid>
                             </StackPanel>
                         </StackPanel>
                     </Border>

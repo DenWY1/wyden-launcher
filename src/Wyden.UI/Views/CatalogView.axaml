@@ -23,8 +23,8 @@
                          PlaceholderText="{DynamicResource Loc.Catalog.SearchPlaceholder}"
                          KeyDown="OnSearchBoxKeyDown"
                          MaxWidth="440"
-                         MinWidth="240"
-                         HorizontalAlignment="Right">
+                         MinWidth="160"
+                         HorizontalAlignment="Stretch">
                     <TextBox.InnerLeftContent>
                         <ctrl:LucideIcon Data="{StaticResource IconSearch}"
                                          Size="15"
@@ -135,14 +135,15 @@
                 </Grid>
             </Border>
 
-            <!-- Single clean toolbar: content type + version + loader + sort + Filters toggle -->
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,10">
-                <Border Grid.Column="0"
-                        Background="{DynamicResource BgSurface}"
+            <!-- Responsive toolbar: wraps cleanly at narrow window widths without clipping -->
+            <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,6">
+                <Border Background="{DynamicResource BgSurface}"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="3">
+                        Padding="3"
+                        Margin="0,0,10,6"
+                        VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <Button Classes="seg" Classes.selected="{Binding IsTypeMod}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Mod" Content="{DynamicResource Loc.Catalog.Mods}" />
                         <Button Classes="seg" Classes.selected="{Binding IsTypeModpack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Modpack" Content="{DynamicResource Loc.Catalog.Modpacks}" />
@@ -152,31 +153,34 @@
                     </StackPanel>
                 </Border>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <ComboBox ItemsSource="{Binding AvailableVersions}"
                               SelectedItem="{Binding SelectedMinecraftVersion}"
-                              MinWidth="154"
+                              MinWidth="136"
                               Height="40"
                               MinHeight="40"
                               Padding="11,0,6,0"
+                              Margin="0,0,8,6"
                               FontSize="13.5"
                               ToolTip.Tip="{DynamicResource Loc.Instances.McVersionHeader}" />
 
                     <ComboBox IsVisible="{Binding ShowLoaderFilter}"
                               ItemsSource="{Binding AvailableLoaders}"
                               SelectedItem="{Binding SelectedLoader}"
-                              MinWidth="124"
+                              MinWidth="116"
                               Height="40"
                               MinHeight="40"
                               Padding="11,0,6,0"
+                              Margin="0,0,8,6"
                               FontSize="13.5"
                               ToolTip.Tip="{DynamicResource Loc.Instances.LoaderLabel}" />
 
                     <ComboBox SelectedIndex="{Binding SelectedSortIndex}"
-                              MinWidth="182"
+                              MinWidth="166"
                               Height="40"
                               MinHeight="40"
                               Padding="11,0,6,0"
+                              Margin="0,0,8,6"
                               FontSize="13.5">
                         <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortRelevance}" />
                         <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortDownloads}" />
@@ -189,6 +193,7 @@
                             Classes.selected="{Binding IsFiltersButtonHighlighted}"
                             MinHeight="40"
                             Padding="12,0"
+                            Margin="0,0,0,6"
                             Command="{Binding ToggleExtraFiltersCommand}"
                             ToolTip.Tip="{DynamicResource Loc.Catalog.CategoryTooltip}">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -196,8 +201,8 @@
                             <TextBlock Text="{Binding FiltersButtonLabel}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                </StackPanel>
-            </Grid>
+                </WrapPanel>
+            </WrapPanel>
 
             <!-- Collapsible extra filters shelf (hidden by default so header stays clean) -->
             <Border Grid.Row="3"
@@ -353,7 +358,7 @@
                                                 Width="56"
                                                 Height="56"
                                                 CornerRadius="10"
-                                                Background="{DynamicResource BgBase}"
+                                                Background="{DynamicResource BgHover}"
                                                 BorderBrush="{DynamicResource BorderDefault}"
                                                 BorderThickness="1"
                                                 ClipToBounds="True"
@@ -929,7 +934,7 @@
                                                         Width="44"
                                                         Height="44"
                                                         CornerRadius="8"
-                                                        Background="{DynamicResource BgBase}"
+                                                        Background="{DynamicResource BgHover}"
                                                         BorderBrush="{DynamicResource BorderDefault}"
                                                         BorderThickness="1"
                                                         ClipToBounds="True"

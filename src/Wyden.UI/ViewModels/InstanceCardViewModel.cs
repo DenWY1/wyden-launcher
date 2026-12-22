@@ -43,6 +43,7 @@ public sealed partial class InstanceCardViewModel : ViewModelBase
     public string LoaderBadge => LoaderType switch
     {
         ModLoaderType.Fabric => "Fabric",
+        ModLoaderType.Quilt => "Quilt",
         ModLoaderType.Forge => "Forge",
         ModLoaderType.NeoForge => "NeoForge",
         _ => "Vanilla"

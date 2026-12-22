@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text.Json;
@@ -18,6 +19,8 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
     private readonly IDownloadManager _downloadManager;
     private readonly ISettingsStore _settingsStore;
     private readonly SemaphoreSlim _installLock = new(1, 1);
+    private readonly ConcurrentDictionary<int, JavaRuntime> _resolvedMajorCache = new();
+    private static readonly ConcurrentDictionary<string, (long LastWriteTicks, JavaRuntime Runtime)> ProbeCache = new(StringComparer.OrdinalIgnoreCase);
 
     public AdoptiumJavaManager(
         IHttpClientFactoryService httpFactory,
@@ -109,7 +112,13 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
             Path.Combine(programFiles, "Zulu"),
             Path.Combine(programFiles, "BellSoft"),
             Path.Combine(programFiles, "Amazon Corretto"),
-            Path.Combine(localAppData, "Programs", "Eclipse Adoptium")
+            Path.Combine(programFiles, "Semeru"),
+            Path.Combine(programFiles, "SapMachine"),
+            Path.Combine(programFiles, "LibericaJDK"),
+            Path.Combine(userProfile, ".jdks"),
+            Path.Combine(localAppData, "Programs", "Eclipse Adoptium"),
+            Path.Combine(localAppData, "Programs", "AdoptOpenJDK"),
+            Path.Combine(localAppData, "Programs", "Zulu")
         };
 
         foreach (var root in searchRoots)
@@ -209,6 +218,14 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
         if (majorVersion <= 0)
             majorVersion = 21;
 
+        // 0. Instant in-memory cache hit for already-verified runtime (avoids process spawn & directory scans on warm launches)
+        if (_resolvedMajorCache.TryGetValue(majorVersion, out var cachedRuntime) &&
+            File.Exists(cachedRuntime.ExecutablePath))
+        {
+            progress?.Report(100.0);
+            return cachedRuntime;
+        }
+
         // 1. Check managed Adoptium folder first (instant)
         var managedDir = Path.Combine(_pathService.JavaDirectory, $"temurin-{majorVersion}");
         var existingJavaw = FindJavawInDirectory(managedDir);
@@ -217,6 +234,7 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
             var probed = await ProbeJavaExecutableAsync(existingJavaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false);
             if (probed is not null && probed.MajorVersion == majorVersion)
             {
+                _resolvedMajorCache[majorVersion] = probed;
                 progress?.Report(100.0);
                 return probed;
             }
@@ -227,6 +245,7 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
         var exactSystem = systemRuntimes.FirstOrDefault(r => r.Is64Bit && r.MajorVersion == majorVersion);
         if (exactSystem is not null)
         {
+            _resolvedMajorCache[majorVersion] = exactSystem;
             progress?.Report(100.0);
             return exactSystem;
         }
@@ -304,7 +323,7 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
 
             progress?.Report(100.0);
             var finalJavaw = Path.Combine(managedDir, "bin", "javaw.exe");
-            return await ProbeJavaExecutableAsync(finalJavaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false)
+            var installed = await ProbeJavaExecutableAsync(finalJavaw, JavaSource.ManagedAdoptium, ct).ConfigureAwait(false)
                 ?? new JavaRuntime
                 {
                     MajorVersion = majorVersion,
@@ -314,6 +333,8 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
                     Source = JavaSource.ManagedAdoptium,
                     Is64Bit = true
                 };
+            _resolvedMajorCache[majorVersion] = installed;
+            return installed;
         }
         finally
         {
@@ -325,7 +346,8 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
     {
         var client = _httpFactory.CreateClient("adoptium");
 
-        // Prefer compact JRE first, fall back to JDK if JRE isn't published for this major version
+        // 1. Primary endpoint: /v3/assets/latest/{major}/hotspot (fast, covers all active LTS & current releases: 8, 11, 17, 21, 25+)
+        // Prefer compact JRE first, fall back to JDK if JRE isn't published for this major version.
         foreach (var imageType in new[] { "jre", "jdk" })
         {
             var url = $"https://api.adoptium.net/v3/assets/latest/{majorVersion}/hotspot?architecture=x64&image_type={imageType}&os=windows&vendor=eclipse";
@@ -334,9 +356,35 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
                 continue;
 
             var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var parsed = TryParseAdoptiumLatestAssetJson(json, majorVersion);
+            if (parsed is not null)
+                return parsed.Value;
+        }
+
+        // 2. Fallback endpoint: /v3/assets/feature_releases/{major}/ga (covers archived non-LTS majors like Java 16, 18, 19, 20, 22, 23, 24)
+        foreach (var imageType in new[] { "jre", "jdk" })
+        {
+            var url = $"https://api.adoptium.net/v3/assets/feature_releases/{majorVersion}/ga?architecture=x64&heap_size=normal&image_type={imageType}&jvm_impl=hotspot&os=windows&page=0&page_size=3&vendor=eclipse";
+            using var resp = await client.GetAsync(url, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                continue;
+
+            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var parsed = TryParseAdoptiumFeatureReleaseJson(json, majorVersion);
+            if (parsed is not null)
+                return parsed.Value;
+        }
+
+        throw new InvalidOperationException($"Не удалось найти portable-сборку Eclipse Temurin Java {majorVersion} (Windows x64) через Adoptium API.");
+    }
+
+    public static (string Url, string? Sha256, long Size, string ReleaseName)? TryParseAdoptiumLatestAssetJson(string json, int majorVersion)
+    {
+        try
+        {
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
-                continue;
+                return null;
 
             foreach (var asset in doc.RootElement.EnumerateArray())
             {
@@ -349,7 +397,7 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
                     continue;
 
                 var checksum = pkg.TryGetProperty("checksum", out var csProp) ? csProp.GetString() : null;
-                var size = pkg.TryGetProperty("size", out var sizeProp) ? sizeProp.GetInt64() : 0;
+                var size = pkg.TryGetProperty("size", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number ? sizeProp.GetInt64() : 0;
                 var releaseName = asset.TryGetProperty("release_name", out var rnProp)
                     ? rnProp.GetString() ?? $"Temurin {majorVersion}"
                     : $"Temurin {majorVersion}";
@@ -357,8 +405,44 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
                 return (link, checksum, size, releaseName);
             }
         }
+        catch { /* ignore malformed JSON */ }
+        return null;
+    }
 
-        throw new InvalidOperationException($"Не удалось найти portable-сборку Eclipse Temurin Java {majorVersion} (Windows x64) через Adoptium API.");
+    public static (string Url, string? Sha256, long Size, string ReleaseName)? TryParseAdoptiumFeatureReleaseJson(string json, int majorVersion)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() == 0)
+                return null;
+
+            foreach (var release in doc.RootElement.EnumerateArray())
+            {
+                var releaseName = release.TryGetProperty("release_name", out var rnProp)
+                    ? rnProp.GetString() ?? $"Temurin {majorVersion}"
+                    : $"Temurin {majorVersion}";
+
+                if (!release.TryGetProperty("binaries", out var binaries) || binaries.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                foreach (var binary in binaries.EnumerateArray())
+                {
+                    if (!binary.TryGetProperty("package", out var pkg))
+                        continue;
+
+                    var link = pkg.TryGetProperty("link", out var linkProp) ? linkProp.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(link) || !link.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var checksum = pkg.TryGetProperty("checksum", out var csProp) ? csProp.GetString() : null;
+                    var size = pkg.TryGetProperty("size", out var sizeProp) && sizeProp.ValueKind == JsonValueKind.Number ? sizeProp.GetInt64() : 0;
+                    return (link, checksum, size, releaseName);
+                }
+            }
+        }
+        catch { /* ignore malformed JSON */ }
+        return null;
     }
 
     private static string? FindJavawInDirectory(string rootDir)
@@ -392,11 +476,31 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
         if (!File.Exists(javawPath))
             return null;
 
+        var fullJavawPath = Path.GetFullPath(javawPath);
+        long lastWriteTicks = 0;
+        try { lastWriteTicks = File.GetLastWriteTimeUtc(fullJavawPath).Ticks; }
+        catch { /* ignore */ }
+
+        if (lastWriteTicks > 0 &&
+            ProbeCache.TryGetValue(fullJavawPath, out var cached) &&
+            cached.LastWriteTicks == lastWriteTicks)
+        {
+            return new JavaRuntime
+            {
+                MajorVersion = cached.Runtime.MajorVersion,
+                FullVersion = cached.Runtime.FullVersion,
+                ExecutablePath = cached.Runtime.ExecutablePath,
+                Vendor = cached.Runtime.Vendor,
+                Is64Bit = cached.Runtime.Is64Bit,
+                Source = source
+            };
+        }
+
         // Probe via sibling java.exe so -version writes cleanly to stderr
-        var binDir = Path.GetDirectoryName(javawPath);
+        var binDir = Path.GetDirectoryName(fullJavawPath);
         var javaExe = binDir is not null && File.Exists(Path.Combine(binDir, "java.exe"))
             ? Path.Combine(binDir, "java.exe")
-            : javawPath;
+            : fullJavawPath;
 
         try
         {
@@ -446,15 +550,18 @@ public sealed partial class AdoptiumJavaManager : IJavaManager
                             ? "Oracle Java"
                             : "OpenJDK";
 
-            return new JavaRuntime
+            var runtime = new JavaRuntime
             {
                 MajorVersion = major,
                 FullVersion = fullVersion,
                 Vendor = vendor,
-                ExecutablePath = Path.GetFullPath(javawPath),
+                ExecutablePath = fullJavawPath,
                 Source = source,
                 Is64Bit = is64
             };
+            if (lastWriteTicks > 0)
+                ProbeCache[fullJavawPath] = (lastWriteTicks, runtime);
+            return runtime;
         }
         catch
         {

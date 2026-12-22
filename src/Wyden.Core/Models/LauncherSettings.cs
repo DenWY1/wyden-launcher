@@ -118,6 +118,9 @@ public sealed class LauncherSettings
     public string? CustomMicrosoftClientId { get; set; }
     public bool UseCustomCurseForgeApiKey { get; set; }
     public string? EncryptedCurseForgeApiKeyBase64 { get; set; }
+    public bool DiscordRpcEnabled { get; set; } = true;
+    public bool DiscordRpcShowServerAddress { get; set; }
+    public string? DiscordRpcApplicationId { get; set; }
     public AiAssistantSettings AiAssistant { get; set; } = new();
 
     // Developer Mode & Local Server Hosting (Fork.gg / Pterodactyl-style local panel)

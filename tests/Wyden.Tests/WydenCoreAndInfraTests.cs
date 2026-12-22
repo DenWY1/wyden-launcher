@@ -1,14 +1,20 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
+using Wyden.Infrastructure.Backup;
 using Wyden.Infrastructure.Catalog;
 using Wyden.Infrastructure.Diagnostics;
+using Wyden.Infrastructure.Java;
 using Wyden.Infrastructure.Mods;
+using Wyden.Infrastructure.Presence;
 using Wyden.Infrastructure.Security;
+using Wyden.Infrastructure.ServerHost;
 using Wyden.Infrastructure.Services;
 using Wyden.Infrastructure.Storage;
 using Wyden.Infrastructure.Sync;
@@ -910,4 +916,1255 @@ internal sealed class EmptyInstanceRepository : IInstanceRepository
     public Task<IReadOnlyList<InstanceGroup>> GetAllGroupsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<InstanceGroup>>([]);
     public Task UpsertGroupAsync(InstanceGroup group, CancellationToken ct = default) => Task.CompletedTask;
     public Task DeleteGroupAsync(string id, CancellationToken ct = default) => Task.CompletedTask;
+}
+
+public sealed class InstanceSnapshotServiceTests
+{
+    [Fact]
+    public async Task CreatesDiffsAndRestoresModsConfigsAndMcVersionLosslessly()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-snap-test-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var db = new SqliteLauncherDatabase(paths);
+            await db.InitializeAsync();
+            var instanceRepo = new SqliteInstanceRepository(db);
+            var modRepo = new SqliteModRepository(db);
+            var manifestSvc = new InstanceManifestService(paths, modRepo);
+            var httpFactory = new StubHttpClientFactoryService();
+            var assetPool = new AssetPoolService(paths, httpFactory);
+            var fileLink = new WindowsFileLinkService();
+            var snapshotSvc = new InstanceSnapshotService(paths, modRepo, instanceRepo, manifestSvc, assetPool, fileLink);
+
+            var inst = new Instance
+            {
+                Id = "inst-snap-1",
+                Name = "SnapPack",
+                FolderName = "SnapPack",
+                MinecraftVersion = "1.21.1",
+                LoaderType = ModLoaderType.Fabric,
+                LoaderVersion = "0.16.9"
+            };
+            await instanceRepo.UpsertInstanceAsync(inst);
+
+            var modsDir = paths.GetInstanceModsDirectory(inst.EffectiveFolderKey);
+            var configDir = Path.Combine(paths.GetInstanceGameDirectory(inst.EffectiveFolderKey), "config");
+            Directory.CreateDirectory(modsDir);
+            Directory.CreateDirectory(configDir);
+
+            WriteMinimalFabricJar(Path.Combine(modsDir, "sodium.jar"), "sodium", "Sodium", "0.6.5");
+            WriteMinimalFabricJar(Path.Combine(modsDir, "iris.jar"), "iris", "Iris", "1.8.1");
+            WriteMinimalFabricJar(Path.Combine(modsDir, "disabled-mod.jar.disabled"), "dismod", "Disabled Mod", "1.0.0");
+            await File.WriteAllTextAsync(Path.Combine(configDir, "sodium-options.json"), "{\"quality\":\"high\"}");
+
+            var snap = await snapshotSvc.CreateSnapshotAsync(inst, "Working 1.21.1", "Stable", isAuto: false, includeConfigs: true);
+            Assert.Equal(3, snap.TotalModsCount);
+            Assert.Equal(2, snap.EnabledModsCount);
+            Assert.True(snap.HasConfigArchive);
+
+            // Mutate instance: remove iris, toggle sodium off, add extra mod, change config & MC version
+            File.Delete(Path.Combine(modsDir, "iris.jar"));
+            File.Move(Path.Combine(modsDir, "sodium.jar"), Path.Combine(modsDir, "sodium.jar.disabled"));
+            WriteMinimalFabricJar(Path.Combine(modsDir, "extra.jar"), "extra", "Extra Mod", "2.0.0");
+            await File.WriteAllTextAsync(Path.Combine(configDir, "sodium-options.json"), "{\"quality\":\"broken\"}");
+            inst.MinecraftVersion = "1.21.4";
+            inst.LoaderVersion = "0.16.10";
+            await instanceRepo.UpsertInstanceAsync(inst);
+
+            var diff = await snapshotSvc.ComputeDiffAsync(inst, snap);
+            Assert.True(diff.HasChanges);
+            Assert.True(diff.MinecraftVersionChanged);
+            Assert.True(diff.LoaderChanged);
+            Assert.Contains("Extra Mod", diff.AddedSinceSnapshot);
+            Assert.Contains("Iris", diff.RemovedSinceSnapshot);
+            Assert.Contains("Sodium", diff.ChangedStateOrVersion);
+
+            var restored = await snapshotSvc.RestoreSnapshotAsync(inst, snap.Id);
+            Assert.Equal(3, restored.RestoredModsCount);
+            Assert.Equal(1, restored.RemovedExtraModsCount);
+            Assert.True(restored.RestoredConfigs);
+            Assert.Empty(restored.MissingPoolFiles);
+
+            Assert.True(File.Exists(Path.Combine(modsDir, "sodium.jar")));
+            Assert.True(File.Exists(Path.Combine(modsDir, "iris.jar")));
+            Assert.True(File.Exists(Path.Combine(modsDir, "disabled-mod.jar.disabled")));
+            Assert.False(File.Exists(Path.Combine(modsDir, "extra.jar")));
+            Assert.Equal("{\"quality\":\"high\"}", await File.ReadAllTextAsync(Path.Combine(configDir, "sodium-options.json")));
+            Assert.Equal("1.21.1", inst.MinecraftVersion);
+            Assert.Equal("0.16.9", inst.LoaderVersion);
+
+            var postDiff = await snapshotSvc.ComputeDiffAsync(inst, snap);
+            Assert.False(postDiff.HasChanges);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task PrunesExcessAutoSnapshotsWhilePreservingManualSnapshots()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-snap-prune-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var db = new SqliteLauncherDatabase(paths);
+            await db.InitializeAsync();
+            var instanceRepo = new SqliteInstanceRepository(db);
+            var modRepo = new SqliteModRepository(db);
+            var manifestSvc = new InstanceManifestService(paths, modRepo);
+            var assetPool = new AssetPoolService(paths, new StubHttpClientFactoryService());
+            var snapshotSvc = new InstanceSnapshotService(paths, modRepo, instanceRepo, manifestSvc, assetPool, new WindowsFileLinkService());
+
+            var inst = new Instance
+            {
+                Id = "inst-prune-1",
+                Name = "PrunePack",
+                FolderName = "PrunePack",
+                MinecraftVersion = "1.21.4",
+                LoaderType = ModLoaderType.Fabric
+            };
+            await instanceRepo.UpsertInstanceAsync(inst);
+            Directory.CreateDirectory(paths.GetInstanceModsDirectory(inst.EffectiveFolderKey));
+
+            var manual = await snapshotSvc.CreateSnapshotAsync(inst, "Keep Manual", isAuto: false);
+            for (var i = 0; i < 12; i++)
+            {
+                await snapshotSvc.CreateSnapshotAsync(inst, $"Auto {i}", isAuto: true);
+                await Task.Delay(12);
+            }
+
+            var all = await snapshotSvc.ListSnapshotsAsync(inst);
+            Assert.Contains(all, s => s.Id == manual.Id);
+            Assert.Equal(10, all.Count(s => s.IsAuto));
+            Assert.Equal(11, all.Count);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    internal static void WriteMinimalFabricJar(string path, string modId, string displayName, string version)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        var entry = zip.CreateEntry("fabric.mod.json");
+        using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+        writer.Write($$"""
+        {
+          "schemaVersion": 1,
+          "id": "{{modId}}",
+          "name": "{{displayName}}",
+          "version": "{{version}}"
+        }
+        """);
+    }
+}
+
+public sealed class ModBisectServiceTests
+{
+    [Fact]
+    public async Task BinarySearchFindsCulpritWhileKeepingCoreLibrariesPinned()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-bisect-test-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var db = new SqliteLauncherDatabase(paths);
+            await db.InitializeAsync();
+            var instanceRepo = new SqliteInstanceRepository(db);
+            var modRepo = new SqliteModRepository(db);
+            var manifestSvc = new InstanceManifestService(paths, modRepo);
+            var assetPool = new AssetPoolService(paths, new StubHttpClientFactoryService());
+            var fileLink = new WindowsFileLinkService();
+            var modMgmt = new ModManagementService(paths, modRepo, assetPool, fileLink, manifestSvc);
+            var snapshotSvc = new InstanceSnapshotService(paths, modRepo, instanceRepo, manifestSvc, assetPool, fileLink);
+            var bisectSvc = new ModBisectService(paths, modRepo, modMgmt, snapshotSvc, manifestSvc);
+
+            var inst = new Instance
+            {
+                Id = "inst-bisect-1",
+                Name = "BisectPack",
+                FolderName = "BisectPack",
+                MinecraftVersion = "1.21.4",
+                LoaderType = ModLoaderType.Fabric
+            };
+            await instanceRepo.UpsertInstanceAsync(inst);
+
+            var modsDir = paths.GetInstanceModsDirectory(inst.EffectiveFolderKey);
+            Directory.CreateDirectory(modsDir);
+
+            // 2 core libraries (should stay pinned enabled throughout bisect)
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "fabric-api-0.110.jar"), "fabric-api", "Fabric API", "0.110");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "cloth-config-15.jar"), "cloth-config", "Cloth Config", "15.0");
+
+            // 6 suspect mods (culprit = delta.jar)
+            string[] suspects = ["alpha.jar", "bravo.jar", "charlie.jar", "delta.jar", "echo.jar", "foxtrot.jar"];
+            foreach (var s in suspects)
+            {
+                var id = Path.GetFileNameWithoutExtension(s);
+                InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, s), id, $"Mod {id}", "1.0.0");
+            }
+
+            // 1 initially disabled mod (must remain disabled during bisect & after finish)
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "pre-off.jar.disabled"), "preoff", "Pre Off", "1.0.0");
+
+            var session = await bisectSvc.StartAsync(inst);
+            Assert.Equal(ModBisectState.Running, session.State);
+            Assert.Equal(2, session.PinnedLibraryFiles.Count);
+            Assert.Equal(6, session.SuspectFiles.Count);
+            Assert.Equal(3, session.EstimatedTotalSteps);
+
+            var steps = 0;
+            while (session.State == ModBisectState.Running && steps < 6)
+            {
+                // Core libraries must always stay enabled; originally disabled mod must stay disabled
+                Assert.True(File.Exists(Path.Combine(modsDir, "fabric-api-0.110.jar")));
+                Assert.True(File.Exists(Path.Combine(modsDir, "cloth-config-15.jar")));
+                Assert.True(File.Exists(Path.Combine(modsDir, "pre-off.jar.disabled")));
+
+                var culpritCurrentlyActive = File.Exists(Path.Combine(modsDir, "delta.jar"));
+                session = await bisectSvc.ReportStepResultAsync(inst, culpritCurrentlyActive);
+                steps++;
+            }
+
+            Assert.Equal(ModBisectState.FoundCulprit, session.State);
+            Assert.Equal("delta.jar", session.CulpritFileName);
+            Assert.Equal("Mod delta", session.CulpritDisplayName);
+            Assert.True(steps <= 3);
+
+            var finish = await bisectSvc.FinishAndRestoreAsync(inst, ModBisectFinishAction.KeepCulpritDisabled);
+            Assert.True(finish.RestoredBaseline);
+            Assert.Null(await bisectSvc.GetActiveSessionAsync(inst));
+
+            // Culprit disabled, all innocent suspects + pinned libs restored enabled, pre-off still disabled
+            Assert.True(File.Exists(Path.Combine(modsDir, "delta.jar.disabled")));
+            Assert.False(File.Exists(Path.Combine(modsDir, "delta.jar")));
+            Assert.True(File.Exists(Path.Combine(modsDir, "fabric-api-0.110.jar")));
+            Assert.True(File.Exists(Path.Combine(modsDir, "alpha.jar")));
+            Assert.True(File.Exists(Path.Combine(modsDir, "foxtrot.jar")));
+            Assert.True(File.Exists(Path.Combine(modsDir, "pre-off.jar.disabled")));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task CancelBisectRestoresExactPreBisectState()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-bisect-cancel-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var db = new SqliteLauncherDatabase(paths);
+            await db.InitializeAsync();
+            var instanceRepo = new SqliteInstanceRepository(db);
+            var modRepo = new SqliteModRepository(db);
+            var manifestSvc = new InstanceManifestService(paths, modRepo);
+            var assetPool = new AssetPoolService(paths, new StubHttpClientFactoryService());
+            var fileLink = new WindowsFileLinkService();
+            var modMgmt = new ModManagementService(paths, modRepo, assetPool, fileLink, manifestSvc);
+            var snapshotSvc = new InstanceSnapshotService(paths, modRepo, instanceRepo, manifestSvc, assetPool, fileLink);
+            var bisectSvc = new ModBisectService(paths, modRepo, modMgmt, snapshotSvc, manifestSvc);
+
+            var inst = new Instance
+            {
+                Id = "inst-bisect-cancel",
+                Name = "CancelPack",
+                FolderName = "CancelPack",
+                MinecraftVersion = "1.21.4",
+                LoaderType = ModLoaderType.Fabric
+            };
+            await instanceRepo.UpsertInstanceAsync(inst);
+
+            var modsDir = paths.GetInstanceModsDirectory(inst.EffectiveFolderKey);
+            Directory.CreateDirectory(modsDir);
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m1.jar"), "m1", "M1", "1.0");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m2.jar"), "m2", "M2", "1.0");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m3.jar"), "m3", "M3", "1.0");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m4.jar"), "m4", "M4", "1.0");
+
+            await bisectSvc.StartAsync(inst);
+            Assert.Equal(2, Directory.EnumerateFiles(modsDir, "*.jar").Count());
+
+            var res = await bisectSvc.FinishAndRestoreAsync(inst, ModBisectFinishAction.CancelRestoreAll);
+            Assert.True(res.RestoredBaseline);
+            Assert.Equal(4, Directory.EnumerateFiles(modsDir, "*.jar").Count());
+            Assert.Empty(Directory.EnumerateFiles(modsDir, "*.disabled"));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task HealthyPackReturnsNoCulpritInsteadOfFalsePositive()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-bisect-healthy-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var db = new SqliteLauncherDatabase(paths);
+            await db.InitializeAsync();
+            var instanceRepo = new SqliteInstanceRepository(db);
+            var modRepo = new SqliteModRepository(db);
+            var manifestSvc = new InstanceManifestService(paths, modRepo);
+            var assetPool = new AssetPoolService(paths, new StubHttpClientFactoryService());
+            var fileLink = new WindowsFileLinkService();
+            var modMgmt = new ModManagementService(paths, modRepo, assetPool, fileLink, manifestSvc);
+            var snapshotSvc = new InstanceSnapshotService(paths, modRepo, instanceRepo, manifestSvc, assetPool, fileLink);
+            var bisectSvc = new ModBisectService(paths, modRepo, modMgmt, snapshotSvc, manifestSvc);
+
+            var inst = new Instance
+            {
+                Id = "inst-bisect-healthy",
+                Name = "HealthyPack",
+                FolderName = "HealthyPack",
+                MinecraftVersion = "1.21.4",
+                LoaderType = ModLoaderType.Fabric
+            };
+            await instanceRepo.UpsertInstanceAsync(inst);
+
+            var modsDir = paths.GetInstanceModsDirectory(inst.EffectiveFolderKey);
+            Directory.CreateDirectory(modsDir);
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m1.jar"), "m1", "M1", "1.0");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m2.jar"), "m2", "M2", "1.0");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m3.jar"), "m3", "M3", "1.0");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(Path.Combine(modsDir, "m4.jar"), "m4", "M4", "1.0");
+
+            var session = await bisectSvc.StartAsync(inst);
+            var guard = 0;
+            while (session.State == ModBisectState.Running && guard < 10)
+            {
+                session = await bisectSvc.ReportStepResultAsync(inst, issueReproduced: false);
+                guard++;
+            }
+
+            Assert.Equal(ModBisectState.NoCulpritFound, session.State);
+            Assert.Null(session.CulpritFileName);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+}
+
+internal sealed class StubHttpClientFactoryService : IHttpClientFactoryService
+{
+    public HttpClient CreateClient(string? clientName = null) => new();
+    public void ApplyProxySettings(ProxySettings settings) { }
+    public Task<ProxyTestResult> TestConnectivityAsync(ProxySettings settings, CancellationToken ct = default) =>
+        Task.FromResult(new ProxyTestResult(true, 1, "OK"));
+}
+
+public sealed class ForgeNeoForgeCompatibilityTests
+{
+    [Theory]
+    [InlineData("1.20.1", "[1.20.1,1.21)", true)]
+    [InlineData("1.20.4", "[1.20.1,1.21)", true)]
+    [InlineData("1.21.0", "[1.20.1,1.21)", false)]
+    [InlineData("1.21.1", "[1.21.1]", true)]
+    [InlineData("1.21.4", "[1.21.1]", false)]
+    [InlineData("47.3.0", "[47,)", true)]
+    [InlineData("46.0.1", "[47,)", false)]
+    [InlineData("0.3.5", "(0.3.0,0.4.0]", true)]
+    [InlineData("0.3.0", "(0.3.0,0.4.0]", false)]
+    [InlineData("1.21.4", "[1.20.1,1.20.4],[1.21,)", true)]
+    [InlineData("1.20.6", "[1.20.1,1.20.4],[1.21,)", false)]
+    public void EvaluatesMavenVersionRangesAccurately(string actual, string range, bool expected)
+    {
+        Assert.Equal(expected, ModUpgradeConflictResolver.SatisfiesMavenVersionRange(actual, range));
+        Assert.Equal(expected, ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(actual, [range]));
+    }
+
+    [Fact]
+    public void ParsesNeoForgeModsTomlAndDetectsDependencyAndIncompatibleConflicts()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"wyden-neoforge-compat-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var libJar = Path.Combine(dir, "sodium-neoforge.jar");
+            using (var zip = ZipFile.Open(libJar, ZipArchiveMode.Create))
+            {
+                WriteZipEntry(zip, "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nImplementation-Version: 0.6.13\r\n");
+                WriteZipEntry(zip, "META-INF/neoforge.mods.toml", """
+                    modLoader="javafml"
+                    [[mods]]
+                    modId="sodium"
+                    version="${file.jarVersion}"
+
+                    [[dependencies.sodium]]
+                    modId="minecraft"
+                    type="required"
+                    versionRange="[1.21.1,1.21.2)"
+
+                    [[dependencies.sodium]]
+                    modId="optifine"
+                    type="incompatible"
+                    versionRange="*"
+                    """);
+            }
+
+            var addonJar = Path.Combine(dir, "iris-neoforge.jar");
+            using (var zip = ZipFile.Open(addonJar, ZipArchiveMode.Create))
+            {
+                WriteZipEntry(zip, "META-INF/neoforge.mods.toml", """
+                    [[mods]]
+                    modId="iris"
+                    version="1.8.1"
+
+                    [[dependencies.iris]]
+                    modId="sodium"
+                    type="required"
+                    versionRange="[0.6.0,0.6.10)"
+                    """);
+            }
+
+            var optiJar = Path.Combine(dir, "optifine-dummy.jar");
+            using (var zip = ZipFile.Open(optiJar, ZipArchiveMode.Create))
+            {
+                WriteZipEntry(zip, "META-INF/neoforge.mods.toml", """
+                    [[mods]]
+                    modId="optifine"
+                    version="1.0.0"
+                    """);
+            }
+
+            var cSodium = ModUpgradeConflictResolver.TryReadModJarConstraints(libJar, ModLoaderType.NeoForge);
+            var cIris = ModUpgradeConflictResolver.TryReadModJarConstraints(addonJar, ModLoaderType.NeoForge);
+            var cOpti = ModUpgradeConflictResolver.TryReadModJarConstraints(optiJar, ModLoaderType.NeoForge);
+
+            Assert.NotNull(cSodium);
+            Assert.Equal("0.6.13", cSodium!.Version);
+            Assert.NotNull(cIris);
+            Assert.NotNull(cOpti);
+
+            var violations = ModUpgradeConflictResolver.ValidateModSet(
+                [cSodium, cIris, cOpti],
+                targetMinecraftVersion: "1.21.1",
+                loaderType: ModLoaderType.NeoForge,
+                targetLoaderVersion: "21.1.90");
+
+            Assert.Contains(violations, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModDependencyVersionMismatch && v.TargetModId == "sodium");
+            Assert.Contains(violations, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.ModBreaksConflict && v.TargetModId == "optifine");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public void ParsesForgeModsTomlAndDetectsMcAndForgeRangeMismatch()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"wyden-forge-compat-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var forgeJar = Path.Combine(dir, "create-forge.jar");
+            using (var zip = ZipFile.Open(forgeJar, ZipArchiveMode.Create))
+            {
+                WriteZipEntry(zip, "META-INF/mods.toml", """
+                    [[mods]]
+                    modId="create"
+                    version="0.5.1.f"
+
+                    [[dependencies.create]]
+                    modId="minecraft"
+                    mandatory=true
+                    versionRange="[1.20.1,1.20.2)"
+
+                    [[dependencies.create]]
+                    modId="forge"
+                    mandatory=true
+                    versionRange="[47.2.0,)"
+                    """);
+            }
+
+            var c = ModUpgradeConflictResolver.TryReadModJarConstraints(forgeJar, ModLoaderType.Forge);
+            Assert.NotNull(c);
+
+            var okViolations = ModUpgradeConflictResolver.ValidateModSet([c], "1.20.1", ModLoaderType.Forge, "47.3.0");
+            Assert.Empty(okViolations);
+
+            var badViolations = ModUpgradeConflictResolver.ValidateModSet([c], "1.21.1", ModLoaderType.Forge, "46.0.0");
+            Assert.Contains(badViolations, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.MinecraftVersionMismatch);
+            Assert.Contains(badViolations, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.LoaderVersionMismatch);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private static void WriteZipEntry(ZipArchive zip, string entryName, string content)
+    {
+        var entry = zip.CreateEntry(entryName);
+        using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+        writer.Write(content);
+    }
+}
+
+public sealed class LocalServerHostServiceTests
+{
+    [Fact]
+    public async Task ReadsAndWritesServerPropertiesPreservingCommentsAndUnknownKeys()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-srvhost-props-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var svc = CreateHostService(paths);
+            var cfg = new LocalHostedServerConfig { Id = "srv-1", Name = "TestSrv", FolderName = "TestSrv" };
+            var dir = svc.GetServerDirectory(cfg);
+            Directory.CreateDirectory(dir);
+
+            var propPath = Path.Combine(dir, "server.properties");
+            await File.WriteAllTextAsync(propPath, "# My custom header\nlevel-seed=424242\nserver-port=25565\nmotd=Old MOTD\n");
+
+            await svc.WriteServerPropertiesAsync(cfg, new Dictionary<string, string>
+            {
+                ["server-port"] = "25570",
+                ["motd"] = "Wyden SMP",
+                ["online-mode"] = "false"
+            });
+
+            var raw = await File.ReadAllTextAsync(propPath);
+            Assert.Contains("# My custom header", raw);
+            Assert.Contains("level-seed=424242", raw);
+
+            var readBack = await svc.ReadServerPropertiesAsync(cfg);
+            Assert.Equal("25570", readBack["server-port"]);
+            Assert.Equal("Wyden SMP", readBack["motd"]);
+            Assert.Equal("false", readBack["online-mode"]);
+            Assert.Equal("424242", readBack["level-seed"]);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task ReadsOpsWhitelistAndBannedPlayersJson()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-srvhost-players-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var svc = CreateHostService(paths);
+            var cfg = new LocalHostedServerConfig { Id = "srv-2", Name = "PlayersSrv", FolderName = "PlayersSrv" };
+            var dir = svc.GetServerDirectory(cfg);
+            Directory.CreateDirectory(dir);
+
+            await File.WriteAllTextAsync(Path.Combine(dir, "ops.json"), """[{"uuid":"111","name":"DenWY_","level":4}]""");
+            await File.WriteAllTextAsync(Path.Combine(dir, "whitelist.json"), """[{"uuid":"111","name":"DenWY_"},{"uuid":"222","name":"Alex"}]""");
+            await File.WriteAllTextAsync(Path.Combine(dir, "banned-players.json"), """[{"uuid":"333","name":"Griefer"}]""");
+
+            var players = await svc.ReadPlayersAsync(cfg);
+            Assert.Equal(3, players.Count);
+
+            var den = Assert.Single(players, p => p.Name == "DenWY_");
+            Assert.True(den.IsOp);
+            Assert.True(den.IsWhitelisted);
+            Assert.False(den.IsBanned);
+
+            var griefer = Assert.Single(players, p => p.Name == "Griefer");
+            Assert.True(griefer.IsBanned);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task ServerFileManagerOperationsWorkSafelyAndBlockTraversal()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-srvhost-fm-{Guid.NewGuid():N}");
+        var hostUploadDir = Path.Combine(Path.GetTempPath(), $"wyden-srvhost-up-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var svc = CreateHostService(paths);
+            var cfg = new LocalHostedServerConfig { Id = "srv-fm", Name = "FmSrv", FolderName = "FmSrv" };
+            var dir = svc.GetServerDirectory(cfg);
+            Directory.CreateDirectory(dir);
+            await svc.SaveServerConfigAsync(cfg);
+
+            // Create nested directory and file, write & read text atomically
+            await svc.CreateDirectoryAsync(cfg, string.Empty, "config");
+            await svc.CreateEmptyFileAsync(cfg, "config", "notes.txt");
+            await svc.WriteTextFileAsync(cfg, "config/notes.txt", "hello wyden");
+            Assert.Equal("hello wyden", await svc.ReadTextFileAsync(cfg, "config/notes.txt"));
+
+            // Listing populates RelativePath cleanly
+            var cfgEntries = await svc.ListFilesAsync(cfg, "config");
+            var notesEntry = Assert.Single(cfgEntries);
+            Assert.Equal("config/notes.txt", notesEntry.RelativePath);
+
+            // Reject binary file with null byte in text editor
+            await File.WriteAllBytesAsync(Path.Combine(dir, "config", "bin.dat"), [0x50, 0x4B, 0x00, 0x04]);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ReadTextFileAsync(cfg, "config/bin.dat"));
+
+            // Case-only rename on Windows + standard rename
+            await svc.RenameEntryAsync(cfg, "config/notes.txt", "Notes.txt");
+            Assert.True(File.Exists(Path.Combine(dir, "config", "Notes.txt")));
+            await svc.RenameEntryAsync(cfg, "config/Notes.txt", "readme.txt");
+            Assert.True(File.Exists(Path.Combine(dir, "config", "readme.txt")));
+
+            // Duplicate file & folder
+            await svc.DuplicateEntryAsync(cfg, "config/readme.txt");
+            Assert.True(File.Exists(Path.Combine(dir, "config", "readme (copy).txt")));
+
+            // Move file into subfolder & block moving folder into itself
+            await svc.CreateDirectoryAsync(cfg, "config", "sub");
+            await svc.MoveEntryAsync(cfg, "config/readme (copy).txt", "config/sub");
+            Assert.True(File.Exists(Path.Combine(dir, "config", "sub", "readme (copy).txt")));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.MoveEntryAsync(cfg, "config", "config/sub"));
+
+            // Upload host file
+            Directory.CreateDirectory(hostUploadDir);
+            var extFile = Path.Combine(hostUploadDir, "uploaded.yml");
+            await File.WriteAllTextAsync(extFile, "enabled: true\n");
+            var uploadedCount = await svc.UploadFilesAsync(cfg, "config", [extFile]);
+            Assert.Equal(1, uploadedCount);
+            Assert.Equal("enabled: true\n", await svc.ReadTextFileAsync(cfg, "config/uploaded.yml"));
+
+            // Archive folder + file into ZIP (skipping session.lock), then extract to new dir
+            await File.WriteAllTextAsync(Path.Combine(dir, "config", "session.lock"), "locked");
+            var zipName = await svc.ArchiveEntriesToZipAsync(cfg, string.Empty, ["config"]);
+            Assert.EndsWith(".zip", zipName, StringComparison.OrdinalIgnoreCase);
+            Assert.True(File.Exists(Path.Combine(dir, zipName)));
+
+            await svc.CreateDirectoryAsync(cfg, string.Empty, "unpacked");
+            await svc.ExtractZipAsync(cfg, zipName, "unpacked");
+            Assert.True(File.Exists(Path.Combine(dir, "unpacked", "config", "readme.txt")));
+            Assert.False(File.Exists(Path.Combine(dir, "unpacked", "config", "session.lock")));
+
+            // ZipSlip traversal inside malicious ZIP must be blocked
+            var evilZip = Path.Combine(dir, "evil.zip");
+            using (var z = ZipFile.Open(evilZip, ZipArchiveMode.Create))
+            {
+                var bad = z.CreateEntry("../../escaped.txt");
+                using var sw = new StreamWriter(bad.Open());
+                sw.Write("nope");
+            }
+            await Assert.ThrowsAnyAsync<Exception>(() => svc.ExtractZipAsync(cfg, "evil.zip", "unpacked"));
+            Assert.False(File.Exists(Path.Combine(root, "escaped.txt")));
+
+            // Protected system metadata file & path traversal must be blocked
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.DeleteEntriesAsync(cfg, [".wyden-server.json"]));
+            await Assert.ThrowsAnyAsync<Exception>(() => svc.ReadTextFileAsync(cfg, "../outside.txt"));
+
+            // Delete entries
+            await svc.DeleteEntriesAsync(cfg, ["unpacked", zipName, "evil.zip"]);
+            Assert.False(Directory.Exists(Path.Combine(dir, "unpacked")));
+            Assert.False(File.Exists(Path.Combine(dir, zipName)));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+            try { if (Directory.Exists(hostUploadDir)) Directory.Delete(hostUploadDir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private static LocalServerHostService CreateHostService(IPathService paths)
+    {
+        var http = new StubHttpClientFactoryService();
+        return new LocalServerHostService(
+            paths,
+            http,
+            new StubVersionCatalog(),
+            new StubModLoaderService(),
+            new StubJavaManager());
+    }
+
+    private sealed class StubVersionCatalog : IMinecraftVersionCatalog
+    {
+        public Task<MinecraftVersionManifest> GetManifestAsync(bool forceRefresh = false, CancellationToken ct = default) =>
+            Task.FromResult(new MinecraftVersionManifest("1.21.4", "1.21.4", []));
+        public Task<string> EnsureVersionJsonAsync(string versionId, CancellationToken ct = default) =>
+            Task.FromResult(string.Empty);
+    }
+
+    private sealed class StubModLoaderService : IModLoaderService
+    {
+        public Task<IReadOnlySet<string>?> GetSupportedMinecraftVersionsAsync(ModLoaderType loaderType, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlySet<string>?>(null);
+        public Task<IReadOnlyList<ModLoaderVersionInfo>> GetAvailableVersionsAsync(ModLoaderType loaderType, string minecraftVersion, bool includeUnstable = true, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<ModLoaderVersionInfo>>([]);
+        public Task<ModLoaderInstallResult> EnsureInstalledAsync(Instance instance, string minecraftClientJarPath, string javaExecutablePath, IProgress<ModLoaderInstallProgress>? progress = null, Action<string>? logCallback = null, CancellationToken ct = default) =>
+            Task.FromResult(new ModLoaderInstallResult(string.Empty, string.Empty, string.Empty));
+    }
+
+    private sealed class StubJavaManager : IJavaManager
+    {
+        public Task<IReadOnlyList<JavaRuntime>> GetAvailableRuntimesAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<JavaRuntime>>([]);
+        public Task<IReadOnlyList<JavaRuntime>> ScanSystemJavaAsync(CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<JavaRuntime>>([]);
+        public Task<JavaRuntime> EnsureJavaMajorVersionAsync(int majorVersion, IProgress<double>? progress = null, CancellationToken ct = default) =>
+            Task.FromResult(new JavaRuntime { MajorVersion = majorVersion, ExecutablePath = "java.exe" });
+    }
+}
+
+public sealed class DiscordRichPresenceTests
+{
+    [Fact]
+    public void BuildsValidLittleEndianIpcFrame()
+    {
+        const string json = """{"v":1,"client_id":"123456"}""";
+        var frame = DiscordRichPresenceService.BuildIpcFrame(0, json);
+        var payloadBytes = Encoding.UTF8.GetBytes(json);
+
+        Assert.Equal(8 + payloadBytes.Length, frame.Length);
+        Assert.Equal(0, BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(0, 4)));
+        Assert.Equal(payloadBytes.Length, BinaryPrimitives.ReadInt32LittleEndian(frame.AsSpan(4, 4)));
+        Assert.Equal(json, Encoding.UTF8.GetString(frame, 8, payloadBytes.Length));
+    }
+
+    [Fact]
+    public void BuildsActivityJsonRespectingServerAddressPrivacy()
+    {
+        var state = new PresenceState(PresenceActivityKind.PlayingServer, "MySMP", "1.21.4", "secret.server.net");
+        var ts = DateTimeOffset.FromUnixTimeSeconds(1700000000);
+
+        var privateJson = DiscordRichPresenceService.BuildSetActivityJson(state, 999, ts, showServerAddress: false, isEnglish: false, nonce: "n1");
+        Assert.DoesNotContain("secret.server.net", privateJson);
+        Assert.Contains("MySMP (1.21.4)", privateJson);
+        Assert.Contains("В мультиплеере", privateJson);
+
+        var publicJson = DiscordRichPresenceService.BuildSetActivityJson(state, 999, ts, showServerAddress: true, isEnglish: true, nonce: "n2");
+        Assert.Contains("Server: secret.server.net", publicJson);
+
+        var offlineJson = DiscordRichPresenceService.BuildSetActivityJson(new PresenceState(PresenceActivityKind.Offline), 999, ts, false, true, "n3");
+        using var doc = JsonDocument.Parse(offlineJson);
+        Assert.Equal("SET_ACTIVITY", doc.RootElement.GetProperty("cmd").GetString());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("args").GetProperty("activity").ValueKind);
+    }
+
+    [Fact]
+    public void ParsesDiscordIpcHandshakeAndErrorFrames()
+    {
+        var ready = DiscordRichPresenceService.ParseDiscordIpcResponse(1, """{"cmd":"DISPATCH","evt":"READY","data":{"v":1}}""");
+        Assert.True(ready.Ok);
+        Assert.Null(ready.ErrorMessage);
+
+        var closed = DiscordRichPresenceService.ParseDiscordIpcResponse(2, """{"code":4000,"message":"Invalid Client ID"}""");
+        Assert.False(closed.Ok);
+        Assert.Equal("Invalid Client ID", closed.ErrorMessage);
+
+        var errEvt = DiscordRichPresenceService.ParseDiscordIpcResponse(1, """{"cmd":"SET_ACTIVITY","evt":"ERROR","data":{"code":4004,"message":"Invalid activity payload"}}""");
+        Assert.False(errEvt.Ok);
+        Assert.Equal("Invalid activity payload", errEvt.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task DownloadManagerPersistsVerifiedHashCacheAndDetectsModifiedFiles()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-dl-cache-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var settings = new JsonSettingsStore(paths);
+            await settings.LoadAsync();
+            var http = new StubHttpClientFactoryService();
+
+            var file = Path.Combine(root, "assets", "objects", "aa", "testobj");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            var content = "wyden-fast-launch-asset"u8.ToArray();
+            await File.WriteAllBytesAsync(file, content);
+            var expectedSha1 = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(content)).ToLowerInvariant();
+
+            var dm1 = new Wyden.Infrastructure.Downloads.DownloadManager(http, settings, paths);
+            await dm1.DownloadBatchAsync("Test", [new DownloadTaskItem
+            {
+                Title = "testobj",
+                Url = "http://127.0.0.1:1/should-not-be-called",
+                DestinationPath = file,
+                ExpectedSha1 = expectedSha1,
+                TotalBytes = content.Length
+            }]);
+
+            // Wait briefly for background cache flush
+            var cacheFile = Path.Combine(paths.CacheDirectory, "verified-hashes.json");
+            for (var i = 0; i < 20 && !File.Exists(cacheFile); i++)
+                await Task.Delay(50);
+            Assert.True(File.Exists(cacheFile));
+
+            // Second DownloadManager loads persisted verified cache and succeeds without network
+            var dm2 = new Wyden.Infrastructure.Downloads.DownloadManager(http, settings, paths);
+            await dm2.DownloadBatchAsync("Test2", [new DownloadTaskItem
+            {
+                Title = "testobj",
+                Url = "http://127.0.0.1:1/should-not-be-called",
+                DestinationPath = file,
+                ExpectedSha1 = expectedSha1,
+                TotalBytes = content.Length
+            }]);
+
+            // Corrupting the file on disk (even with same length + new mtime) must invalidate cache and attempt re-download
+            var corrupted = "XXXXX-fast-launch-asset"u8.ToArray();
+            Assert.Equal(content.Length, corrupted.Length);
+            await File.WriteAllBytesAsync(file, corrupted);
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddSeconds(5));
+
+            await Assert.ThrowsAsync<IOException>(() => dm2.DownloadBatchAsync("TestCorrupt", [new DownloadTaskItem
+            {
+                Title = "testobj",
+                Url = "http://127.0.0.1:1/should-fail-redownload",
+                DestinationPath = file,
+                ExpectedSha1 = expectedSha1,
+                TotalBytes = content.Length
+            }]));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+}
+
+public sealed class QuiltLoaderAndConstraintsTests
+{
+    [Fact]
+    public void QuiltCompatibilityMatchesModernVersionsAndSnapshots()
+    {
+        Assert.True(ModLoaderCompatibility.IsPlausiblySupported(ModLoaderType.Quilt, "1.14.4"));
+        Assert.True(ModLoaderCompatibility.IsPlausiblySupported(ModLoaderType.Quilt, "1.21.4"));
+        Assert.True(ModLoaderCompatibility.IsPlausiblySupported(ModLoaderType.Quilt, "26.2"));
+        Assert.True(ModLoaderCompatibility.IsPlausiblySupported(ModLoaderType.Quilt, "25w06a", isSnapshot: true));
+        Assert.False(ModLoaderCompatibility.IsPlausiblySupported(ModLoaderType.Quilt, "1.12.2"));
+        Assert.False(ModLoaderCompatibility.IsPlausiblySupported(ModLoaderType.Quilt, "b1.7.3", isOldBetaOrAlpha: true));
+    }
+
+    [Fact]
+    public void ReadsQuiltModJsonAndFallsBackToFabricModJsonForQuiltInstances()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"wyden-quilt-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var quiltJar = Path.Combine(dir, "quilt-sample.jar");
+            using (var zip = ZipFile.Open(quiltJar, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("quilt.mod.json");
+                using var sw = new StreamWriter(entry.Open(), Encoding.UTF8);
+                sw.Write("""
+                {
+                  "schema_version": 1,
+                  "quilt_loader": {
+                    "id": "quilt_sample",
+                    "version": "2.1.0",
+                    "provides": ["quilt_alias", { "id": "extra_api", "version": "1.5.0" }],
+                    "depends": [
+                      { "id": "quilt_loader", "versions": ">=0.25.0" },
+                      { "id": "minecraft", "versions": ">=1.21.1" },
+                      { "id": "fabric_helper", "versions": ">=1.0.0" },
+                      { "id": "optional_mod", "versions": ">=9.0.0", "optional": true }
+                    ],
+                    "breaks": [
+                      { "id": "bad_mod", "versions": "*" }
+                    ]
+                  }
+                }
+                """);
+            }
+
+            var fabricJar = Path.Combine(dir, "fabric-helper.jar");
+            InstanceSnapshotServiceTests.WriteMinimalFabricJar(fabricJar, "fabric_helper", "Fabric Helper", "1.2.0");
+
+            var q = ModUpgradeConflictResolver.TryReadModJarConstraints(quiltJar, ModLoaderType.Quilt);
+            var f = ModUpgradeConflictResolver.TryReadModJarConstraints(fabricJar, ModLoaderType.Quilt);
+
+            Assert.NotNull(q);
+            Assert.Equal("quilt_sample", q!.ModId);
+            Assert.Equal("2.1.0", q.Version);
+            Assert.NotNull(q.ProvidedVersions);
+            Assert.True(q.ProvidedVersions!.ContainsKey("quilt_alias"));
+            Assert.Equal("1.5.0", q.ProvidedVersions["extra_api"]);
+            Assert.False(q.Depends.ContainsKey("optional_mod"));
+            Assert.True(q.Breaks.ContainsKey("bad_mod"));
+
+            Assert.NotNull(f);
+            Assert.Equal("fabric_helper", f!.ModId);
+
+            // Valid with Quilt Loader 0.30.2 on MC 1.21.4
+            var ok = ModUpgradeConflictResolver.ValidateModSet([q, f], "1.21.4", ModLoaderType.Quilt, "0.30.2");
+            Assert.Empty(ok);
+
+            // Loader mismatch when Quilt Loader is too old (0.20.0 < 0.25.0)
+            var oldLoader = ModUpgradeConflictResolver.ValidateModSet([q, f], "1.21.4", ModLoaderType.Quilt, "0.20.0");
+            Assert.Contains(oldLoader, v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.LoaderVersionMismatch && v.TargetModId == "quilt_loader");
+        }
+        finally
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+}
+
+public sealed class JavaVersionAndAdoptiumParsingTests
+{
+    [Theory]
+    [InlineData("auto", "1.12.2", 8)]
+    [InlineData("auto", "1.16.5", 8)]
+    [InlineData("auto", "1.17.1", 16)]
+    [InlineData("auto", "1.18.2", 17)]
+    [InlineData("auto", "1.20.4", 17)]
+    [InlineData("auto", "1.20.5", 21)]
+    [InlineData("auto", "1.21.4", 21)]
+    [InlineData("auto", "26.2", 25)]
+    [InlineData("25", "1.21.4", 25)]
+    [InlineData("16", "1.17.1", 16)]
+    [InlineData("11", "1.16.5", 11)]
+    [InlineData("8", "1.21.4", 8)]
+    public void ResolvesExpectedJavaMajorForAllMinecraftVersionsAndProfiles(string profile, string mcVersion, int expectedMajor)
+    {
+        Assert.Equal(expectedMajor, LocalServerHostService.ResolveRequiredJavaMajor(profile, mcVersion));
+    }
+
+    [Fact]
+    public void ParsesBothAdoptiumLatestAndFeatureReleasesSchemas()
+    {
+        const string latestJson = """
+        [
+          {
+            "release_name": "jdk-25.0.5+2",
+            "binary": {
+              "package": {
+                "link": "https://example.org/OpenJDK25U-jre_x64_windows_hotspot.zip",
+                "checksum": "abc123",
+                "size": 42000000
+              }
+            }
+          }
+        ]
+        """;
+
+        var latest = AdoptiumJavaManager.TryParseAdoptiumLatestAssetJson(latestJson, 25);
+        Assert.NotNull(latest);
+        Assert.Equal("jdk-25.0.5+2", latest!.Value.ReleaseName);
+        Assert.EndsWith(".zip", latest.Value.Url);
+
+        const string featureJson = """
+        [
+          {
+            "release_name": "jdk-16.0.2+7",
+            "binaries": [
+              {
+                "package": {
+                  "link": "https://example.org/OpenJDK16U-jdk_x64_windows_hotspot_16.0.2_7.zip",
+                  "checksum": "def456",
+                  "size": 180000000
+                }
+              }
+            ]
+          }
+        ]
+        """;
+
+        var feature = AdoptiumJavaManager.TryParseAdoptiumFeatureReleaseJson(featureJson, 16);
+        Assert.NotNull(feature);
+        Assert.Equal("jdk-16.0.2+7", feature!.Value.ReleaseName);
+        Assert.Equal("def456", feature.Value.Sha256);
+    }
+
+    [Fact]
+    public void ParsesPaperFillV3ProjectVersionsAndLatestBuild()
+    {
+        const string projectJson = """
+        {
+          "project": { "id": "paper", "name": "Paper" },
+          "versions": {
+            "26.4": ["26.4.1", "26.4", "26.4-rc-1"],
+            "1.21": ["1.21.4", "1.21.1"],
+            "1.8": ["1.8.8"]
+          }
+        }
+        """;
+
+        var versions = LocalServerHostService.ParsePaperFillProjectVersions(projectJson);
+        Assert.Equal(["26.4.1", "26.4", "1.21.4", "1.21.1", "1.8.8"], versions);
+
+        const string buildsJson = """
+        [
+          {
+            "id": 90,
+            "channel": "ALPHA",
+            "downloads": {
+              "server:default": {
+                "url": "https://fill-data.papermc.io/v1/objects/aaa/paper-26.4.1-90.jar",
+                "checksums": { "sha256": "aaa" }
+              }
+            }
+          },
+          {
+            "id": 85,
+            "channel": "STABLE",
+            "downloads": {
+              "server:default": {
+                "url": "https://fill-data.papermc.io/v1/objects/bbb/paper-26.4.1-85.jar",
+                "checksums": { "sha256": "bbb" }
+              }
+            }
+          }
+        ]
+        """;
+
+        var chosen = LocalServerHostService.ParseLatestPaperFillBuild(buildsJson);
+        Assert.NotNull(chosen);
+        Assert.Equal(85, chosen!.Value.BuildNumber);
+        Assert.Equal("bbb", chosen.Value.Sha256);
+    }
+
+    [Fact]
+    public void LocalServerCoreCapabilitiesMatchEachCoreType()
+    {
+        var paper = LocalServerCoreType.Paper.GetCapabilities();
+        Assert.True(paper.SupportsPlugins);
+        Assert.False(paper.SupportsMods);
+        Assert.True(paper.SupportsDatapacks);
+        Assert.Null(paper.ModLoader);
+
+        var purpur = LocalServerCoreType.Purpur.GetCapabilities();
+        Assert.True(purpur.SupportsPlugins);
+        Assert.False(purpur.SupportsMods);
+        Assert.True(purpur.SupportsDatapacks);
+
+        var fabric = LocalServerCoreType.Fabric.GetCapabilities();
+        Assert.False(fabric.SupportsPlugins);
+        Assert.True(fabric.SupportsMods);
+        Assert.True(fabric.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.Fabric, fabric.ModLoader);
+
+        var quilt = LocalServerCoreType.Quilt.GetCapabilities();
+        Assert.False(quilt.SupportsPlugins);
+        Assert.True(quilt.SupportsMods);
+        Assert.True(quilt.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.Quilt, quilt.ModLoader);
+
+        var forge = LocalServerCoreType.Forge.GetCapabilities();
+        Assert.False(forge.SupportsPlugins);
+        Assert.True(forge.SupportsMods);
+        Assert.True(forge.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.Forge, forge.ModLoader);
+
+        var neo = LocalServerCoreType.NeoForge.GetCapabilities();
+        Assert.False(neo.SupportsPlugins);
+        Assert.True(neo.SupportsMods);
+        Assert.True(neo.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.NeoForge, neo.ModLoader);
+
+        var vanilla = LocalServerCoreType.Vanilla.GetCapabilities();
+        Assert.False(vanilla.SupportsPlugins);
+        Assert.False(vanilla.SupportsMods);
+        Assert.True(vanilla.SupportsDatapacks);
+        Assert.Null(vanilla.ModLoader);
+
+        var spigot = LocalServerCoreType.Spigot.GetCapabilities();
+        Assert.True(spigot.SupportsPlugins);
+        Assert.False(spigot.SupportsMods);
+        Assert.True(spigot.SupportsDatapacks);
+        Assert.Null(spigot.ModLoader);
+        Assert.Contains("spigot", spigot.PluginLoaders!);
+        Assert.DoesNotContain("paper", spigot.PluginLoaders!);
+
+        var folia = LocalServerCoreType.Folia.GetCapabilities();
+        Assert.True(folia.SupportsPlugins);
+        Assert.False(folia.SupportsMods);
+        Assert.True(folia.SupportsDatapacks);
+        Assert.Equal(["folia"], folia.PluginLoaders);
+
+        var mohist = LocalServerCoreType.Mohist.GetCapabilities();
+        Assert.True(mohist.SupportsPlugins);
+        Assert.True(mohist.SupportsMods);
+        Assert.True(mohist.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.Forge, mohist.ModLoader);
+        Assert.Contains("spigot", mohist.PluginLoaders!);
+
+        var youer = LocalServerCoreType.Youer.GetCapabilities();
+        Assert.True(youer.SupportsPlugins);
+        Assert.True(youer.SupportsMods);
+        Assert.True(youer.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.NeoForge, youer.ModLoader);
+        Assert.Contains("paper", youer.PluginLoaders!);
+
+        var banner = LocalServerCoreType.Banner.GetCapabilities();
+        Assert.True(banner.SupportsPlugins);
+        Assert.True(banner.SupportsMods);
+        Assert.True(banner.SupportsDatapacks);
+        Assert.Equal(ModLoaderType.Fabric, banner.ModLoader);
+        Assert.Contains("spigot", banner.PluginLoaders!);
+
+        var arcForge = LocalServerCoreType.ArclightForge.GetCapabilities();
+        Assert.True(arcForge.SupportsPlugins);
+        Assert.True(arcForge.SupportsMods);
+        Assert.Equal(ModLoaderType.Forge, arcForge.ModLoader);
+
+        var arcNeo = LocalServerCoreType.ArclightNeoForge.GetCapabilities();
+        Assert.True(arcNeo.SupportsPlugins);
+        Assert.True(arcNeo.SupportsMods);
+        Assert.Equal(ModLoaderType.NeoForge, arcNeo.ModLoader);
+
+        var arcFabric = LocalServerCoreType.ArclightFabric.GetCapabilities();
+        Assert.True(arcFabric.SupportsPlugins);
+        Assert.True(arcFabric.SupportsMods);
+        Assert.Equal(ModLoaderType.Fabric, arcFabric.ModLoader);
+
+        // Mohist 1.16.5 bytecode requires Java 11, whereas Spigot 1.16.5 runs on Java 8
+        Assert.Equal(11, LocalServerHostService.ResolveRequiredJavaMajor("auto", "1.16.5", LocalServerCoreType.Mohist));
+        Assert.Equal(8, LocalServerHostService.ResolveRequiredJavaMajor("auto", "1.16.5", LocalServerCoreType.Spigot));
+        Assert.Equal(25, LocalServerHostService.ResolveRequiredJavaMajor("auto", "26.3", LocalServerCoreType.Youer));
+        Assert.Equal(21, LocalServerHostService.ResolveRequiredJavaMajor("auto", "1.21.1", LocalServerCoreType.Banner));
+    }
+
+    [Fact]
+    public void ParsesSpigotMohistAndArclightServerBuildsAccurately()
+    {
+        const string mcJarsSpigotJson = """
+        {
+          "success": true,
+          "builds": {
+            "1.21.4": { "latest": { "name": "#4400", "jarUrl": "https://files.mcjars.app/spigot/1.21.4/4400/server.jar", "hashes": { "sha256": "abc123" } } },
+            "1.8.8": { "latest": { "buildNumber": 350, "jarUrl": "https://files.mcjars.app/spigot/1.8.8/350/server.jar" } }
+          }
+        }
+        """;
+        var spigot = LocalServerHostService.ParseSpigotMcJarsBuilds(mcJarsSpigotJson);
+        Assert.Equal(2, spigot.Count);
+        Assert.Equal("#4400", spigot["1.21.4"].BuildLabel);
+        Assert.Equal("abc123", spigot["1.21.4"].Sha256);
+        Assert.Equal("#350", spigot["1.8.8"].BuildLabel);
+
+        const string getBukkitJson = """
+        {
+          "spigot": [
+            { "version": "1.21.11", "downloadUrl": "/spigot/spigot-1.21.11.jar", "sha256": "deadbeef" }
+          ]
+        }
+        """;
+        var gb = LocalServerHostService.ParseSpigotGetBukkitBuilds(getBukkitJson);
+        Assert.Single(gb);
+        Assert.Equal("https://cdn.getbukkit.org/spigot/spigot-1.21.11.jar", gb["1.21.11"].DownloadUrl);
+        Assert.Equal("deadbeef", gb["1.21.11"].Sha256);
+
+        const string mohistBuildsJson = """
+        [
+          { "id": 995, "file_sha256": "oldhash" },
+          { "id": 1003, "file_sha256": "newhash" }
+        ]
+        """;
+        var mohist = LocalServerHostService.ParseMohistLatestBuild("mohist", "1.20.1", mohistBuildsJson);
+        Assert.NotNull(mohist);
+        Assert.Equal("#1003", mohist!.BuildLabel);
+        Assert.Equal("https://api.mohistmc.com/project/mohist/1.20.1/builds/1003/download", mohist.DownloadUrl);
+        Assert.Equal("newhash", mohist.Sha256);
+        Assert.Null(LocalServerHostService.ParseMohistLatestBuild("mohist", "1.21.1", "[]"));
+
+        const string arclightJson = """
+        [
+          {
+            "draft": false,
+            "prerelease": true,
+            "assets": [
+              { "name": "arclight-neoforge-1.21.1-1.0.2-SNAPSHOT.jar", "browser_download_url": "https://example.org/snap.jar" },
+              { "name": "arclight-fabric-26.1.2-1.1.0-SNAPSHOT.jar", "browser_download_url": "https://example.org/fab26.jar" }
+            ]
+          },
+          {
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              { "name": "arclight-neoforge-1.21.1-1.0.1-8ec9529.jar", "browser_download_url": "https://example.org/stable.jar" },
+              { "name": "arclight-forge-1.20.1-1.0.6.jar", "browser_download_url": "https://example.org/forge20.jar" }
+            ]
+          }
+        ]
+        """;
+        var arclight = LocalServerHostService.ParseArclightReleases(arclightJson);
+        // Prefers stable release over snapshot when both exist for same MC version
+        Assert.Equal("https://example.org/stable.jar", arclight["neoforge"]["1.21.1"].DownloadUrl);
+        Assert.Equal("https://example.org/fab26.jar", arclight["fabric"]["26.1.2"].DownloadUrl);
+        Assert.Equal("https://example.org/forge20.jar", arclight["forge"]["1.20.1"].DownloadUrl);
+    }
+
+    [Fact]
+    public void DiscordRichPresenceAlwaysUsesEmbeddedWydenApplicationId()
+    {
+        var withCustom = new LauncherSettings { DiscordRpcApplicationId = "999999999999999999" };
+        Assert.Equal(
+            DiscordRichPresenceService.DefaultApplicationId,
+            DiscordRichPresenceService.ResolveApplicationId(withCustom));
+
+        var empty = new LauncherSettings { DiscordRpcApplicationId = null };
+        Assert.Equal(
+            DiscordRichPresenceService.DefaultApplicationId,
+            DiscordRichPresenceService.ResolveApplicationId(empty));
+    }
+
+    [Fact]
+    public async Task ServerCoreConflictAnalyzerDetectsAndFixesDowngradeAndMods()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-srv-conflict-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var http = new StubHttpClientFactoryService();
+            var host = new LocalServerHostService(paths, http, null!, null!, null!);
+
+            var cfg = new LocalHostedServerConfig
+            {
+                Id = "srv-test-1",
+                Name = "TestServer",
+                FolderName = "TestServer",
+                Core = LocalServerCoreType.Fabric,
+                MinecraftVersion = "26.4.1",
+                JavaProfile = "25"
+            };
+            var dir = host.GetServerDirectory(cfg);
+            Directory.CreateDirectory(Path.Combine(dir, "world"));
+            await File.WriteAllTextAsync(Path.Combine(dir, "world", "level.dat"), "dummy");
+            Directory.CreateDirectory(Path.Combine(dir, "mods"));
+            await File.WriteAllTextAsync(Path.Combine(dir, "mods", "sodium-fabric.jar"), "jar");
+            Directory.CreateDirectory(Path.Combine(dir, "cache"));
+            await File.WriteAllTextAsync(Path.Combine(dir, "cache", "old.jar"), "old");
+
+            var plan = await host.AnalyzeCoreSwitchAsync(cfg, LocalServerCoreType.Paper, "1.21.1");
+            Assert.Contains(plan.Conflicts, c => c.ActionKind == ServerCoreFixActionKind.BackupAndResetWorld && c.Severity == ServerCoreConflictSeverity.Critical);
+            Assert.Contains(plan.Conflicts, c => c.ActionKind == ServerCoreFixActionKind.CleanOldCoreRuntime && c.RecommendedByDefault);
+            Assert.Contains(plan.Conflicts, c => c.ActionKind == ServerCoreFixActionKind.DisableIncompatibleMods && c.Severity == ServerCoreConflictSeverity.Critical);
+            Assert.Contains(plan.Conflicts, c => c.ActionKind == ServerCoreFixActionKind.ResetJavaToAuto && c.RecommendedByDefault);
+
+            await host.ApplyConflictFixesAsync(cfg, new ServerCoreSwitchOptions(
+                BackupAndResetWorld: true,
+                CleanOldCoreRuntime: true,
+                DisableIncompatibleMods: true,
+                ResetJavaToAuto: true));
+
+            Assert.False(Directory.Exists(Path.Combine(dir, "world")));
+            Assert.NotEmpty(await host.ListBackupsAsync(cfg));
+            Assert.False(Directory.Exists(Path.Combine(dir, "cache")));
+            Assert.False(File.Exists(Path.Combine(dir, "mods", "sodium-fabric.jar")));
+            Assert.True(File.Exists(Path.Combine(dir, "mods", "sodium-fabric.jar.disabled")));
+            Assert.Equal("auto", cfg.JavaProfile);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
 }

@@ -197,10 +197,11 @@
                             </Grid>
                         </Button>
 
-                        <!-- Фиксированный список навигации (порядок никогда не смещается) -->
+                        <!-- Фиксированный список навигации (в режиме «Сборки» дублирующая кнопка «Главная» скрывается) -->
                         <StackPanel Grid.Row="1" Spacing="5">
                             <Button Classes="nav"
                                     Classes.active="{Binding IsNavHome}"
+                                    IsVisible="{Binding IsShowcaseHomeMode}"
                                     Command="{Binding NavigateToCommand}"
                                     CommandParameter="Home">
                                 <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">

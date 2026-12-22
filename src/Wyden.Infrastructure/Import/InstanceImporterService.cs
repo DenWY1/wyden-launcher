@@ -321,7 +321,8 @@ public sealed class InstanceImporterService : IInstanceImporter
         if (root.TryGetProperty("dependencies", out var deps) && deps.ValueKind == JsonValueKind.Object)
         {
             if (deps.TryGetProperty("minecraft", out var mcv)) mcVersion = mcv.GetString() ?? mcVersion;
-            if (deps.TryGetProperty("fabric-loader", out var fl)) { loader = ModLoaderType.Fabric; loaderVer = fl.GetString(); }
+            if (deps.TryGetProperty("quilt-loader", out var ql)) { loader = ModLoaderType.Quilt; loaderVer = ql.GetString(); }
+            else if (deps.TryGetProperty("fabric-loader", out var fl)) { loader = ModLoaderType.Fabric; loaderVer = fl.GetString(); }
             else if (deps.TryGetProperty("neoforge", out var nf)) { loader = ModLoaderType.NeoForge; loaderVer = nf.GetString(); }
             else if (deps.TryGetProperty("forge", out var fg)) { loader = ModLoaderType.Forge; loaderVer = fg.GetString(); }
         }
@@ -579,6 +580,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                     loader = manifest.Loader.ToLowerInvariant() switch
                     {
                         "fabric" => ModLoaderType.Fabric,
+                        "quilt" => ModLoaderType.Quilt,
                         "forge" => ModLoaderType.Forge,
                         "neoforge" => ModLoaderType.NeoForge,
                         _ => ModLoaderType.Vanilla
@@ -716,6 +718,8 @@ public sealed class InstanceImporterService : IInstanceImporter
                 var ver = c.TryGetProperty("version", out var v) ? v.GetString() : null;
                 if (uid.Equals("net.minecraft", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ver))
                     mcVer = ver;
+                else if (uid.Equals("org.quiltmc.quilt-loader", StringComparison.OrdinalIgnoreCase))
+                    (loader, loaderVer) = (ModLoaderType.Quilt, ver);
                 else if (uid.Equals("net.fabricmc.fabric-loader", StringComparison.OrdinalIgnoreCase))
                     (loader, loaderVer) = (ModLoaderType.Fabric, ver);
                 else if (uid.Equals("net.neoforged", StringComparison.OrdinalIgnoreCase))
@@ -798,6 +802,7 @@ public sealed class InstanceImporterService : IInstanceImporter
         var loader = ModLoaderType.Vanilla;
         var lower = folderName.ToLowerInvariant();
         if (lower.Contains("neoforge")) loader = ModLoaderType.NeoForge;
+        else if (lower.Contains("quilt")) loader = ModLoaderType.Quilt;
         else if (lower.Contains("fabric")) loader = ModLoaderType.Fabric;
         else if (lower.Contains("forge")) loader = ModLoaderType.Forge;
 
@@ -826,7 +831,8 @@ public sealed class InstanceImporterService : IInstanceImporter
                 try
                 {
                     using var z = ZipFile.OpenRead(firstJar);
-                    if (z.GetEntry("fabric.mod.json") is not null) loader = ModLoaderType.Fabric;
+                    if (z.GetEntry("quilt.mod.json") is not null) loader = ModLoaderType.Quilt;
+                    else if (z.GetEntry("fabric.mod.json") is not null) loader = ModLoaderType.Fabric;
                     else if (z.GetEntry("META-INF/neoforge.mods.toml") is not null) loader = ModLoaderType.NeoForge;
                     else if (z.GetEntry("META-INF/mods.toml") is not null || z.GetEntry("mcmod.info") is not null) loader = ModLoaderType.Forge;
                 }
@@ -842,6 +848,8 @@ public sealed class InstanceImporterService : IInstanceImporter
         var lower = raw.ToLowerInvariant();
         if (lower.StartsWith("neoforge"))
             return (ModLoaderType.NeoForge, raw.Contains('-') ? raw[(raw.IndexOf('-') + 1)..] : null);
+        if (lower.StartsWith("quilt"))
+            return (ModLoaderType.Quilt, raw.Contains('-') ? raw[(raw.IndexOf('-') + 1)..] : null);
         if (lower.StartsWith("fabric"))
             return (ModLoaderType.Fabric, raw.Contains('-') ? raw[(raw.IndexOf('-') + 1)..] : null);
         if (lower.StartsWith("forge"))

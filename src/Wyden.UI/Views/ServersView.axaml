@@ -76,7 +76,7 @@
                                                 Width="64"
                                                 Height="64"
                                                 CornerRadius="10"
-                                                Background="{DynamicResource BgBase}"
+                                                Background="{DynamicResource BgHover}"
                                                 BorderBrush="{DynamicResource BorderDefault}"
                                                 BorderThickness="1"
                                                 ClipToBounds="True"
@@ -101,8 +101,8 @@
                                                            Foreground="{DynamicResource TextPrimary}"
                                                            VerticalAlignment="Center" />
 
-                                                <Border Background="{DynamicResource BgBase}"
-                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                <Border Background="{DynamicResource BgHover}"
+                                                        BorderBrush="{DynamicResource BorderHover}"
                                                         BorderThickness="1"
                                                         CornerRadius="4"
                                                         Padding="7,2"

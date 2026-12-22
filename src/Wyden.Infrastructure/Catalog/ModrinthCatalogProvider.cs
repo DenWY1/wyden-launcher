@@ -33,10 +33,20 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         if (!string.IsNullOrWhiteSpace(query.MinecraftVersion))
             facets.Add([$"versions:{query.MinecraftVersion}"]);
 
-        if (query.ContentType is ModContentType.Mod or ModContentType.Modpack &&
-            query.LoaderType is { } loader && loader != ModLoaderType.Vanilla)
+        if (query.ContentType == ModContentType.Plugin)
         {
-            facets.Add([$"categories:{MapLoaderSlug(loader)}"]);
+            var pluginSlugs = query.PluginLoaders is { Count: > 0 }
+                ? query.PluginLoaders.Select(s => $"categories:{s}").ToArray()
+                : ["categories:paper", "categories:purpur", "categories:spigot", "categories:bukkit", "categories:folia"];
+            facets.Add(pluginSlugs);
+        }
+        else if (query.ContentType is ModContentType.Mod or ModContentType.Modpack &&
+                 query.LoaderType is { } loader && loader != ModLoaderType.Vanilla)
+        {
+            if (loader == ModLoaderType.Quilt && query.ContentType == ModContentType.Mod)
+                facets.Add(["categories:quilt", "categories:fabric"]);
+            else
+                facets.Add([$"categories:{MapLoaderSlug(loader)}"]);
         }
 
         if (!string.IsNullOrWhiteSpace(query.Category))
@@ -206,7 +216,8 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         string? minecraftVersion,
         ModLoaderType? loaderType,
         ModContentType contentType = ModContentType.Mod,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null)
     {
         var queryParts = new List<string>();
 
@@ -217,10 +228,20 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         {
             queryParts.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { "datapack" })));
         }
+        else if (contentType == ModContentType.Plugin)
+        {
+            var loadersToUse = pluginLoaders is { Count: > 0 }
+                ? pluginLoaders
+                : ["paper", "purpur", "spigot", "bukkit", "folia"];
+            queryParts.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(loadersToUse)));
+        }
         else if (contentType is ModContentType.Mod or ModContentType.Modpack &&
                  loaderType is { } loader && loader != ModLoaderType.Vanilla)
         {
-            queryParts.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(new[] { MapLoaderSlug(loader) })));
+            var loaderSlugs = loader == ModLoaderType.Quilt && contentType == ModContentType.Mod
+                ? new[] { "quilt", "fabric" }
+                : new[] { MapLoaderSlug(loader) };
+            queryParts.Add("loaders=" + Uri.EscapeDataString(JsonSerializer.Serialize(loaderSlugs)));
         }
 
         var url = $"{ApiBase}/project/{Uri.EscapeDataString(projectId)}/version";
@@ -307,9 +328,12 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         if (hashes.Count == 0)
             return map;
 
-        var loaders = loaderType == ModLoaderType.Vanilla
-            ? new[] { "minecraft" }
-            : new[] { MapLoaderSlug(loaderType) };
+        var loaders = loaderType switch
+        {
+            ModLoaderType.Vanilla => new[] { "minecraft" },
+            ModLoaderType.Quilt => new[] { "quilt", "fabric" },
+            _ => new[] { MapLoaderSlug(loaderType) }
+        };
 
         using var client = _httpFactory.CreateClient("Wyden-Modrinth");
         var payload = JsonSerializer.Serialize(new
@@ -456,6 +480,7 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         ModContentType.ResourcePack => "resourcepack",
         ModContentType.ShaderPack => "shader",
         ModContentType.DataPack => "datapack",
+        ModContentType.Plugin => "plugin",
         _ => "mod"
     };
 
@@ -465,6 +490,7 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         ModContentType.ResourcePack => "resourcepack",
         ModContentType.ShaderPack => "shader",
         ModContentType.DataPack => "datapack",
+        ModContentType.Plugin => "plugin",
         _ => "mod"
     };
 
@@ -475,12 +501,14 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         "resourcepack" => ModContentType.ResourcePack,
         "shader" => ModContentType.ShaderPack,
         "datapack" => ModContentType.DataPack,
+        "plugin" => ModContentType.Plugin,
         _ => fallback
     };
 
     private static string MapLoaderSlug(ModLoaderType loader) => loader switch
     {
         ModLoaderType.Fabric => "fabric",
+        ModLoaderType.Quilt => "quilt",
         ModLoaderType.Forge => "forge",
         ModLoaderType.NeoForge => "neoforge",
         _ => "minecraft"
@@ -491,6 +519,7 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         switch (slug?.ToLowerInvariant())
         {
             case "fabric": loader = ModLoaderType.Fabric; return true;
+            case "quilt": loader = ModLoaderType.Quilt; return true;
             case "forge": loader = ModLoaderType.Forge; return true;
             case "neoforge": loader = ModLoaderType.NeoForge; return true;
             default: loader = ModLoaderType.Vanilla; return false;

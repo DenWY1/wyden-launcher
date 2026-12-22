@@ -13,7 +13,8 @@ public enum ModContentType
     Modpack = 1,
     ResourcePack = 2,
     ShaderPack = 3,
-    DataPack = 4
+    DataPack = 4,
+    Plugin = 5
 }
 
 public enum ModDependencyType

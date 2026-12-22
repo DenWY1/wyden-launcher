@@ -20,7 +20,8 @@ public sealed record ModSearchQuery(
     int Offset = 0,
     int Limit = 25,
     ModEnvironmentFilter Environment = ModEnvironmentFilter.Any,
-    bool OpenSourceOnly = false);
+    bool OpenSourceOnly = false,
+    IReadOnlyList<string>? PluginLoaders = null);
 
 public sealed record ModSearchHit(
     ModPlatform Platform,
@@ -148,6 +149,13 @@ public sealed record ContentInstallResult(
     IReadOnlyList<BlockedCurseForgeDownload> BlockedDownloads,
     string? Message = null);
 
+public sealed record ServerContentInstallResult(
+    bool Succeeded,
+    string InstalledFileName,
+    IReadOnlyList<string> InstalledDependencyNames,
+    string? ManualDownloadUrl = null,
+    string? Message = null);
+
 public sealed record ModpackInstallResult(
     Instance CreatedInstance,
     int InstalledFilesCount,
@@ -179,7 +187,8 @@ public interface IModPlatformClient
         string? minecraftVersion,
         ModLoaderType? loaderType,
         ModContentType contentType = ModContentType.Mod,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null);
 }
 
 /// <summary>
@@ -201,7 +210,8 @@ public interface IContentCatalogService
         string? minecraftVersion,
         ModLoaderType? loaderType,
         ModContentType contentType = ModContentType.Mod,
-        CancellationToken ct = default);
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null);
 
     Task<ContentInstallResult> InstallContentAsync(
         Instance targetInstance,
@@ -210,6 +220,15 @@ public interface IContentCatalogService
         IProgress<string>? statusProgress = null,
         string? targetSubDirectory = null,
         CancellationToken ct = default);
+
+    Task<ServerContentInstallResult> InstallServerContentAsync(
+        ModSearchHit project,
+        string targetDirectory,
+        string minecraftVersion,
+        ModLoaderType? loaderType,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null);
 
     Task<ModpackInstallResult> InstallModpackAsync(
         ModSearchHit modpackProject,

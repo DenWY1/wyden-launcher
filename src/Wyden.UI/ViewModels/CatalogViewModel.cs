@@ -220,7 +220,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
         [
             _allVersionsLabel, "1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.20.1", "1.19.4", "1.18.2", "1.16.5", "1.12.2"
         ];
-        AvailableLoaders = [_anyLoaderLabel, "Fabric", "NeoForge", "Forge"];
+        AvailableLoaders = [_anyLoaderLabel, "Fabric", "Quilt", "NeoForge", "Forge"];
         _selectedMinecraftVersion = _allVersionsLabel;
         _selectedLoader = _anyLoaderLabel;
         RebuildCategoriesForContentType(keepCurrentSlug: false);
@@ -417,6 +417,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
             SelectedLoader = instance.LoaderType switch
             {
                 ModLoaderType.Fabric => "Fabric",
+                ModLoaderType.Quilt => "Quilt",
                 ModLoaderType.Forge => "Forge",
                 ModLoaderType.NeoForge => "NeoForge",
                 _ => _anyLoaderLabel
@@ -802,6 +803,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
         ModLoaderType? loader = SelectedLoader switch
         {
             "Fabric" => ModLoaderType.Fabric,
+            "Quilt" => ModLoaderType.Quilt,
             "Forge" => ModLoaderType.Forge,
             "NeoForge" => ModLoaderType.NeoForge,
             _ => null
@@ -1512,6 +1514,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
                 ?? (SelectedMinecraftVersion == _allVersionsLabel ? "1.21.4" : SelectedMinecraftVersion);
             var loader = target?.LoaderType ?? SelectedLoader switch
             {
+                "Quilt" => ModLoaderType.Quilt,
                 "Forge" => ModLoaderType.Forge,
                 "NeoForge" => ModLoaderType.NeoForge,
                 _ => ModLoaderType.Fabric

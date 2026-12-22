@@ -36,6 +36,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly ISecretProtector _secretProtector;
     private readonly IGameLauncher _gameLauncher;
     private readonly IDownloadManager _downloadManager;
+    private readonly IPresenceService _presenceService;
     private readonly ISeasonalService _seasonalService;
     private readonly IThemeManager _themeManager;
     private readonly ILocalizationService _localization;
@@ -68,6 +69,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ISecretProtector secretProtector,
         IGameLauncher gameLauncher,
         IDownloadManager downloadManager,
+        IPresenceService presenceService,
         IJavaManager javaManager,
         IMinecraftVersionCatalog versionCatalog,
         IModLoaderService modLoaderService,
@@ -78,6 +80,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ISettingsSyncService settingsSync,
         IInstanceImporter instanceImporter,
         IBackupService backupService,
+        IInstanceSnapshotService snapshotService,
+        IModBisectService modBisectService,
+        ILocalServerHostService localServerHostService,
         ICrashAnalyzer crashAnalyzer,
         IAiAssistantClient aiAssistantClient,
         IMicrosoftAuthService microsoftAuth,
@@ -99,6 +104,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _secretProtector = secretProtector;
         _gameLauncher = gameLauncher;
         _downloadManager = downloadManager;
+        _presenceService = presenceService;
         _seasonalService = seasonalService;
         _themeManager = themeManager;
         _localization = localization;
@@ -114,7 +120,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             gameLauncher,
             dialogService,
             () => { Navigate(NavSection.Settings); Settings!.ActiveTabIndex = 4; },
-            instanceId => _ = OpenInstanceModsByIdAsync(instanceId));
+            instanceId => _ = OpenInstanceModsByIdAsync(instanceId),
+            instanceId => _ = OpenInstanceModBisectByIdAsync(instanceId));
 
         HomeInstances = new HomeInstancesViewModel(
             instanceRepository,
@@ -144,9 +151,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             manifestService,
             settingsStore,
             backupService,
+            snapshotService,
+            modBisectService,
             IconEditor,
             () => Navigate(_instanceDetailReturnSection),
             inst => LaunchByModel(inst),
+            instId => _ = CancelOrStopInstanceByIdAsync(instId),
             OpenCatalogForInstance,
             instId => _ = CrashAnalyzer.AnalyzeAndOpenAsync(instId, 0),
             ReloadLibraryAsync);
@@ -196,6 +206,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             settingsSync,
             javaManager,
             updateCheckService,
+            presenceService,
             themeManager,
             localization,
             dialogService,
@@ -244,7 +255,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             javaManager,
             localization,
             () => _ = CrashAnalyzer.AnalyzeAndOpenAsync(SelectedInstance?.Id ?? string.Empty, 0));
-        ServerHost = new ServerHostViewModel();
+        ServerHost = new ServerHostViewModel(localServerHostService, versionCatalog, catalogService, dialogService);
 
         _gameLauncher.LaunchProgressChanged += (_, p) => Dispatcher.UIThread.Post(() => HandleLaunchProgress(p));
         _gameLauncher.GameExited += (_, args) => Dispatcher.UIThread.Post(() => HandleGameExited(args));
@@ -553,9 +564,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ReloadLibraryAsync());
         _ = HomeShowcase.InitializeServersAsync();
         _ = Settings.CheckForUpdatesSilentAsync();
+        _ = _presenceService.UpdatePresenceAsync(new PresenceState(PresenceActivityKind.InLauncher));
 
-        Navigate(NavSection.Home);
+        Navigate(HomeMode == HomeScreenMode.CharacterShowcase ? NavSection.Home : NavSection.Instances);
     }
+
+    public Task ClearPresenceOnExitAsync() =>
+        _presenceService.UpdatePresenceAsync(new PresenceState(PresenceActivityKind.Offline));
 
     [RelayCommand]
     private async Task OpenAccountsModalAsync()
@@ -574,10 +589,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public void Navigate(NavSection section)
     {
+        if (section == NavSection.Home && HomeMode == HomeScreenMode.InstancesGrid)
+            section = NavSection.Instances;
+
         ActiveSection = section;
         CurrentPage = section switch
         {
-            NavSection.Home => HomeMode == HomeScreenMode.CharacterShowcase ? HomeShowcase : HomeInstances,
+            NavSection.Home => HomeShowcase,
             NavSection.Instances => HomeInstances,
             NavSection.Catalog => Catalog,
             NavSection.Servers => Servers,
@@ -588,6 +606,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             NavSection.ServerHost => ServerHost,
             _ => HomeInstances
         };
+        OnPropertyChanged(nameof(ShowBottomLaunchBar));
 
         if (section == NavSection.Screenshots)
             _ = Screenshots.RefreshAsync();
@@ -597,6 +616,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _ = Catalog.EnsureInitializedAsync();
         else if (section == NavSection.Servers)
             _ = Servers.EnsureLoadedAsync();
+        else if (section == NavSection.ServerHost)
+            _ = ServerHost.LoadServersAsync();
     }
 
     [RelayCommand]
@@ -650,6 +671,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _ = LaunchInstanceInternalAsync(card.Model);
     }
 
+    private async Task CancelOrStopInstanceByIdAsync(string instanceId)
+    {
+        if (IsLaunching && string.Equals(_launchingInstanceId, instanceId, StringComparison.OrdinalIgnoreCase) && _launchCts is not null)
+        {
+            _launchCts.Cancel();
+            return;
+        }
+
+        if (_gameLauncher.IsRunning(instanceId))
+        {
+            await _gameLauncher.KillAsync(instanceId);
+            SyncRunningFlags();
+        }
+    }
+
     private void LaunchByModel(Instance instance)
     {
         var card = _instanceCards.FirstOrDefault(c => c.Id == instance.Id);
@@ -689,6 +725,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         HomeShowcase.LaunchStatusText = LaunchStatusText;
         HomeShowcase.LaunchProgressPercent = 0;
         HomeShowcase.IsLaunchProgressIndeterminate = true;
+        SyncInstanceDetailLaunchState();
 
         if (_settingsStore.Current.AutoOpenLogsOnLaunch)
             Navigate(NavSection.Downloads);
@@ -744,6 +781,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         HomeShowcase.LaunchStatusText = text;
         HomeShowcase.LaunchProgressPercent = p.Percent;
         HomeShowcase.IsLaunchProgressIndeterminate = p.IsIndeterminate;
+        SyncInstanceDetailLaunchState();
     }
 
     private void HandleGameExited(GameExitedEventArgs args)
@@ -781,6 +819,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var anySelectedRunning = SelectedInstance is not null && _gameLauncher.IsRunning(SelectedInstance.Id);
         var anyRunning = _gameLauncher.GetRunningInstanceIds().Count > 0;
         IsSelectedInstanceRunning = anySelectedRunning || anyRunning;
+        SyncInstanceDetailLaunchState();
+    }
+
+    private void SyncInstanceDetailLaunchState()
+    {
+        InstanceDetail.UpdateLaunchState(
+            IsLaunching ? _launchingInstanceId : null,
+            _gameLauncher.GetRunningInstanceIds(),
+            LaunchStatusText,
+            LaunchProgressPercent,
+            IsLaunchProgressIndeterminate);
     }
 
     public async Task OpenInstanceModsByIdAsync(string instanceId)
@@ -793,6 +842,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             await OpenInstanceDetailAsync(inst, initialTab: 0);
     }
 
+    public async Task OpenInstanceModBisectByIdAsync(string instanceId)
+    {
+        if (string.IsNullOrWhiteSpace(instanceId))
+            return;
+
+        var inst = await _instanceRepository.GetInstanceByIdAsync(instanceId);
+        if (inst is not null)
+        {
+            await OpenInstanceDetailAsync(inst, initialTab: 0);
+            if (!InstanceDetail.HasActiveBisect)
+                InstanceDetail.RequestStartModBisectCommand.Execute(null);
+        }
+    }
+
     public async Task OpenInstanceDetailAsync(Instance instance, int initialTab = 0, NavSection? returnTo = null)
     {
         if (returnTo.HasValue)
@@ -800,6 +863,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         var groups = await _instanceRepository.GetAllGroupsAsync();
         await InstanceDetail.LoadInstanceAsync(instance, groups, initialTab);
+        SyncInstanceDetailLaunchState();
         ActiveSection = _instanceDetailReturnSection;
         CurrentPage = InstanceDetail;
     }
@@ -832,7 +896,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (JoinServerModal.IsOpen) { JoinServerModal.CloseCommand.Execute(null); return; }
         if (HomeShowcase.IsFriendsDrawerOpen) { HomeShowcase.CloseFriendsDrawerCommand.Execute(null); return; }
         if (HomeShowcase.IsAddServerModalOpen) { HomeShowcase.CloseAddServerModalCommand.Execute(null); return; }
-        if (ServerHost.IsCreateStubModalOpen) { ServerHost.CloseCreateServerStubCommand.Execute(null); return; }
+        if (ServerHost.TryDismissActiveModal()) return;
         if (Skins.IsEditorOpen) { Skins.CloseEditorCommand.Execute(null); return; }
     }
 
@@ -860,10 +924,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private void HandleHomeModeSettingChanged(HomeScreenMode newMode)
     {
         HomeMode = newMode;
-        if (ActiveSection == NavSection.Home)
+        if (ActiveSection == NavSection.Home && newMode == HomeScreenMode.InstancesGrid)
         {
-            CurrentPage = newMode == HomeScreenMode.CharacterShowcase ? HomeShowcase : HomeInstances;
+            Navigate(NavSection.Instances);
+            return;
         }
+        OnPropertyChanged(nameof(ShowBottomLaunchBar));
     }
 
     private void RefreshSidebarStatus(LauncherSettings settings)

@@ -93,6 +93,29 @@ public sealed class MojangVersionCatalog : IMinecraftVersionCatalog
         var versionDir = Path.Combine(_pathService.VersionsDirectory, versionId);
         var jsonPath = Path.Combine(versionDir, $"{versionId}.json");
 
+        // Fast-path: immutable Mojang version metadata already cached locally — avoid network manifest check on launch
+        if (File.Exists(jsonPath))
+        {
+            try
+            {
+                var info = new FileInfo(jsonPath);
+                if (info.Length >= 512)
+                {
+                    await using var fs = File.OpenRead(jsonPath);
+                    using var doc = await JsonDocument.ParseAsync(fs, cancellationToken: ct).ConfigureAwait(false);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty("id", out _))
+                    {
+                        return jsonPath;
+                    }
+                }
+            }
+            catch
+            {
+                // Corrupted local JSON — fall through and re-download cleanly from Mojang
+            }
+        }
+
         var manifest = await GetManifestAsync(forceRefresh: false, ct).ConfigureAwait(false);
         var summary = manifest.Versions.FirstOrDefault(v => string.Equals(v.Id, versionId, StringComparison.OrdinalIgnoreCase));
 

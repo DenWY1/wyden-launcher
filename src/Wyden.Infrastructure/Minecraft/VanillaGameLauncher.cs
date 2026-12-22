@@ -135,6 +135,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
             LaunchProgressChanged?.Invoke(this, new GameLaunchProgress(instance.Id, stage, percent, detail, indeterminate));
         }
 
+        var launchPrepSw = Stopwatch.StartNew();
         var loaderSummary = instance.LoaderType == ModLoaderType.Vanilla
             ? "Vanilla"
             : $"{instance.LoaderType} {instance.LoaderVersion ?? "latest"}";
@@ -163,6 +164,10 @@ public sealed class VanillaGameLauncher : IGameLauncher
         var baseVersionJsonText = await File.ReadAllTextAsync(baseVersionJsonPath, ct).ConfigureAwait(false);
         var baseMeta = ParseVersionMetadata(baseVersionJsonText);
         EmitLauncherLog($"Базовые метаданные загружены: {baseMeta.Id} (требуется Java {baseMeta.RequiredJavaMajor}).");
+
+        // Start auth token preparation in parallel with Java/libraries/assets verification to hide HTTP latency
+        var authSessionTask = _authSessionService.PrepareLaunchSessionAsync(account, msg => EmitLauncherLog(msg), ct);
+        _ = authSessionTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
         // 3. Resolve / auto-download Eclipse Temurin Java (also needed by Forge/NeoForge processors)
         Report($"Проверка Java {baseMeta.RequiredJavaMajor}...", 10, null, indeterminate: true);
@@ -277,9 +282,13 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
         if (libraryDownloads.Count > 0)
         {
-            var seededLibs = await Task.Run(() => TrySeedBatchFromExternalCaches(libraryDownloads, _pathService.LibrariesDirectory, isAssets: false), ct).ConfigureAwait(false);
-            if (seededLibs > 0)
-                EmitLauncherLog($"Повторно использовано библиотек из локального кэша других лаунчеров: {seededLibs}.");
+            var missingLibs = libraryDownloads.Where(t => !File.Exists(t.DestinationPath)).ToList();
+            if (missingLibs.Count > 0)
+            {
+                var seededLibs = await Task.Run(() => TrySeedBatchFromExternalCaches(missingLibs, _pathService.LibrariesDirectory, isAssets: false), ct).ConfigureAwait(false);
+                if (seededLibs > 0)
+                    EmitLauncherLog($"Повторно использовано библиотек из локального кэша других лаунчеров: {seededLibs}.");
+            }
 
             await _downloadManager.DownloadBatchAsync(
                 $"Библиотеки {versionMeta.Id}",
@@ -318,19 +327,24 @@ public sealed class VanillaGameLauncher : IGameLauncher
             }, null, ct).ConfigureAwait(false);
 
             var indexText = await File.ReadAllTextAsync(indexPath, ct).ConfigureAwait(false);
-            var (assetTasks, isVirtual, mapToResources, assetMap) = ParseAssetIndex(indexText, _pathService.AssetsDirectory);
+            var (assetTasks, isVirtual, mapToResources, assetMap) = await Task.Run(
+                () => ParseAssetIndex(indexText, _pathService.AssetsDirectory), ct).ConfigureAwait(false);
 
             if (assetTasks.Count > 0)
             {
-                var seededAssets = await Task.Run(() => TrySeedBatchFromExternalCaches(assetTasks, _pathService.AssetsDirectory, isAssets: true), ct).ConfigureAwait(false);
-                if (seededAssets > 0)
-                    EmitLauncherLog($"Повторно использовано ассетов из локального кэша других лаунчеров: {seededAssets}.");
+                var missingAssets = assetTasks.Where(t => !File.Exists(t.DestinationPath)).ToList();
+                if (missingAssets.Count > 0)
+                {
+                    var seededAssets = await Task.Run(() => TrySeedBatchFromExternalCaches(missingAssets, _pathService.AssetsDirectory, isAssets: true), ct).ConfigureAwait(false);
+                    if (seededAssets > 0)
+                        EmitLauncherLog($"Повторно использовано ассетов из локального кэша других лаунчеров: {seededAssets}.");
+                }
 
                 await _downloadManager.DownloadBatchAsync(
                     $"Ассеты Minecraft {baseMeta.Id}",
                     assetTasks,
                     new Progress<DownloadBatchProgress>(bp =>
-                        Report("Загрузка ассетов...", 75 + bp.Percentage * 0.20, $"{bp.CompletedFiles}/{bp.TotalFiles}")),
+                        Report("Проверка и загрузка ассетов...", 75 + bp.Percentage * 0.20, $"{bp.CompletedFiles}/{bp.TotalFiles}")),
                     ct).ConfigureAwait(false);
             }
 
@@ -356,11 +370,9 @@ public sealed class VanillaGameLauncher : IGameLauncher
             await RunHookCommandAsync(preCmd, gameDir, "Pre-Launch", ct).ConfigureAwait(false);
         }
 
-        // 8. Refresh auth session (Microsoft DPAPI / Ely.by + authlib-injector) & build JVM + Game arguments
+        // 8. Await parallel auth session preparation & build JVM + Game arguments
         Report("Авторизация и подготовка запуска...", 97, account.Username);
-        var authSession = await _authSessionService
-            .PrepareLaunchSessionAsync(account, msg => EmitLauncherLog(msg), ct)
-            .ConfigureAwait(false);
+        var authSession = await authSessionTask.ConfigureAwait(false);
 
         Report("Запуск Minecraft...", 98, versionMeta.Id);
         var requestedRamMb = Math.Max(512, instance.Overrides.AllocatedRamMb ?? settings.DefaultRamMb);
@@ -521,7 +533,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
         _runningProcesses[instance.Id] = process;
         if (WindowsProcessJob.TryAttach(process) is { } procJob)
             _runningJobs[instance.Id] = procJob;
-        EmitLauncherLog($"Процесс Minecraft запущен (PID {process.Id}).");
+        launchPrepSw.Stop();
+        EmitLauncherLog($"Подготовка завершена за {launchPrepSw.Elapsed.TotalSeconds:0.00} с — процесс Minecraft запущен (PID {process.Id}).");
         Report("Игра запущена", 100, $"PID {process.Id}");
 
         // Persist LastPlayedAt, instance.json manifest, presence & LaunchHistory row
@@ -920,6 +933,31 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
     private static void ExtractNatives(List<(string JarPath, IReadOnlyList<string> Excludes)> nativeJars, string nativesDir)
     {
+        var stampPath = Path.Combine(nativesDir, ".wyden-natives.stamp");
+        var sb = new StringBuilder();
+        foreach (var (jarPath, _) in nativeJars)
+        {
+            if (!File.Exists(jarPath)) continue;
+            var fi = new FileInfo(jarPath);
+            sb.Append(Path.GetFileName(jarPath)).Append('|').Append(fi.Length).Append('|').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
+        }
+        var currentStamp = sb.ToString();
+
+        try
+        {
+            if (currentStamp.Length > 0 &&
+                File.Exists(stampPath) &&
+                string.Equals(File.ReadAllText(stampPath), currentStamp, StringComparison.Ordinal) &&
+                Directory.EnumerateFiles(nativesDir, "*.dll", SearchOption.AllDirectories).Any())
+            {
+                return;
+            }
+        }
+        catch
+        {
+            // Fall through and extract cleanly
+        }
+
         foreach (var (jarPath, excludes) in nativeJars)
         {
             if (!File.Exists(jarPath)) continue;
@@ -952,6 +990,13 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 // Ignore non-critical locked native dlls already extracted
             }
         }
+
+        try
+        {
+            if (currentStamp.Length > 0)
+                File.WriteAllText(stampPath, currentStamp);
+        }
+        catch { /* ignore stamp write errors */ }
     }
 
     private static (List<DownloadTaskItem> Tasks, bool IsVirtual, bool MapToResources, Dictionary<string, string> KeyToHash) ParseAssetIndex(
@@ -1608,6 +1653,6 @@ public sealed class VanillaGameLauncher : IGameLauncher
             return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
         }
 
-        return "0.1.2-beta";
+        return "0.2.0-beta";
     }
 }

@@ -101,7 +101,9 @@
             </Grid>
 
             <!-- Чипы фильтров + кнопка управления группами -->
-            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,14">
+            <WrapPanel Grid.Row="1"
+                       Orientation="Horizontal"
+                       Margin="0,0,0,14">
                 <ItemsControl ItemsSource="{Binding FilterChips}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -750,55 +752,69 @@
                             <Border Padding="24,18,22,26">
                                 <StackPanel Spacing="14">
 
-                                <!-- 2x2 карточки загрузчиков с настоящими эмблемами -->
-                                <StackPanel Spacing="10">
+                                <!-- Карточки загрузчиков с настоящими эмблемами (Fabric / NeoForge / Forge + Quilt / Vanilla) -->
+                                <StackPanel Spacing="8">
                                     <TextBlock Text="{DynamicResource Loc.Instances.PlatformHeader}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
-                                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
-                                        <Button Grid.Row="0" Grid.Column="0"
+                                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                                        <Button Grid.Column="0"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewFabric}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="Fabric">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemFabric}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="Fabric" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemFabric}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Fabric" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="0" Grid.Column="1"
+                                        <Button Grid.Column="1"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewNeoForge}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="NeoForge">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemNeoForge}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="NeoForge" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemNeoForge}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="NeoForge" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="1" Grid.Column="0"
+                                        <Button Grid.Column="2"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewForge}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="Forge">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemForge}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="Forge" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemForge}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Forge" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                    </Grid>
+
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <Button Grid.Column="0"
+                                                Classes="card-select"
+                                                Classes.selected="{Binding IsNewQuilt}"
+                                                Padding="10,9"
+                                                Command="{Binding SetNewLoaderCommand}"
+                                                CommandParameter="Quilt">
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemQuilt}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Quilt" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="1" Grid.Column="1"
+                                        <Button Grid.Column="1"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewVanilla}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="Vanilla">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemVanilla}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="Vanilla" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemVanilla}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Vanilla" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
                                     </Grid>
@@ -1257,7 +1273,7 @@
                                 Spacing="8"
                                 IsVisible="{Binding ImportStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <!-- Выполняется импорт -->
-                        <Border Background="{DynamicResource BgBase}"
+                        <Border Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource AccentPrimary}"
                                 BorderThickness="1"
                                 CornerRadius="8"
@@ -1277,7 +1293,7 @@
                         </Border>
 
                         <!-- Успешный импорт -->
-                        <Border Background="{DynamicResource BgBase}"
+                        <Border Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource StatusSuccess}"
                                 BorderThickness="1"
                                 CornerRadius="8"
@@ -1300,7 +1316,7 @@
                         </Border>
 
                         <!-- Ошибка импорта -->
-                        <Border Background="{DynamicResource BgBase}"
+                        <Border Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource StatusDanger}"
                                 BorderThickness="1"
                                 CornerRadius="8"
@@ -1365,10 +1381,10 @@
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
                                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                                             <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
-                                                            <Border Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                                            <Border Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderHover}" BorderThickness="1" CornerRadius="4" Padding="6,2">
                                                                 <TextBlock Text="{Binding SourceLauncher}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
                                                             </Border>
-                                                            <Border Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                                            <Border Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderHover}" BorderThickness="1" CornerRadius="4" Padding="6,2">
                                                                 <TextBlock Text="{Binding MinecraftVersion}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
                                                             </Border>
                                                         </StackPanel>

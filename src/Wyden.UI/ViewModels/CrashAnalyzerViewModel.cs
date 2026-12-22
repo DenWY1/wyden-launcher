@@ -19,6 +19,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
     private readonly IPlatformDialogService _dialogService;
     private readonly Action _onOpenAiSettings;
     private readonly Action<string>? _onOpenInstanceMods;
+    private readonly Action<string>? _onStartModBisect;
 
     private CrashReport? _currentReport;
     private CancellationTokenSource? _aiCts;
@@ -29,7 +30,8 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
         IGameLauncher gameLauncher,
         IPlatformDialogService dialogService,
         Action onOpenAiSettings,
-        Action<string>? onOpenInstanceMods = null)
+        Action<string>? onOpenInstanceMods = null,
+        Action<string>? onStartModBisect = null)
     {
         _crashAnalyzer = crashAnalyzer;
         _aiClient = aiClient;
@@ -37,6 +39,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
         _dialogService = dialogService;
         _onOpenAiSettings = onOpenAiSettings;
         _onOpenInstanceMods = onOpenInstanceMods;
+        _onStartModBisect = onStartModBisect;
     }
 
     public ObservableCollection<string> SuspectedMods { get; } = [];
@@ -63,6 +66,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
     public bool HasSuspectedMods => SuspectedMods.Count > 0;
     public bool HasTechnicalRootCause => !string.IsNullOrWhiteSpace(TechnicalRootCause);
     public bool CanOpenInstanceMods => _onOpenInstanceMods is not null && !string.IsNullOrWhiteSpace(_currentReport?.InstanceId);
+    public bool CanStartModBisect => _onStartModBisect is not null && !string.IsNullOrWhiteSpace(_currentReport?.InstanceId);
     public bool HasCrashFile => !string.IsNullOrWhiteSpace(CrashFilePath) && File.Exists(CrashFilePath);
     public bool HasLogExcerpt => !string.IsNullOrWhiteSpace(LogExcerpt);
     public bool HasAiAnalysis => !string.IsNullOrWhiteSpace(AiAnalysisText);
@@ -123,6 +127,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
 
             OnPropertyChanged(nameof(HasSuspectedMods));
             OnPropertyChanged(nameof(CanOpenInstanceMods));
+            OnPropertyChanged(nameof(CanStartModBisect));
         }
         catch (Exception ex)
         {
@@ -135,6 +140,7 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
             SuggestedActions.Clear();
             OnPropertyChanged(nameof(HasSuspectedMods));
             OnPropertyChanged(nameof(CanOpenInstanceMods));
+            OnPropertyChanged(nameof(CanStartModBisect));
         }
         finally
         {
@@ -248,5 +254,16 @@ public sealed partial class CrashAnalyzerViewModel : ViewModelBase
 
         Close();
         _onOpenInstanceMods(id);
+    }
+
+    [RelayCommand]
+    private void StartModBisect()
+    {
+        var id = _currentReport?.InstanceId;
+        if (string.IsNullOrWhiteSpace(id) || _onStartModBisect is null)
+            return;
+
+        Close();
+        _onStartModBisect(id);
     }
 }

@@ -166,6 +166,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
 
         EmblemVanilla = IsometricVoxelIconEngine.GetLoaderEmblem(ModLoaderType.Vanilla);
         EmblemFabric = IsometricVoxelIconEngine.GetLoaderEmblem(ModLoaderType.Fabric);
+        EmblemQuilt = IsometricVoxelIconEngine.GetLoaderEmblem(ModLoaderType.Quilt);
         EmblemForge = IsometricVoxelIconEngine.GetLoaderEmblem(ModLoaderType.Forge);
         EmblemNeoForge = IsometricVoxelIconEngine.GetLoaderEmblem(ModLoaderType.NeoForge);
 
@@ -178,6 +179,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     public IconEditorViewModel IconEditor => _iconEditor;
     public IImage EmblemVanilla { get; }
     public IImage EmblemFabric { get; }
+    public IImage EmblemQuilt { get; }
     public IImage EmblemForge { get; }
     public IImage EmblemNeoForge { get; }
 
@@ -276,6 +278,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
 
     public bool IsNewVanilla => NewInstanceLoader == ModLoaderType.Vanilla;
     public bool IsNewFabric => NewInstanceLoader == ModLoaderType.Fabric;
+    public bool IsNewQuilt => NewInstanceLoader == ModLoaderType.Quilt;
     public bool IsNewForge => NewInstanceLoader == ModLoaderType.Forge;
     public bool IsNewNeoForge => NewInstanceLoader == ModLoaderType.NeoForge;
     public bool ShowLoaderVersionPicker => NewInstanceLoader != ModLoaderType.Vanilla;
@@ -404,6 +407,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         CreateError = null;
         OnPropertyChanged(nameof(IsNewVanilla));
         OnPropertyChanged(nameof(IsNewFabric));
+        OnPropertyChanged(nameof(IsNewQuilt));
         OnPropertyChanged(nameof(IsNewForge));
         OnPropertyChanged(nameof(IsNewNeoForge));
         OnPropertyChanged(nameof(ShowLoaderVersionPicker));
@@ -412,12 +416,6 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanCreateInstance));
 
         NewInstanceLoaderEmblem = IsometricVoxelIconEngine.GetLoaderEmblem(value);
-
-        if (NewInstanceIconPath.StartsWith("voxel:", StringComparison.OrdinalIgnoreCase))
-        {
-            NewInstanceIconPath = IsometricVoxelIconEngine.GetDefaultKeyForLoader(value);
-            NewInstanceIconPreview = IsometricVoxelIconEngine.ResolveIcon(NewInstanceIconPath, value);
-        }
 
         if (IsCreateModalOpen)
         {
@@ -620,6 +618,8 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         OnPropertyChanged(nameof(NewInstanceRamDisplay));
         OnPropertyChanged(nameof(NewInstanceLiveSummary));
         NewInstanceSyncEnabled = _settingsStore.Current.SyncNewInstancesByDefault;
+        NewInstanceIconPath = IsometricVoxelIconEngine.GenerateRandomVoxelKey();
+        NewInstanceIconPreview = IsometricVoxelIconEngine.ResolveIcon(NewInstanceIconPath, NewInstanceLoader);
         IsGroupManagerOpen = false;
         IsDeleteConfirmOpen = false;
         RefreshVersionList(selectFirstIfUnmatched: true);

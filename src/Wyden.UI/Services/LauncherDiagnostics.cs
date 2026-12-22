@@ -32,7 +32,7 @@ public static class LauncherDiagnostics
                 return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
             }
 
-            return "0.1.2-beta";
+            return "0.2.0-beta";
         }
     }
 

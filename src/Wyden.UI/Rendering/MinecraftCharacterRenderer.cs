@@ -90,9 +90,12 @@ public sealed class MinecraftCharacterRenderer
         Array.Clear(_colorBuffer);
         Array.Fill(_depthBuffer, 0f); // Stores 1/Z (larger = closer)
 
-        // Perspective camera setup in 2x supersampled pixel space
+        // Perspective camera setup in 2x supersampled pixel space.
+        // Scale focal length by both height AND width so narrow window widths smoothly shrink the model
+        // instead of cropping the arms/head against the viewport edges.
         var fovRad = 32f * MathF.PI / 180f;
-        var focal = (_height * 0.5f) / MathF.Tan(fovRad * 0.5f);
+        var effectiveHeight = MathF.Min(_height, _width * 1.48f);
+        var focal = (effectiveHeight * 0.5f) / MathF.Tan(fovRad * 0.5f);
         var centerX = _width * centerXFraction;
         var centerY = _height * centerYFraction;
         var cameraDist = 68f / Math.Clamp(zoom, 0.55f, 1.65f);
@@ -102,16 +105,6 @@ public sealed class MinecraftCharacterRenderer
         var pitchRad = pitchDegrees * MathF.PI / 180f;
 
         var rotWorld = Matrix4x4.CreateRotationY(yawRad) * Matrix4x4.CreateRotationX(pitchRad);
-
-        if (showPedestal)
-        {
-            RenderTiledBlock(OakPlankTex.Value, new Vector3(0f, -1.1f, 0f), 9.0f, 1.1f, 9.0f, rotWorld, cameraDist, targetY, focal, centerX, centerY);
-            RenderTiledBlock(StonePlinthTex.Value, new Vector3(0f, -3.5f, 0f), 9.6f, 1.3f, 9.6f, rotWorld, cameraDist, targetY, focal, centerX, centerY);
-        }
-        else
-        {
-            DrawGroundShadow(rotWorld, cameraDist, targetY, focal, centerX, centerY);
-        }
 
         // Animation angles (ZERO vertical bobbing in Idle so feet stay rock-solid with zero pixel shimmer)
         float armSwing;
@@ -143,6 +136,16 @@ public sealed class MinecraftCharacterRenderer
             armOut = 0.032f + (breath + 1f) * 0.008f;
             capeTilt = 0.18f + MathF.Sin(animTimeSeconds * 1.9f) * 0.045f;
             bobY = 0f;
+        }
+
+        if (showPedestal)
+        {
+            RenderTiledBlock(OakPlankTex.Value, new Vector3(0f, -1.1f, 0f), 9.0f, 1.1f, 9.0f, rotWorld, cameraDist, targetY, focal, centerX, centerY);
+            RenderTiledBlock(StonePlinthTex.Value, new Vector3(0f, -3.5f, 0f), 9.6f, 1.3f, 9.6f, rotWorld, cameraDist, targetY, focal, centerX, centerY);
+        }
+        else
+        {
+            DrawGroundShadow(rotWorld, cameraDist, targetY, focal, centerX, centerY, isWalking, bobY);
         }
 
         var rootTranslate = Matrix4x4.CreateTranslation(0f, bobY, 0f);
@@ -222,42 +225,162 @@ public sealed class MinecraftCharacterRenderer
         _bitmap = new WriteableBitmap(new PixelSize(outWidth, outHeight), new Avalonia.Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
     }
 
-    private void DrawGroundShadow(Matrix4x4 rotWorld, float cameraDist, float targetY, float focal, float cx, float cy)
+    private void DrawGroundShadow(
+        Matrix4x4 rotWorld,
+        float cameraDist,
+        float targetY,
+        float focal,
+        float cx,
+        float cy,
+        bool isWalking,
+        float bobY)
     {
-        // Project a flat circular shadow disc on y = -0.2 right under the feet
-        var pCenter = Vector3.Transform(new Vector3(0f, -0.2f - targetY, 0f), rotWorld);
+        // True 3D perspective-projected ground contact shadow on plane y = -0.26 (directly beneath boot soles).
+        // Rotates with character yaw and foreshortens with camera pitch so feet always sit solidly on top of it.
+        const float groundY = -0.26f;
+        var yRel = groundY - targetY;
+
+        var planeNormal = Vector3.TransformNormal(Vector3.UnitY, rotWorld);
+        var pCenter = Vector3.Transform(new Vector3(0f, yRel, 0f), rotWorld);
         var zCenter = cameraDist - pCenter.Z;
         if (zCenter <= 1f)
             return;
 
-        var sx = cx + (pCenter.X * focal) / zCenter;
-        var sy = cy - (pCenter.Y * focal) / zCenter;
+        var toCam = Vector3.Normalize(new Vector3(-pCenter.X, -pCenter.Y, zCenter));
+        var facing = Vector3.Dot(planeNormal, toCam);
+        if (facing <= 0.02f)
+            return;
 
-        var rx = (9.2f * focal) / zCenter;
-        var ry = rx * 0.26f;
+        // Smoothly fade shadow out as camera dips near/below floor level
+        var tVis = Math.Clamp((facing - 0.015f) / 0.12f, 0f, 1f);
+        var strength = tVis * tVis * (3f - 2f * tVis) * (1f - bobY * 0.22f);
 
-        var minX = Math.Max(0, (int)MathF.Floor(sx - rx));
-        var maxX = Math.Min(_width - 1, (int)MathF.Ceiling(sx + rx));
-        var minY = Math.Max(0, (int)MathF.Floor(sy - ry));
-        var maxY = Math.Min(_height - 1, (int)MathF.Ceiling(sy + ry));
+        var halfX = 9.8f;
+        var halfZ = isWalking ? 8.8f : 7.4f;
 
-        var invRx2 = 1f / (rx * rx + 0.001f);
-        var invRy2 = 1f / (ry * ry + 0.001f);
+        if (!TryProjectShadowCorner(-halfX, yRel, -halfZ, -1f, -1f, rotWorld, cameraDist, focal, cx, cy, out var sv0) ||
+            !TryProjectShadowCorner(halfX, yRel, -halfZ, 1f, -1f, rotWorld, cameraDist, focal, cx, cy, out var sv1) ||
+            !TryProjectShadowCorner(halfX, yRel, halfZ, 1f, 1f, rotWorld, cameraDist, focal, cx, cy, out var sv2) ||
+            !TryProjectShadowCorner(-halfX, yRel, halfZ, -1f, 1f, rotWorld, cameraDist, focal, cx, cy, out var sv3))
+        {
+            return;
+        }
+
+        RasterizeShadowTriangle(sv0, sv1, sv2, halfX, halfZ, isWalking, strength);
+        RasterizeShadowTriangle(sv0, sv2, sv3, halfX, halfZ, isWalking, strength);
+    }
+
+    private static bool TryProjectShadowCorner(
+        float wx,
+        float wy,
+        float wz,
+        float u,
+        float v,
+        Matrix4x4 rotWorld,
+        float cameraDist,
+        float focal,
+        float cx,
+        float cy,
+        out ScreenVertex vertex)
+    {
+        var p = Vector3.Transform(new Vector3(wx, wy, wz), rotWorld);
+        var z = cameraDist - p.Z;
+        if (z <= 1f)
+        {
+            vertex = default;
+            return false;
+        }
+
+        var invZ = 1f / z;
+        var sx = cx + p.X * focal * invZ;
+        var sy = cy - p.Y * focal * invZ;
+        vertex = new ScreenVertex(sx, sy, invZ, u * invZ, v * invZ);
+        return true;
+    }
+
+    private void RasterizeShadowTriangle(
+        ScreenVertex a,
+        ScreenVertex b,
+        ScreenVertex c,
+        float halfX,
+        float halfZ,
+        bool isWalking,
+        float strength)
+    {
+        var minX = Math.Max(0, (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X))));
+        var maxX = Math.Min(_width - 1, (int)MathF.Ceiling(MathF.Max(a.X, MathF.Max(b.X, c.X))));
+        var minY = Math.Max(0, (int)MathF.Floor(MathF.Min(a.Y, MathF.Min(b.Y, c.Y))));
+        var maxY = Math.Min(_height - 1, (int)MathF.Ceiling(MathF.Max(a.Y, MathF.Max(b.Y, c.Y))));
+        if (minX > maxX || minY > maxY)
+            return;
+
+        var area = EdgeFunction(a.X, a.Y, b.X, b.Y, c.X, c.Y);
+        if (MathF.Abs(area) < 0.0001f)
+            return;
+
+        var invArea = 1f / area;
+        var dx01 = b.X - a.X;
+        var dy01 = b.Y - a.Y;
+        var dx12 = c.X - b.X;
+        var dy12 = c.Y - b.Y;
+        var dx20 = a.X - c.X;
+        var dy20 = a.Y - c.Y;
+
+        var invFootX = 1f / 5.4f;
+        var invFootZ = 1f / (isWalking ? 4.8f : 3.6f);
 
         for (var y = minY; y <= maxY; y++)
         {
-            var dy = y - sy;
-            var dy2 = dy * dy * invRy2;
+            var py = y + 0.5f;
             var rowOffset = y * _width;
+
             for (var x = minX; x <= maxX; x++)
             {
-                var dx = x - sx;
-                var d2 = dx * dx * invRx2 + dy2;
-                if (d2 >= 1f) continue;
+                var px = x + 0.5f;
 
-                // Subtle flat ground contact shadow (dark tint with soft edge falloff)
-                var alpha = (byte)(64f * (1f - d2 * d2));
-                if (alpha == 0) continue;
+                var w0 = (px - b.X) * dy12 - (py - b.Y) * dx12;
+                var w1 = (px - c.X) * dy20 - (py - c.Y) * dx20;
+                var w2 = (px - a.X) * dy01 - (py - a.Y) * dx01;
+
+                if (area > 0f)
+                {
+                    if (w0 < 0f || w1 < 0f || w2 < 0f) continue;
+                }
+                else
+                {
+                    if (w0 > 0f || w1 > 0f || w2 > 0f) continue;
+                }
+
+                w0 *= invArea;
+                w1 *= invArea;
+                w2 *= invArea;
+
+                var invZ = w0 * a.InvZ + w1 * b.InvZ + w2 * c.InvZ;
+                if (invZ <= 0f)
+                    continue;
+
+                var z = 1f / invZ;
+                var u = (w0 * a.UOverZ + w1 * b.UOverZ + w2 * c.UOverZ) * z;
+                var v = (w0 * a.VOverZ + w1 * b.VOverZ + w2 * c.VOverZ) * z;
+
+                // Soft feathered ambient ground shadow with smooth C1 falloff (visible even on dark #121418 themes)
+                var r2 = u * u + v * v;
+                if (r2 >= 1f)
+                    continue;
+
+                var oneMinusR2 = 1f - r2;
+                var ambient = oneMinusR2 * oneMinusR2;
+
+                // Tight darker contact shadow directly beneath the feet footprint
+                var fx = (u * halfX) * invFootX;
+                var fz = (v * halfZ) * invFootZ;
+                var rf2 = fx * fx + fz * fz;
+                var contact = rf2 < 1f ? (1f - rf2) * (1f - rf2) : 0f;
+
+                var alpha = (byte)Math.Clamp((int)((156f * ambient + 64f * contact) * strength + 0.5f), 0, 208);
+                if (alpha == 0)
+                    continue;
+
                 _colorBuffer[rowOffset + x] = unchecked((int)((uint)alpha << 24));
             }
         }

@@ -27,7 +27,7 @@ try {
     # PowerShell 7+ negotiates TLS automatically
 }
 
-$script:UserAgent = 'WydenLauncher-Bootstrapper/0.1.3'
+$script:UserAgent = 'WydenLauncher-Bootstrapper/0.2.0'
 
 function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()

@@ -407,7 +407,7 @@
     <sys:String x:Key="Loc.Settings.AccentHint">Color of primary buttons and active highlights</sys:String>
     <sys:String x:Key="Loc.Settings.AccentBlue">Blue</sys:String>
     <sys:String x:Key="Loc.Settings.AccentBrightBlue">Bright Blue</sys:String>
-    <sys:String x:Key="Loc.Settings.AccentSteelBlue">Steel Blue</sys:String>
+    <sys:String x:Key="Loc.Settings.AccentSteelBlue">Turquoise</sys:String>
     <sys:String x:Key="Loc.Settings.HomeModeLabel">Home Layout</sys:String>
     <sys:String x:Key="Loc.Settings.HomeModeHint">3D character showcase or instances grid</sys:String>
     <sys:String x:Key="Loc.Settings.LanguageLabel">Language</sys:String>
@@ -484,8 +484,8 @@
     <sys:String x:Key="Loc.Settings.AiApiKeyLabel">API Key (optional for local models)</sys:String>
 
     <sys:String x:Key="Loc.Settings.DevSubtitle">Experimental tools, local server hosting panel, and raw diagnostics</sys:String>
-    <sys:String x:Key="Loc.Settings.DevServerHostTitle">Local Server Hosting (Coming Soon)</sys:String>
-    <sys:String x:Key="Loc.Settings.DevServerHostDesc">Built-in local panel to host Minecraft servers right on your PC with console, configs, and backups. Coming in a future update.</sys:String>
+    <sys:String x:Key="Loc.Settings.DevServerHostTitle">Local Server Hosting</sys:String>
+    <sys:String x:Key="Loc.Settings.DevServerHostDesc">Built-in local panel to host Minecraft servers right on your PC with console, file manager, plugin/mod catalog, server.properties, and ZIP backups.</sys:String>
     <sys:String x:Key="Loc.Settings.DevOpenServerHost">Open Hosting Panel</sys:String>
     <sys:String x:Key="Loc.Settings.DevSidebarHint">Also appears in the left navigation bar</sys:String>
     <sys:String x:Key="Loc.Settings.DevVerboseTitle">Verbose JVM Launch Logging</sys:String>
@@ -497,11 +497,11 @@
 
     <!-- Local Server Hosting (Coming Soon) -->
     <sys:String x:Key="Loc.ServerHost.Title">Local Server Hosting</sys:String>
-    <sys:String x:Key="Loc.ServerHost.StubBadge">Coming Soon</sys:String>
+    <sys:String x:Key="Loc.ServerHost.StubBadge">Developer Mode</sys:String>
     <sys:String x:Key="Loc.ServerHost.Subtitle">Local Minecraft server control panel right on your PC (Paper, Purpur, Fabric, NeoForge, Vanilla)</sys:String>
     <sys:String x:Key="Loc.ServerHost.CreateBtn">Create Server</sys:String>
     <sys:String x:Key="Loc.ServerHost.LocalListHeader">LOCAL SERVERS</sys:String>
-    <sys:String x:Key="Loc.ServerHost.EmptyTitle">Coming Soon to Wyden</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyTitle">No local servers yet</sys:String>
     <sys:String x:Key="Loc.ServerHost.EmptyDesc">Local server hosting is currently in development. Soon you will be able to deploy and manage Paper, Purpur, Fabric, and NeoForge servers right on your PC.</sys:String>
     <sys:String x:Key="Loc.ServerHost.NewServerShort">+ New Server</sys:String>
     <sys:String x:Key="Loc.ServerHost.PanelHeading">Desktop Minecraft Server Control Panel</sys:String>
@@ -545,7 +545,7 @@
     <sys:String x:Key="Loc.ServerHost.MetricRam">Memory</sys:String>
     <sys:String x:Key="Loc.ServerHost.MetricDisk">Disk</sys:String>
     <sys:String x:Key="Loc.ServerHost.ConsoleFilterAll">Show All</sys:String>
-    <sys:String x:Key="Loc.ServerHost.EmptyConsoleHint">Local server hosting is coming soon. You can preview the control panel layout and upcoming setup wizard here.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyConsoleHint">Click "Create Server", choose a core (Paper, Purpur, Fabric, Vanilla, Forge, or NeoForge), and run a local server right on your PC.</sys:String>
     <sys:String x:Key="Loc.ServerHost.CommandPlaceholder">Type a server command...</sys:String>
     <sys:String x:Key="Loc.ServerHost.AutoRestartCheck">Automatically restart server on crash</sys:String>
     <sys:String x:Key="Loc.ServerHost.DeleteServerBtn">Delete Server</sys:String>
@@ -556,6 +556,24 @@
     <sys:String x:Key="Loc.ServerHost.PropGamemode">Gamemode</sys:String>
     <sys:String x:Key="Loc.ServerHost.PropDifficulty">Difficulty</sys:String>
     <sys:String x:Key="Loc.ServerHost.ClearConsole">Clear Console</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeployNow">Create &amp; Download</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CreateEulaHint">Wyden will download the official server core, write eula.txt (if checked), and prepare server.properties.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.SaveSettingsBtn">Save Settings</sys:String>
+    <sys:String x:Key="Loc.ServerHost.SavePropertiesBtn">Save server.properties</sys:String>
+    <sys:String x:Key="Loc.ServerHost.ApplyCoreBtn">Install Selected Core</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CreateBackupBtn">Backup World</sys:String>
+    <sys:String x:Key="Loc.ServerHost.ImportPluginBtn">Add .jar</sys:String>
+    <sys:String x:Key="Loc.ServerHost.OpenServerFolderBtn">Open Folder</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PlayerNamePlaceholder">Player username...</sys:String>
+    <sys:String x:Key="Loc.ServerHost.OpBtn">Give OP</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeopBtn">Remove OP</sys:String>
+    <sys:String x:Key="Loc.ServerHost.WhitelistAddBtn">Whitelist +</sys:String>
+    <sys:String x:Key="Loc.ServerHost.KickBtn">Kick</sys:String>
+    <sys:String x:Key="Loc.ServerHost.BanBtn">Ban</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyFiles">Server files will appear after creation or first launch.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyBackups">No world backups yet. Click "Backup World" above.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyPlugins">No plugins/mods (.jar) yet. Import .jar files or open the folder.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyPlayers">ops.json, whitelist.json, and banned-players.json are currently empty.</sys:String>
 
     <!-- Common, Screenshots Viewer, Instance Settings & Social (Coming Soon) -->
     <sys:String x:Key="Loc.Common.Add">Add</sys:String>
@@ -723,6 +741,7 @@
     <sys:String x:Key="Loc.Settings.CurseForgeBuiltInDesc">Uses WyDen's built-in key — CurseForge search and downloads work out of the box</sys:String>
     <sys:String x:Key="Loc.Settings.UseCustomCurseForgeKey">Use custom CurseForge API Key</sys:String>
     <sys:String x:Key="Loc.Detail.ChangeModVersionTooltip">Switch mod version</sys:String>
+    <sys:String x:Key="Loc.Detail.SearchVersionPlaceholder">Filter by version or MC...</sys:String>
     <sys:String x:Key="Loc.Detail.ShowAllMcVersions">All Minecraft versions</sys:String>
     <sys:String x:Key="Loc.Detail.ChangeModVersionHint">Choose a release to switch to</sys:String>
     <sys:String x:Key="Loc.Detail.CurrentVersionBadge">Installed</sys:String>
@@ -789,5 +808,120 @@
     <sys:String x:Key="Loc.Detail.UpgradeConflictsResolvedTitle">Automatically resolved conflicts:</sys:String>
     <sys:String x:Key="Loc.Detail.UpgradeApplyBtn">Apply Upgrade</sys:String>
     <sys:String x:Key="Loc.Detail.CheckCompatBtn">Compatibility</sys:String>
-    <sys:String x:Key="Loc.Detail.CheckCompatTooltip">Check fabric.mod.json across all mods and automatically align conflicting versions (Sodium, Iris, etc.)</sys:String>
+    <sys:String x:Key="Loc.Detail.CheckCompatTooltip">Check mod metadata across all installed mods (Fabric, Quilt, Forge, NeoForge) and automatically align conflicting versions</sys:String>
+
+    <!-- Instance Snapshots & Mod Bisect -->
+    <sys:String x:Key="Loc.Detail.TabSnapshots">Snapshots</sys:String>
+    <sys:String x:Key="Loc.Snapshots.NamePlaceholder">Snapshot name (optional)...</sys:String>
+    <sys:String x:Key="Loc.Snapshots.IncludeConfigsCheck">Include config/ folder</sys:String>
+    <sys:String x:Key="Loc.Snapshots.CreateBtn">Create Snapshot</sys:String>
+    <sys:String x:Key="Loc.Snapshots.EmptyTitle">No snapshots yet</sys:String>
+    <sys:String x:Key="Loc.Snapshots.EmptyDesc">Snapshots save your exact mod list, enabled states, and Minecraft version via the shared asset pool for instant rollback. Safety snapshots are also created automatically before MC upgrades, bulk mod updates, and Mod Bisect.</sys:String>
+    <sys:String x:Key="Loc.Snapshots.AutoBadge">Auto</sys:String>
+    <sys:String x:Key="Loc.Snapshots.ConfigBadge">config/</sys:String>
+    <sys:String x:Key="Loc.Snapshots.CompareBtn">Compare</sys:String>
+    <sys:String x:Key="Loc.Snapshots.RestoreBtn">Restore</sys:String>
+    <sys:String x:Key="Loc.Bisect.StartBtn">Find Crashing Mod</sys:String>
+    <sys:String x:Key="Loc.Bisect.StartTooltip">Step-by-step binary search to isolate a broken mod when your pack crashes or glitches</sys:String>
+    <sys:String x:Key="Loc.Bisect.ConfirmTitle">Start step-by-step Mod Bisect?</sys:String>
+    <sys:String x:Key="Loc.Bisect.ConfirmDesc">Use this when your pack crashes or glitches and logs don't point to a clear cause. Wyden will save a safety snapshot and temporarily disable half of your mods so you can isolate the culprit in a few launches, then restore everything in one click.</sys:String>
+    <sys:String x:Key="Loc.Bisect.ConfirmStartBtn">Start Bisect</sys:String>
+    <sys:String x:Key="Loc.Bisect.CancelRestoreBtn">Cancel &amp; restore all</sys:String>
+    <sys:String x:Key="Loc.Bisect.IssueHappenedBtn">Issue still happens</sys:String>
+    <sys:String x:Key="Loc.Bisect.WorksFineBtn">Works fine</sys:String>
+    <sys:String x:Key="Loc.Bisect.CulpritFoundTitle">Culprit mod found</sys:String>
+    <sys:String x:Key="Loc.Bisect.CulpritFoundHint">Choose an action — all other mods will be restored automatically from the baseline snapshot.</sys:String>
+    <sys:String x:Key="Loc.Bisect.DisableCulpritBtn">Disable mod &amp; restore others</sys:String>
+    <sys:String x:Key="Loc.Bisect.DeleteCulpritBtn">Move to Recycle Bin &amp; restore others</sys:String>
+    <sys:String x:Key="Loc.Bisect.NoCulpritTitle">No single culprit found</sys:String>
+    <sys:String x:Key="Loc.Bisect.NoCulpritHint">The issue may be caused by a multi-mod combination, configs, or loader version. Restore your instance to baseline.</sys:String>
+    <sys:String x:Key="Loc.Bisect.RestoreBaselineBtn">Restore baseline</sys:String>
+    <sys:String x:Key="Loc.Crash.StartBisectBtn">Find crashing mod (Mod Bisect)</sys:String>
+
+    <!-- Discord Rich Presence -->
+    <sys:String x:Key="Loc.Settings.DiscordRpcDesc">Show your active instance, Minecraft version, and session timer in Discord via native IPC</sys:String>
+    <sys:String x:Key="Loc.Settings.DiscordRpcShowServer">Show multiplayer server address in Discord status</sys:String>
+    <sys:String x:Key="Loc.Settings.DiscordRpcTestBtn">Test</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DefaultServerName">New server</sys:String>
+
+    <!-- Local Server File Manager & Delete Confirmation -->
+    <sys:String x:Key="Loc.ServerHost.FmUpTooltip">Parent folder</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmSearchPlaceholder">Search files...</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmNewFolderBtn">New folder</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmNewFileBtn">New file</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmUploadBtn">Upload</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmExplorerBtn">Explorer</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmArchiveSelectedBtn">Archive (ZIP)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmClearSelectionBtn">Clear</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmSelectAllTooltip">Select all</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmColName">Name</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmColSize">Size</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmColModified">Modified</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmColActions">Actions</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmEditTooltip">Edit file</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmExtractTooltip">Extract ZIP</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmArchiveTooltip">Archive to ZIP</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmDuplicateTooltip">Duplicate</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmRenameTooltip">Rename</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmMoveTooltip">Move</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmRevealTooltip">Show in Explorer</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmEditorHint">UTF-8 · saved atomically to disk</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmDeleteConfirmTitle">Delete files</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FmDeleteIrreversibleHint">Selected files and folders will be permanently deleted. Make sure important worlds and configs are backed up.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeleteServerModalTitle">Delete local server?</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeleteServerRunningWarn">This server is currently running — it will be stopped automatically before deletion.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeleteServerFilesCheck">Delete server folder from disk (worlds, configs, mods, and backups)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeleteServerModalHint">This action cannot be undone. Uncheck the box above to remove only from the list and keep files on disk.</sys:String>
+    <sys:String x:Key="Loc.Launch.Stop">Stop</sys:String>
+
+    <!-- Full Inline File Editor & Version-Aware server.properties -->
+    <sys:String x:Key="Loc.ServerHost.EditorModeRaw">Editor</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorModeSyntax">Syntax</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorModeTable">Table</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorWordWrap">Word wrap</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorFormatJson">Format JSON</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorFilterPlaceholder">Filter lines / keys...</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorLogWarnErrOnly">WARN / ERROR only</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorAddPropKey">New key</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EditorAddPropVal">Value</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSecGeneral">General</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSecWorld">World &amp; generation</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSecPerf">Performance &amp; network</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSecSecurity">Security &amp; players</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSecResourcePack">Server resource pack</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSecRcon">RCON &amp; Query</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropLevelName">World folder (level-name)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropLevelSeed">World seed (level-seed)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropLevelType">World type (level-type)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropMaxWorldSize">Max world size</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSpawnProtection">Spawn protection (blocks)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropSimDistance">Simulation distance</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropMaxTickTime">Max tick time (ms)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropNetCompression">Network compression threshold</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropPauseEmpty">Pause when empty (sec)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropIdleTimeout">Idle kick timeout (min, 0 = off)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropOpLevel">OP permission level (1–4)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropFuncLevel">Function permission level (1–4)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropRpUrl">Resource pack URL</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropRpSha1">Resource pack SHA-1</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropRpPrompt">Resource pack prompt</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropRconPort">RCON port</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropRconPassword">RCON password</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropQueryPort">Query port</sys:String>
+
+    <!-- Core-Aware Server Content Catalog (Plugins / Mods / Datapacks) -->
+    <sys:String x:Key="Loc.ServerHost.ContentTabInstalled">Installed</sys:String>
+    <sys:String x:Key="Loc.ServerHost.ContentTabCatalog">Catalog</sys:String>
+    <sys:String x:Key="Loc.ServerHost.TypePlugins">Plugins</sys:String>
+    <sys:String x:Key="Loc.ServerHost.TypeMods">Mods</sys:String>
+    <sys:String x:Key="Loc.ServerHost.TypeDatapacks">Datapacks</sys:String>
+    <sys:String x:Key="Loc.ServerHost.ImportContentBtn">Import file</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyInstalledContent">No files installed in this category yet. Import locally or install directly from the Catalog tab.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CatalogSearchPlaceholder">Search plugins, mods, or datapacks...</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CatalogSearchBtn">Search</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CatalogEmpty">No matching projects found for this server core and Minecraft version.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CatalogAllPlatforms">All platforms</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CheckConflictsBtn">Check conflicts</sys:String>
+    <sys:String x:Key="Loc.ServerHost.FixConflictsBtn">Fix conflicts</sys:String>
+    <sys:String x:Key="Loc.ServerHost.ConflictsModalDesc">Select actions for a clean migration. Before resetting a world, a ZIP backup is created automatically in your server backups folder.</sys:String>
 </ResourceDictionary>

@@ -18,7 +18,7 @@ namespace Wyden.Infrastructure.Catalog;
 public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
 {
     public const string ApiBase = "https://api.curseforge.com/v1";
-    public const string UserAgentValue = "WyDenLauncher/0.1.2";
+    public const string UserAgentValue = "WyDenLauncher/0.2.0";
     private const int MinecraftGameId = 432;
     private static readonly Lock LogFileLock = new();
 
@@ -263,7 +263,8 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         string? minecraftVersion,
         ModLoaderType? loaderType,
         ModContentType contentType = ModContentType.Mod,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null)
     {
         var apiKey = ResolveApiKey();
         if (string.IsNullOrWhiteSpace(apiKey) || !int.TryParse(projectId, out var modId))
@@ -497,7 +498,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
 
     private string? ResolveApiKey()
     {
-        if (_settingsStore.Current.UseCustomCurseForgeApiKey)
+        if (_settingsStore.Current.DeveloperModeEnabled && _settingsStore.Current.UseCustomCurseForgeApiKey)
         {
             var decrypted = _secretProtector.Unprotect(_settingsStore.Current.EncryptedCurseForgeApiKeyBase64);
             var normalized = NormalizeApiKey(decrypted);
@@ -750,9 +751,11 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         {
             contentType = classProp.GetInt32() switch
             {
+                5 => ModContentType.Plugin,
                 4471 => ModContentType.Modpack,
                 12 => ModContentType.ResourcePack,
                 6552 => ModContentType.ShaderPack,
+                6945 => ModContentType.DataPack,
                 _ => ModContentType.Mod
             };
         }
@@ -812,6 +815,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
                 var s = g.GetString();
                 if (string.IsNullOrWhiteSpace(s)) continue;
                 if (s.Equals("Fabric", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.Fabric);
+                else if (s.Equals("Quilt", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.Quilt);
                 else if (s.Equals("Forge", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.Forge);
                 else if (s.Equals("NeoForge", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.NeoForge);
                 else if (char.IsDigit(s[0])) gameVersions.Add(s);
@@ -880,6 +884,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         ModContentType.ResourcePack => 12,
         ModContentType.ShaderPack => 6552,
         ModContentType.DataPack => 6945,
+        ModContentType.Plugin => 5,
         _ => 6
     };
 
@@ -889,6 +894,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         {
             case ModLoaderType.Forge: cfLoader = 1; return true;
             case ModLoaderType.Fabric: cfLoader = 4; return true;
+            case ModLoaderType.Quilt: cfLoader = 5; return true;
             case ModLoaderType.NeoForge: cfLoader = 6; return true;
             default: cfLoader = 0; return false;
         }

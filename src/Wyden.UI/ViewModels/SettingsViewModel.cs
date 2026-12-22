@@ -24,6 +24,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     private readonly ISettingsSyncService _settingsSync;
     private readonly IJavaManager _javaManager;
     private readonly IUpdateCheckService _updateCheckService;
+    private readonly IPresenceService _presenceService;
     private readonly IThemeManager _themeManager;
     private readonly ILocalizationService _localization;
     private readonly IPlatformDialogService _dialogService;
@@ -44,6 +45,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         ISettingsSyncService settingsSync,
         IJavaManager javaManager,
         IUpdateCheckService updateCheckService,
+        IPresenceService presenceService,
         IThemeManager themeManager,
         ILocalizationService localization,
         IPlatformDialogService dialogService,
@@ -59,6 +61,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         _settingsSync = settingsSync;
         _javaManager = javaManager;
         _updateCheckService = updateCheckService;
+        _presenceService = presenceService;
         _themeManager = themeManager;
         _localization = localization;
         _dialogService = dialogService;
@@ -69,6 +72,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
             OnPropertyChanged(nameof(DefaultRamDisplay));
             OnPropertyChanged(nameof(MaxDownloadsDisplay));
             OnPropertyChanged(nameof(CurseForgeKeyFormatHint));
+            RefreshDiscordRpcStatusText();
         };
     }
 
@@ -132,6 +136,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         {
             _javaScannedOnce = true;
             _ = ScanJavaRuntimesAsync();
+        }
+        else if (value == 4)
+        {
+            RefreshDiscordRpcStatusText();
         }
     }
 
@@ -462,9 +470,12 @@ public sealed partial class SettingsViewModel : ViewModelBase
             CancelAutoClear("cf-test-status");
     }
 
+    public bool ShowCustomCurseForgeKeyInput => DeveloperModeEnabled && UseCustomCurseForgeApiKey;
+
     partial void OnUseCustomCurseForgeApiKeyChanged(bool value)
     {
         CurseForgeTestMessage = null;
+        OnPropertyChanged(nameof(ShowCustomCurseForgeKeyInput));
         if (!_isLoading)
             _ = PersistSettingsAsync(s => s.UseCustomCurseForgeApiKey = value);
     }
@@ -490,6 +501,73 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(CurseForgeKeyFormatHint));
     }
+    [ObservableProperty] private bool _discordRpcEnabled = true;
+    [ObservableProperty] private bool _discordRpcShowServerAddress;
+    [ObservableProperty] private bool _isTestingDiscordRpc;
+    [ObservableProperty] private string? _discordRpcStatusText;
+    [ObservableProperty] private bool _isDiscordRpcConnected;
+    [ObservableProperty] private bool _isDiscordRpcWarning;
+
+    partial void OnDiscordRpcEnabledChanged(bool value)
+    {
+        if (!_isLoading)
+            _ = PersistAndRefreshDiscordRpcAsync(s => s.DiscordRpcEnabled = value);
+    }
+
+    partial void OnDiscordRpcShowServerAddressChanged(bool value)
+    {
+        if (!_isLoading)
+            _ = PersistAndRefreshDiscordRpcAsync(s => s.DiscordRpcShowServerAddress = value);
+    }
+
+    private async Task PersistAndRefreshDiscordRpcAsync(Action<LauncherSettings> mutate)
+    {
+        await PersistSettingsAsync(mutate);
+        var status = await _presenceService.ReconnectAndVerifyAsync();
+        RefreshDiscordRpcStatusText(status);
+    }
+
+    private void RefreshDiscordRpcStatusText(PresenceConnectionStatus? overrideStatus = null)
+    {
+        var st = overrideStatus ?? _presenceService.GetDiagnosticStatus();
+        IsDiscordRpcConnected = st.State == PresenceDiagnosticState.Connected;
+        IsDiscordRpcWarning = st.State is PresenceDiagnosticState.MissingApplicationId or PresenceDiagnosticState.Error or PresenceDiagnosticState.DiscordNotRunning;
+        DiscordRpcStatusText = st.State switch
+        {
+            PresenceDiagnosticState.Disabled => L("Отключено.", "Disabled."),
+            PresenceDiagnosticState.MissingApplicationId => L(
+                "Укажите Discord Application ID (создаётся бесплатно в Discord Developer Portal → Applications), чтобы статус отображался в Discord.",
+                "Enter a Discord Application ID (free in Discord Developer Portal → Applications) to show status in Discord."),
+            PresenceDiagnosticState.Connected => string.IsNullOrWhiteSpace(st.Detail)
+                ? L("Подключено к Discord — статус активен.", "Connected to Discord — Rich Presence is active.")
+                : L($"Подключено к Discord ({st.Detail}) — статус активен.", $"Connected to Discord ({st.Detail}) — Rich Presence is active."),
+            PresenceDiagnosticState.DiscordNotRunning => L("Клиент Discord не обнаружен (запустите Discord на ПК — лаунчер подключится автоматически).", "Discord desktop client not detected (launch Discord — Wyden will connect automatically)."),
+            PresenceDiagnosticState.Error => L($"Ошибка Discord: {st.Detail}", $"Discord error: {st.Detail}"),
+            _ => null
+        };
+    }
+
+    [RelayCommand]
+    private async Task TestDiscordRpcAsync()
+    {
+        if (IsTestingDiscordRpc) return;
+        IsTestingDiscordRpc = true;
+        try
+        {
+            await PersistSettingsAsync(s =>
+            {
+                s.DiscordRpcEnabled = DiscordRpcEnabled;
+                s.DiscordRpcShowServerAddress = DiscordRpcShowServerAddress;
+                s.DiscordRpcApplicationId = null;
+            });
+            var status = await _presenceService.ReconnectAndVerifyAsync();
+            RefreshDiscordRpcStatusText(status);
+        }
+        finally
+        {
+            IsTestingDiscordRpc = false;
+        }
+    }
     [ObservableProperty] private bool _aiAssistantEnabled;
     [ObservableProperty] private string _aiEndpointUrl = "http://localhost:11434/v1";
     [ObservableProperty] private string _aiModelName = "qwen3:8b";
@@ -514,6 +592,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     partial void OnDeveloperModeEnabledChanged(bool value)
     {
+        OnPropertyChanged(nameof(ShowCustomCurseForgeKeyInput));
         if (!value && ActiveTabIndex == 5)
             ActiveTabIndex = 0;
 
@@ -663,6 +742,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
             CustomMicrosoftClientId = s.CustomMicrosoftClientId ?? string.Empty;
             UseCustomCurseForgeApiKey = s.UseCustomCurseForgeApiKey;
             CurseForgeApiKey = _secretProtector.Unprotect(s.EncryptedCurseForgeApiKeyBase64) ?? string.Empty;
+            DiscordRpcEnabled = s.DiscordRpcEnabled;
+            DiscordRpcShowServerAddress = s.DiscordRpcShowServerAddress;
             AiAssistantEnabled = s.AiAssistant.IsEnabled;
             AiEndpointUrl = s.AiAssistant.EndpointUrl;
             AiModelName = s.AiAssistant.ModelName;
@@ -674,6 +755,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
             DevVerboseLaunchLogging = s.DevVerboseLaunchLogging;
             DevShowRawDiagnostics = s.DevShowRawDiagnostics;
             DevExperimentalLoaderChannels = s.DevExperimentalLoaderChannels;
+
+            RefreshDiscordRpcStatusText();
         }
         finally
         {
@@ -721,6 +804,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
     {
         SelectedLanguage = langCode == "en" ? "en" : "ru";
         _localization.SetLanguage(SelectedLanguage);
+        RefreshDiscordRpcStatusText();
         await PersistSettingsAsync(s => s.Language = SelectedLanguage);
     }
 
@@ -822,21 +906,24 @@ public sealed partial class SettingsViewModel : ViewModelBase
             return;
 
         IsInstallingJava = true;
-        JavaManagerStatus = $"Загрузка Eclipse Temurin Java {major}...";
+        JavaManagerStatus = L($"Загрузка Eclipse Temurin Java {major}...", $"Downloading Eclipse Temurin Java {major}...");
+        string? finalStatus = null;
         try
         {
             var progress = new Progress<double>(p => JavaManagerStatus = $"Eclipse Temurin Java {major}: {p:0}%");
             var rt = await _javaManager.EnsureJavaMajorVersionAsync(major, progress);
             await ScanJavaRuntimesAsync();
-            JavaManagerStatus = $"Java {rt.MajorVersion} ({rt.FullVersion}) готова к работе.";
+            finalStatus = L($"Java {rt.MajorVersion} ({rt.FullVersion}) готова к работе.", $"Java {rt.MajorVersion} ({rt.FullVersion}) is ready.");
         }
         catch (Exception ex)
         {
-            JavaManagerStatus = $"Ошибка установки Java {major}: {ex.Message}";
+            finalStatus = L($"Ошибка установки Java {major}: {ex.Message}", $"Java {major} installation failed: {ex.Message}");
         }
         finally
         {
             IsInstallingJava = false;
+            if (!string.IsNullOrWhiteSpace(finalStatus))
+                JavaManagerStatus = finalStatus;
         }
     }
 
@@ -1100,6 +1187,9 @@ public sealed partial class SettingsViewModel : ViewModelBase
             s.CustomMicrosoftClientId = string.IsNullOrWhiteSpace(CustomMicrosoftClientId) ? null : CustomMicrosoftClientId.Trim();
             s.UseCustomCurseForgeApiKey = UseCustomCurseForgeApiKey;
             s.EncryptedCurseForgeApiKeyBase64 = string.IsNullOrWhiteSpace(normalizedCfKey) ? null : _secretProtector.Protect(normalizedCfKey);
+            s.DiscordRpcEnabled = DiscordRpcEnabled;
+            s.DiscordRpcShowServerAddress = DiscordRpcShowServerAddress;
+            s.DiscordRpcApplicationId = null;
             s.AiAssistant = new AiAssistantSettings
             {
                 IsEnabled = AiAssistantEnabled,
@@ -1109,6 +1199,8 @@ public sealed partial class SettingsViewModel : ViewModelBase
             };
         });
 
+        var rpcStatus = await _presenceService.ReconnectAndVerifyAsync();
+        RefreshDiscordRpcStatusText(rpcStatus);
         IntegrationsStatusMessage = L("Настройки интеграций и ИИ сохранены (ключи зашифрованы DPAPI).", "Integration and AI settings saved (keys encrypted with DPAPI).");
     }
 

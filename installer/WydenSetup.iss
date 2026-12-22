@@ -9,11 +9,11 @@
 ;     iscc /DAppVersion=0.1.0-beta /DWEB_BOOTSTRAPPER /DAppZipSha256=<sha256> installer\WydenSetup.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.3-beta"
+  #define AppVersion "0.2.0-beta"
 #endif
 
 #ifndef AppNumericVersion
-  #define AppNumericVersion "0.1.3.0"
+  #define AppNumericVersion "0.2.0.0"
 #endif
 
 #ifndef BaseDownloadUrl
@@ -46,6 +46,7 @@ VersionInfoVersion={#AppNumericVersion}
 VersionInfoCompany={#AppPublisher}
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#AppNumericVersion}
+VersionInfoProductTextVersion={#AppVersion}
 VersionInfoDescription={#AppName} Setup ({#AppVersion})
 DefaultDirName={autopf}\{#AppShortName}
 DefaultGroupName={#AppName}

@@ -8,7 +8,7 @@ namespace Wyden.Infrastructure.Networking;
 
 public sealed class ProxyHttpClientFactoryService : IHttpClientFactoryService, IDisposable
 {
-    public const string DefaultUserAgent = "WyDenLauncher/0.1.2 (https://wydenmc.net)";
+    public const string DefaultUserAgent = "WyDenLauncher/0.2.0 (https://wydenmc.net)";
 
     private readonly ISecretProtector _secretProtector;
     private readonly Lock _sync = new();
@@ -113,7 +113,9 @@ public sealed class ProxyHttpClientFactoryService : IHttpClientFactoryService, I
         {
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
-            ConnectTimeout = TimeSpan.FromSeconds(15)
+            ConnectTimeout = TimeSpan.FromSeconds(15),
+            MaxConnectionsPerServer = 32,
+            EnableMultipleHttp2Connections = true
         };
 
         switch (settings.Mode)

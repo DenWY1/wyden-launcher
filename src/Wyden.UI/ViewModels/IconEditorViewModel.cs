@@ -87,7 +87,10 @@ public sealed partial class IconEditorViewModel : ViewModelBase
 
     private Func<string, Task>? _onSavedAsync;
     private CancellationTokenSource? _modIconsCts;
+    private string? _pendingModIconsInstanceId;
+    private bool _modIconsLoadedForCurrentOpen;
     private bool _isCatalogLoaded;
+    private bool _isCatalogLoading;
     private bool _catalogBuiltWithAuthenticJar;
 
     public IconEditorViewModel(
@@ -144,7 +147,16 @@ public sealed partial class IconEditorViewModel : ViewModelBase
 
     partial void OnSearchQueryChanged(string value) => ApplyFilters();
 
-    private void EnsureCatalogLoaded()
+    private void EnsureBackgroundsLoaded()
+    {
+        if (Backgrounds.Count > 0)
+            return;
+
+        foreach (var bg in IsometricVoxelIconEngine.Backgrounds)
+            Backgrounds.Add(new BgSwatchItem(bg));
+    }
+
+    private async Task EnsureModelsCatalogLoadedAsync()
     {
         var hasAuthentic = IsometricVoxelIconEngine.HasAuthenticMinecraftTextures;
         HasAuthenticMinecraftTextures = hasAuthentic;
@@ -152,28 +164,40 @@ public sealed partial class IconEditorViewModel : ViewModelBase
         if (_isCatalogLoaded && _catalogBuiltWithAuthenticJar == hasAuthentic)
             return;
 
-        _isCatalogLoaded = true;
-        _catalogBuiltWithAuthenticJar = hasAuthentic;
+        if (_isCatalogLoading)
+            return;
 
-        Backgrounds.Clear();
-        foreach (var bg in IsometricVoxelIconEngine.Backgrounds)
-            Backgrounds.Add(new BgSwatchItem(bg));
-
-        _allBlocks.Clear();
-        _allItems.Clear();
-
-        foreach (var model in IsometricVoxelIconEngine.Models)
+        _isCatalogLoading = true;
+        try
         {
-            var item = new VoxelModelItem(model);
-            if (model.Category == McIconCategory.Item)
-                _allItems.Add(item);
-            else
-                _allBlocks.Add(item);
-        }
+            var models = await IsometricVoxelIconEngine.GetModelsAsync();
+            _isCatalogLoaded = true;
+            _catalogBuiltWithAuthenticJar = hasAuthentic;
 
-        BlocksCount = _allBlocks.Count;
-        ItemsCount = _allItems.Count;
-        ApplyFilters();
+            _allBlocks.Clear();
+            _allItems.Clear();
+
+            foreach (var model in models)
+            {
+                var item = new VoxelModelItem(model)
+                {
+                    IsSelected = string.IsNullOrWhiteSpace(CustomFilePath) &&
+                                 string.Equals(model.Id, SelectedModelId, StringComparison.OrdinalIgnoreCase)
+                };
+                if (model.Category == McIconCategory.Item)
+                    _allItems.Add(item);
+                else
+                    _allBlocks.Add(item);
+            }
+
+            BlocksCount = _allBlocks.Count;
+            ItemsCount = _allItems.Count;
+            ApplyFilters();
+        }
+        finally
+        {
+            _isCatalogLoading = false;
+        }
     }
 
     public void Open(
@@ -183,9 +207,11 @@ public sealed partial class IconEditorViewModel : ViewModelBase
         Func<string, Task> onSavedAsync,
         string? instanceId = null)
     {
-        EnsureCatalogLoaded();
+        EnsureBackgroundsLoaded();
         Title = title;
         _onSavedAsync = onSavedAsync;
+        _pendingModIconsInstanceId = instanceId;
+        _modIconsLoadedForCurrentOpen = false;
         SearchQuery = string.Empty;
 
         if (!string.IsNullOrWhiteSpace(currentIconPath) &&
@@ -208,10 +234,26 @@ public sealed partial class IconEditorViewModel : ViewModelBase
             SelectedTabIndex = def?.Category == McIconCategory.Item ? 1 : 0;
         }
 
-        ApplyFilters();
+        // Open overlay immediately without blocking the UI thread; render/populate the 65 icons asynchronously
         IsOpen = true;
+        if (_isCatalogLoaded && _catalogBuiltWithAuthenticJar == IsometricVoxelIconEngine.HasAuthenticMinecraftTextures)
+        {
+            if (FilteredBlocks.Count != _allBlocks.Count || FilteredItems.Count != _allItems.Count)
+                ApplyFilters();
+        }
+        else
+        {
+            _ = EnsureModelsCatalogLoadedAsync();
+        }
+    }
 
-        _ = LoadModIconsAsync(instanceId);
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        if (value == 2 && IsOpen && !_modIconsLoadedForCurrentOpen)
+        {
+            _modIconsLoadedForCurrentOpen = true;
+            _ = LoadModIconsAsync(_pendingModIconsInstanceId);
+        }
     }
 
     [RelayCommand]

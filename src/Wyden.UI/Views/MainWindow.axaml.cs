@@ -141,6 +141,16 @@ public partial class MainWindow : Window
         {
             // Never block closing the app if settings persistence fails
         }
+
+        try
+        {
+            _boundVm?.ClearPresenceOnExitAsync().Wait(TimeSpan.FromMilliseconds(800));
+            _boundVm?.ServerHost.StopAllServersAsync().Wait(TimeSpan.FromSeconds(4));
+        }
+        catch
+        {
+            // Best-effort graceful shutdown of local hosted servers
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)

@@ -72,10 +72,36 @@
                             MinHeight="42"
                             MinWidth="120"
                             Padding="18,0"
+                            IsVisible="{Binding IsIdleThisInstance}"
+                            IsEnabled="{Binding CanPlayThisInstance}"
                             Command="{Binding PlayCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="16" Foreground="{DynamicResource AccentForeground}" />
                             <TextBlock Text="{DynamicResource Loc.Common.PlayShort}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="danger-soft"
+                            MinHeight="42"
+                            MinWidth="120"
+                            Padding="16,0"
+                            IsVisible="{Binding IsLaunchingThisInstance}"
+                            Command="{Binding CancelOrStopCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="15" />
+                            <TextBlock Text="{DynamicResource Loc.Common.Cancel}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Classes="danger-soft"
+                            MinHeight="42"
+                            MinWidth="120"
+                            Padding="16,0"
+                            IsVisible="{Binding IsRunningThisInstance}"
+                            Command="{Binding CancelOrStopCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border Width="8" Height="8" CornerRadius="4" Background="{DynamicResource StatusSuccess}" VerticalAlignment="Center" />
+                            <TextBlock Text="{DynamicResource Loc.Launch.Stop}" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
 
@@ -121,14 +147,15 @@
                     <Button Classes="chip" Classes.selected="{Binding IsTabDataPacks}" Margin="0,0,8,0" Command="{Binding SelectTabCommand}" CommandParameter="6" Content="{DynamicResource Loc.Detail.TabDataPacks}" />
                     <Button Classes="chip" Classes.selected="{Binding IsTabWorlds}" Margin="0,0,8,0" Command="{Binding SelectTabCommand}" CommandParameter="3" Content="{DynamicResource Loc.Detail.TabWorlds}" />
                     <Button Classes="chip" Classes.selected="{Binding IsTabLogs}" Margin="0,0,8,0" Command="{Binding SelectTabCommand}" CommandParameter="4" Content="{DynamicResource Loc.Detail.TabLogs}" />
+                    <Button Classes="chip" Classes.selected="{Binding IsTabSnapshots}" Margin="0,0,8,0" Command="{Binding SelectTabCommand}" CommandParameter="7" Content="{DynamicResource Loc.Detail.TabSnapshots}" />
                 </WrapPanel>
             </Border>
 
             <!-- Контент вкладок -->
             <Grid Grid.Row="2">
 
-                <!-- ВКЛАДКА 0: МОДЫ (поиск, фильтр, импорт .jar, drag-and-drop, мультивыбор, безопасное удаление) -->
-                <Grid RowDefinitions="Auto,Auto,Auto,*"
+                <!-- ВКЛАДКА 0: МОДЫ (поиск, фильтр, импорт .jar, drag-and-drop, мультивыбор, безопасное удаление, Mod Bisect) -->
+                <Grid RowDefinitions="Auto,Auto,Auto,Auto,*"
                       IsVisible="{Binding IsTabMods}"
                       DragDrop.AllowDrop="True">
 
@@ -205,7 +232,7 @@
 
                     <!-- Строка 1: Тихая строка выбора (рамка и массовые действия появляются только при выборе модов) -->
                     <Panel Grid.Row="1" IsVisible="{Binding HasMods}" Margin="0,0,0,8">
-                        <Grid IsVisible="{Binding !HasSelectedMods}" ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="12,2">
+                        <Grid IsVisible="{Binding !HasSelectedMods}" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="12,2">
                             <CheckBox Grid.Column="0"
                                       IsChecked="{Binding AreAllVisibleModsSelected}"
                                       Content="{DynamicResource Loc.Detail.SelectAllMods}"
@@ -219,6 +246,19 @@
                                        Foreground="{DynamicResource TextSecondary}"
                                        HorizontalAlignment="Right"
                                        VerticalAlignment="Center" />
+                            <Button Grid.Column="2"
+                                    Classes="ghost"
+                                    MinHeight="30"
+                                    Height="30"
+                                    Padding="10,0"
+                                    IsVisible="{Binding CanStartModBisect}"
+                                    Command="{Binding RequestStartModBisectCommand}"
+                                    ToolTip.Tip="{DynamicResource Loc.Bisect.StartTooltip}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconGitBranch}" Size="13" />
+                                    <TextBlock Text="{DynamicResource Loc.Bisect.StartBtn}" FontSize="12.5" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
                         </Grid>
 
                         <Border IsVisible="{Binding HasSelectedMods}"
@@ -258,8 +298,202 @@
                         </Border>
                     </Panel>
 
-                    <!-- Строка 2: Статус операции с модами (импорт / удаление / ошибка) -->
-                    <StackPanel Grid.Row="2"
+                    <!-- Строка 2: Предпросмотр перед стартом ИЛИ активная панель Mod Bisect -->
+                    <StackPanel Grid.Row="2" Spacing="10">
+                        <!-- Подтверждение перед запуском Mod Bisect (чтобы случайно не отключать моды в рабочей сборке) -->
+                        <Border IsVisible="{Binding IsBisectConfirmOpen}"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="16,14"
+                                Margin="0,0,0,12">
+                            <StackPanel Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ctrl:LucideIcon Data="{StaticResource IconGitBranch}" Size="17" Foreground="{DynamicResource AccentPrimary}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Loc.Bisect.ConfirmTitle}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Text="{DynamicResource Loc.Bisect.ConfirmDesc}"
+                                           FontSize="13.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Classes="primary"
+                                            MinHeight="36"
+                                            Padding="14,0"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding StartModBisectCommand}"
+                                            Content="{DynamicResource Loc.Bisect.ConfirmStartBtn}" />
+                                    <Button Classes="ghost"
+                                            MinHeight="36"
+                                            Padding="12,0"
+                                            Command="{Binding CancelStartModBisectCommand}"
+                                            Content="{DynamicResource Loc.Common.Cancel}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Активная панель Mod Bisect (пошаговый бинарный поиск конфликтного мода) -->
+                        <Border IsVisible="{Binding HasActiveBisect}"
+                                Background="{DynamicResource BgSurface}"
+                                BorderBrush="{DynamicResource AccentPrimary}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="16,14"
+                                Margin="0,0,0,12">
+                        <StackPanel Spacing="10">
+                            <!-- Состояние 1: Идёт пошаговая проверка -->
+                            <StackPanel IsVisible="{Binding IsBisectRunning}" Spacing="10">
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                                    <ctrl:LucideIcon Grid.Column="0" Data="{StaticResource IconGitBranch}" Size="17" Foreground="{DynamicResource AccentPrimary}" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding BisectStepHeader}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                    <Button Grid.Column="2"
+                                            Classes="ghost"
+                                            MinHeight="32"
+                                            Padding="10,0"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding BisectCancelRestoreCommand}"
+                                            Content="{DynamicResource Loc.Bisect.CancelRestoreBtn}" />
+                                </Grid>
+
+                                <TextBlock Text="{Binding BisectStepBody}"
+                                           FontSize="13.5"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button Classes="primary"
+                                            MinHeight="36"
+                                            Padding="14,0"
+                                            Margin="0,0,8,4"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding PlayCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconPlay}" Size="14" Foreground="{DynamicResource AccentForeground}" />
+                                            <TextBlock Text="{DynamicResource Loc.Common.PlayShort}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button Classes="danger-ghost"
+                                            MinHeight="36"
+                                            Padding="14,0"
+                                            Margin="0,0,8,4"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding BisectReportCrashCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconAlertTriangle}" Size="14" Foreground="{DynamicResource StatusDanger}" />
+                                            <TextBlock Text="{DynamicResource Loc.Bisect.IssueHappenedBtn}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button MinHeight="36"
+                                            Padding="14,0"
+                                            Margin="0,0,8,4"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding BisectReportOkCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconCheck}" Size="14" Foreground="{DynamicResource StatusSuccess}" />
+                                            <TextBlock Text="{DynamicResource Loc.Bisect.WorksFineBtn}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <!-- Состояние 2: Виновный мод найден -->
+                            <StackPanel IsVisible="{Binding IsBisectFoundCulprit}" Spacing="10">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <ctrl:LucideIcon Data="{StaticResource IconBug}" Size="17" Foreground="{DynamicResource StatusWarning}" VerticalAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Loc.Bisect.CulpritFoundTitle}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <Border Background="{DynamicResource BgCard}"
+                                        BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="12,9">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{Binding BisectCulpritName}"
+                                                   FontSize="14.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}" />
+                                        <TextBlock Text="{Binding BisectCulpritFile}"
+                                                   Classes="mono"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}" />
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="{DynamicResource Loc.Bisect.CulpritFoundHint}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button Classes="primary"
+                                            MinHeight="36"
+                                            Padding="14,0"
+                                            Margin="0,0,8,4"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding BisectFinishDisableCulpritCommand}"
+                                            Content="{DynamicResource Loc.Bisect.DisableCulpritBtn}" />
+
+                                    <Button Classes="danger-ghost"
+                                            MinHeight="36"
+                                            Padding="14,0"
+                                            Margin="0,0,8,4"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding BisectFinishDeleteCulpritCommand}"
+                                            Content="{DynamicResource Loc.Bisect.DeleteCulpritBtn}" />
+
+                                    <Button Classes="ghost"
+                                            MinHeight="36"
+                                            Padding="12,0"
+                                            Margin="0,0,8,4"
+                                            IsEnabled="{Binding !IsBisectBusy}"
+                                            Command="{Binding BisectCancelRestoreCommand}"
+                                            Content="{DynamicResource Loc.Bisect.CancelRestoreBtn}" />
+                                </WrapPanel>
+                            </StackPanel>
+
+                            <!-- Состояние 3: Одиночный виновник не выявлен -->
+                            <StackPanel IsVisible="{Binding IsBisectNoCulprit}" Spacing="8">
+                                <TextBlock Text="{DynamicResource Loc.Bisect.NoCulpritTitle}"
+                                           FontSize="15"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Text="{DynamicResource Loc.Bisect.NoCulpritHint}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+                                <Button Classes="primary"
+                                        MinHeight="36"
+                                        Padding="14,0"
+                                        HorizontalAlignment="Left"
+                                        IsEnabled="{Binding !IsBisectBusy}"
+                                        Command="{Binding BisectCancelRestoreCommand}"
+                                        Content="{DynamicResource Loc.Bisect.RestoreBaselineBtn}" />
+                            </StackPanel>
+                        </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Строка 3: Статус операции с модами (импорт / удаление / ошибка) -->
+                    <StackPanel Grid.Row="3"
                                 IsVisible="{Binding ModsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                 Margin="0,0,0,10">
                         <TextBlock Text="{Binding ModsStatusMessage}"
@@ -272,8 +506,8 @@
                                    Foreground="{DynamicResource StatusDanger}" />
                     </StackPanel>
 
-                    <!-- Строка 3: Список установленных модов -->
-                    <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                    <!-- Строка 4: Список установленных модов -->
+                    <ScrollViewer Grid.Row="4" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="8">
                             <Border Classes="surface-card" Padding="28" IsVisible="{Binding !FilteredMods.Count}">
                                 <StackPanel Spacing="6" HorizontalAlignment="Center">
@@ -323,25 +557,18 @@
                                                                    MaxWidth="360"
                                                                    VerticalAlignment="Center" />
                                                         <Button Grid.Column="1"
-                                                                Classes="ghost"
-                                                                MinHeight="24"
-                                                                Height="24"
-                                                                Padding="7,0"
-                                                                CornerRadius="4"
-                                                                BorderBrush="{DynamicResource BorderDefault}"
-                                                                BorderThickness="1"
-                                                                Background="{DynamicResource BgSurface}"
+                                                                Classes="version-pill"
                                                                 VerticalAlignment="Center"
                                                                 Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).OpenModVersionSwitcherCommand}"
                                                                 CommandParameter="{Binding .}"
                                                                 ToolTip.Tip="{DynamicResource Loc.Detail.ChangeModVersionTooltip}">
-                                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                                                 <TextBlock Text="{Binding VersionTag}"
                                                                            Classes="mono"
                                                                            FontSize="11.5"
-                                                                           Foreground="{DynamicResource TextSecondary}"
+                                                                           Foreground="{DynamicResource TextPrimary}"
                                                                            VerticalAlignment="Center" />
-                                                                <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="10" Foreground="{DynamicResource TextSecondary}" />
+                                                                <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="11" Foreground="{DynamicResource TextSecondary}" />
                                                             </StackPanel>
                                                         </Button>
                                                     </Grid>
@@ -427,7 +654,7 @@
                                     <DataTemplate x:DataType="vm:LocalContentFileItem">
                                         <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
                                             <Grid ColumnDefinitions="36,*,Auto,Auto,Auto" ColumnSpacing="12">
-                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="7" Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
+                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="7" Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
                                                     <Panel>
                                                         <ctrl:LucideIcon Data="{StaticResource IconImage}" Size="16" Foreground="{DynamicResource TextSecondary}" IsVisible="{Binding IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
                                                         <Image Source="{Binding IconBitmap}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -438,22 +665,15 @@
                                                     <TextBlock Text="{Binding FileName}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                                 <Button Grid.Column="2"
-                                                        Classes="ghost"
+                                                        Classes="version-pill"
                                                         IsVisible="{Binding CanSwitchVersion}"
-                                                        MinHeight="26"
-                                                        Height="26"
-                                                        Padding="8,0"
-                                                        CornerRadius="4"
-                                                        BorderBrush="{DynamicResource BorderDefault}"
-                                                        BorderThickness="1"
-                                                        Background="{DynamicResource BgSurface}"
                                                         VerticalAlignment="Center"
                                                         Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).OpenContentVersionSwitcherCommand}"
                                                         CommandParameter="{Binding .}"
                                                         ToolTip.Tip="{DynamicResource Loc.Detail.ChangeModVersionTooltip}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding VersionTag}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
-                                                        <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="10" Foreground="{DynamicResource TextSecondary}" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding VersionTag}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                                        <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="11" Foreground="{DynamicResource TextSecondary}" />
                                                     </StackPanel>
                                                 </Button>
                                                 <TextBlock Grid.Column="3" Text="{Binding SizeLabel}" Classes="mono" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
@@ -507,7 +727,7 @@
                                     <DataTemplate x:DataType="vm:LocalContentFileItem">
                                         <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
                                             <Grid ColumnDefinitions="36,*,Auto,Auto,Auto" ColumnSpacing="12">
-                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="7" Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
+                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="7" Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
                                                     <Panel>
                                                         <ctrl:LucideIcon Data="{StaticResource IconSparkles}" Size="16" Foreground="{DynamicResource TextSecondary}" IsVisible="{Binding IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
                                                         <Image Source="{Binding IconBitmap}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -518,22 +738,15 @@
                                                     <TextBlock Text="{Binding FileName}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
                                                 </StackPanel>
                                                 <Button Grid.Column="2"
-                                                        Classes="ghost"
+                                                        Classes="version-pill"
                                                         IsVisible="{Binding CanSwitchVersion}"
-                                                        MinHeight="26"
-                                                        Height="26"
-                                                        Padding="8,0"
-                                                        CornerRadius="4"
-                                                        BorderBrush="{DynamicResource BorderDefault}"
-                                                        BorderThickness="1"
-                                                        Background="{DynamicResource BgSurface}"
                                                         VerticalAlignment="Center"
                                                         Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).OpenContentVersionSwitcherCommand}"
                                                         CommandParameter="{Binding .}"
                                                         ToolTip.Tip="{DynamicResource Loc.Detail.ChangeModVersionTooltip}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding VersionTag}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
-                                                        <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="10" Foreground="{DynamicResource TextSecondary}" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding VersionTag}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                                        <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="11" Foreground="{DynamicResource TextSecondary}" />
                                                     </StackPanel>
                                                 </Button>
                                                 <TextBlock Grid.Column="3" Text="{Binding SizeLabel}" Classes="mono" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
@@ -612,7 +825,7 @@
                                     <DataTemplate x:DataType="vm:LocalContentFileItem">
                                         <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
                                             <Grid ColumnDefinitions="36,*,Auto,Auto,Auto,Auto" ColumnSpacing="12">
-                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="7" Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
+                                                <Border Grid.Column="0" Width="36" Height="36" CornerRadius="7" Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
                                                     <Panel>
                                                         <ctrl:LucideIcon Data="{StaticResource IconLayers}" Size="16" Foreground="{DynamicResource TextSecondary}" IsVisible="{Binding IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
                                                         <Image Source="{Binding IconBitmap}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -625,22 +838,15 @@
                                                 </StackPanel>
 
                                                 <Button Grid.Column="2"
-                                                        Classes="ghost"
+                                                        Classes="version-pill"
                                                         IsVisible="{Binding CanSwitchVersion}"
-                                                        MinHeight="26"
-                                                        Height="26"
-                                                        Padding="8,0"
-                                                        CornerRadius="4"
-                                                        BorderBrush="{DynamicResource BorderDefault}"
-                                                        BorderThickness="1"
-                                                        Background="{DynamicResource BgSurface}"
                                                         VerticalAlignment="Center"
                                                         Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).OpenContentVersionSwitcherCommand}"
                                                         CommandParameter="{Binding .}"
                                                         ToolTip.Tip="{DynamicResource Loc.Detail.ChangeModVersionTooltip}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                                                        <TextBlock Text="{Binding VersionTag}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
-                                                        <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="10" Foreground="{DynamicResource TextSecondary}" />
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding VersionTag}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                                        <ctrl:LucideIcon Data="{StaticResource IconChevronDown}" Size="11" Foreground="{DynamicResource TextSecondary}" />
                                                     </StackPanel>
                                                 </Button>
 
@@ -810,6 +1016,178 @@
                             <TextBlock Text="{Binding LatestLogText}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="NoWrap" />
                         </ScrollViewer>
                     </Border>
+                </Grid>
+
+                <!-- ВКЛАДКА 7: СНАПШОТЫ СБОРКИ -->
+                <Grid RowDefinitions="Auto,Auto,*" IsVisible="{Binding IsTabSnapshots}">
+                    <Border Grid.Row="0" Classes="surface-card" Padding="14,12" Margin="0,0,0,12">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
+                            <TextBox Grid.Column="0"
+                                     MinHeight="40"
+                                     Text="{Binding CreateSnapshotName}"
+                                     PlaceholderText="{DynamicResource Loc.Snapshots.NamePlaceholder}" />
+
+                            <CheckBox Grid.Column="1"
+                                      IsChecked="{Binding CreateSnapshotIncludeConfigs}"
+                                      Content="{DynamicResource Loc.Snapshots.IncludeConfigsCheck}"
+                                      VerticalAlignment="Center" />
+
+                            <Button Grid.Column="2"
+                                    Classes="primary"
+                                    MinHeight="40"
+                                    Padding="16,0"
+                                    IsEnabled="{Binding !IsSnapshotBusy}"
+                                    Command="{Binding CreateSnapshotCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconHistory}" Size="15" Foreground="{DynamicResource AccentForeground}" />
+                                    <TextBlock Text="{DynamicResource Loc.Snapshots.CreateBtn}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Row="1"
+                                IsVisible="{Binding SnapshotsStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                Margin="0,0,0,10">
+                        <TextBlock Text="{Binding SnapshotsStatusMessage}"
+                                   IsVisible="{Binding !SnapshotsStatusIsError}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource StatusSuccess}"
+                                   TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding SnapshotsStatusMessage}"
+                                   IsVisible="{Binding SnapshotsStatusIsError}"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource StatusDanger}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="8">
+                            <Border Classes="surface-card" Padding="28" IsVisible="{Binding !Snapshots.Count}">
+                                <StackPanel Spacing="6" HorizontalAlignment="Center" MaxWidth="560">
+                                    <TextBlock Text="{DynamicResource Loc.Snapshots.EmptyTitle}"
+                                               FontSize="16"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Classes="secondary"
+                                               Text="{DynamicResource Loc.Snapshots.EmptyDesc}"
+                                               HorizontalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+
+                            <ItemsControl ItemsSource="{Binding Snapshots}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:InstanceSnapshotRowViewModel">
+                                        <Border Classes="item-card" Padding="14,12" Margin="0,0,0,8">
+                                            <StackPanel Spacing="10">
+                                                <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+                                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
+                                                        <WrapPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding Name}"
+                                                                       FontSize="15"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextPrimary}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="0,0,8,0" />
+                                                            <Border IsVisible="{Binding IsAuto}"
+                                                                    Background="{DynamicResource BgHover}"
+                                                                    BorderBrush="{DynamicResource BorderHover}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="4"
+                                                                    Padding="6,1"
+                                                                    Margin="0,0,6,0"
+                                                                    VerticalAlignment="Center">
+                                                                <TextBlock Text="{DynamicResource Loc.Snapshots.AutoBadge}"
+                                                                           FontSize="11.5"
+                                                                           Foreground="{DynamicResource TextSecondary}" />
+                                                            </Border>
+                                                            <Border IsVisible="{Binding HasConfigArchive}"
+                                                                    Background="{DynamicResource BgHover}"
+                                                                    BorderBrush="{DynamicResource BorderHover}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="4"
+                                                                    Padding="6,1"
+                                                                    VerticalAlignment="Center">
+                                                                <TextBlock Text="{DynamicResource Loc.Snapshots.ConfigBadge}"
+                                                                           Classes="mono"
+                                                                           FontSize="11.5"
+                                                                           Foreground="{DynamicResource TextSecondary}" />
+                                                            </Border>
+                                                        </WrapPanel>
+
+                                                        <TextBlock Text="{Binding MetaLine}"
+                                                                   Classes="mono"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   TextTrimming="CharacterEllipsis" />
+
+                                                        <TextBlock Text="{Binding Note}"
+                                                                   IsVisible="{Binding HasNote}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+
+                                                    <Button Grid.Column="1"
+                                                            Classes="ghost"
+                                                            MinHeight="34"
+                                                            Padding="11,0"
+                                                            VerticalAlignment="Center"
+                                                            Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).ToggleSnapshotDiffCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            Content="{DynamicResource Loc.Snapshots.CompareBtn}" />
+
+                                                    <Button Grid.Column="2"
+                                                            MinHeight="34"
+                                                            Padding="12,0"
+                                                            VerticalAlignment="Center"
+                                                            IsEnabled="{Binding !$parent[UserControl].((vm:InstanceDetailViewModel)DataContext).IsSnapshotBusy}"
+                                                            Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).RestoreSnapshotCommand}"
+                                                            CommandParameter="{Binding .}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                            <ctrl:LucideIcon Data="{StaticResource IconHistory}" Size="14" />
+                                                            <TextBlock Text="{DynamicResource Loc.Snapshots.RestoreBtn}" FontSize="13" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Button>
+
+                                                    <Button Grid.Column="3"
+                                                            Classes="danger-ghost"
+                                                            MinHeight="34"
+                                                            Padding="9,0"
+                                                            VerticalAlignment="Center"
+                                                            IsEnabled="{Binding !$parent[UserControl].((vm:InstanceDetailViewModel)DataContext).IsSnapshotBusy}"
+                                                            Command="{Binding $parent[UserControl].((vm:InstanceDetailViewModel)DataContext).DeleteSnapshotCommand}"
+                                                            CommandParameter="{Binding .}"
+                                                            ToolTip.Tip="{DynamicResource Loc.Common.Delete}">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconTrash}" Size="15" />
+                                                    </Button>
+                                                </Grid>
+
+                                                <Border IsVisible="{Binding IsDiffExpanded}"
+                                                        Background="{DynamicResource BgSurface}"
+                                                        BorderBrush="{DynamicResource BorderDefault}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="8"
+                                                        Padding="12,9">
+                                                    <StackPanel Spacing="4">
+                                                        <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsLoadingDiff}" />
+                                                        <TextBlock Text="{Binding DiffSummaryText}"
+                                                                   IsVisible="{Binding !IsLoadingDiff}"
+                                                                   FontSize="12.5"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Grid>
             </Grid>
         </Grid>
@@ -1443,42 +1821,51 @@
             </Border>
         </Grid>
 
-        <!-- МОДАЛЬНОЕ ОКНО: СМЕНА ВЕРСИИ УСТАНОВЛЕННОГО МОДА -->
+        <!-- МОДАЛЬНОЕ ОКНО: СМЕНА ВЕРСИИ УСТАНОВЛЕННОГО КОНТЕНТА -->
         <Grid IsVisible="{Binding IsModVersionModalOpen}">
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
                     BorderThickness="1"
-                    Width="620"
-                    MaxHeight="600"
+                    Width="640"
+                    MaxHeight="610"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
-                    CornerRadius="12"
-                    Padding="22">
-                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="12">
-                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <StackPanel Grid.Column="0" Spacing="2">
-                            <TextBlock Text="{Binding ModVersionModalTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding ModVersionModalSubtitle}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
-                        </StackPanel>
-                        <Button Grid.Column="1" Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseModVersionModalCommand}">
-                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
-                        </Button>
-                    </Grid>
+                    CornerRadius="14"
+                    ClipToBounds="True">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <!-- Шапка -->
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="22,16,16,14">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="{Binding ModVersionModalTitle}" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding ModVersionModalSubtitle}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Classes="ghost" Width="34" Height="34" MinHeight="34" Padding="0" Command="{Binding CloseModVersionModalCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                            </Button>
+                        </Grid>
+                    </Border>
 
-                    <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
-                        <CheckBox Grid.Column="0"
-                                  IsChecked="{Binding ShowAllMcVersionsForMod}"
-                                  Content="{DynamicResource Loc.Detail.ShowAllMcVersions}"
-                                  FontSize="13" />
-                        <TextBlock Grid.Column="1"
-                                   Text="{DynamicResource Loc.Detail.ChangeModVersionHint}"
-                                   Classes="secondary"
-                                   FontSize="12"
-                                   VerticalAlignment="Center" />
-                    </Grid>
+                    <!-- Поиск + фильтр версий MC -->
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="22,12">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+                            <TextBox Grid.Column="0"
+                                     MinHeight="38"
+                                     Padding="12,6"
+                                     FontSize="13.5"
+                                     Text="{Binding ModVersionSearchQuery}"
+                                     PlaceholderText="{DynamicResource Loc.Detail.SearchVersionPlaceholder}" />
+                            <CheckBox Grid.Column="1"
+                                      IsChecked="{Binding ShowAllMcVersionsForMod}"
+                                      Content="{DynamicResource Loc.Detail.ShowAllMcVersions}"
+                                      FontSize="13"
+                                      VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
 
-                    <Panel Grid.Row="2" MinHeight="180">
+                    <!-- Список версий -->
+                    <Panel Grid.Row="2" MinHeight="220">
                         <StackPanel IsVisible="{Binding IsLoadingModVersions}" Spacing="10" VerticalAlignment="Center" HorizontalAlignment="Center">
                             <ProgressBar IsIndeterminate="True" Width="220" Height="3" />
                             <TextBlock Text="{DynamicResource Loc.Catalog.LoadingVersions}" Classes="secondary" FontSize="13" HorizontalAlignment="Center" />
@@ -1487,7 +1874,8 @@
                         <StackPanel IsVisible="{Binding ModVersionModalError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                     VerticalAlignment="Center"
                                     HorizontalAlignment="Center"
-                                    MaxWidth="460">
+                                    MaxWidth="460"
+                                    Margin="22">
                             <TextBlock Text="{Binding ModVersionModalError}"
                                        FontSize="13.5"
                                        Foreground="{DynamicResource TextSecondary}"
@@ -1495,49 +1883,64 @@
                                        TextWrapping="Wrap" />
                         </StackPanel>
 
-                        <ScrollViewer IsVisible="{Binding !IsLoadingModVersions}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                            <ItemsControl ItemsSource="{Binding ModVersionOptions}">
+                        <ScrollViewer IsVisible="{Binding !IsLoadingModVersions}"
+                                      Margin="22,12,10,12"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding ModVersionOptions}" Padding="0,0,12,4">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:ModVersionSwitchOptionViewModel">
-                                        <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
+                                        <Border Classes="item-card" Padding="14,10" Margin="0,0,0,7" ToolTip.Tip="{Binding FileName}">
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                                 <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <StackPanel Orientation="Horizontal" Spacing="7">
                                                         <TextBlock Text="{Binding VersionNumber}"
                                                                    Classes="mono"
                                                                    FontSize="13.5"
                                                                    FontWeight="SemiBold"
                                                                    Foreground="{DynamicResource TextPrimary}"
-                                                                   TextTrimming="CharacterEllipsis" />
-                                                        <Border IsVisible="{Binding IsCurrent}"
-                                                                Background="{DynamicResource BgSurface}"
-                                                                BorderBrush="{DynamicResource StatusSuccess}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border IsVisible="{Binding IsPreRelease}"
+                                                                Background="{DynamicResource BgHover}"
+                                                                BorderBrush="{DynamicResource BorderHover}"
                                                                 BorderThickness="1"
                                                                 CornerRadius="4"
-                                                                Padding="6,1">
-                                                            <TextBlock Text="{DynamicResource Loc.Detail.CurrentVersionBadge}"
+                                                                Padding="6,1"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding ChannelBadge}"
                                                                        FontSize="11"
-                                                                       FontWeight="SemiBold"
-                                                                       Foreground="{DynamicResource StatusSuccess}" />
+                                                                       Foreground="{DynamicResource StatusWarning}" />
                                                         </Border>
                                                     </StackPanel>
-                                                    <TextBlock Text="{Binding FileName}"
+                                                    <TextBlock Text="{Binding MetaLine}"
                                                                Classes="mono"
-                                                               FontSize="11.5"
+                                                               FontSize="12"
                                                                Foreground="{DynamicResource TextSecondary}"
                                                                TextTrimming="CharacterEllipsis" />
-                                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                                        <TextBlock Text="{Binding GameVersionsSummary}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
-                                                        <TextBlock Text="{Binding DateLabel}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
-                                                        <TextBlock Text="{Binding SizeLabel}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
-                                                    </StackPanel>
                                                 </StackPanel>
 
+                                                <Border Grid.Column="1"
+                                                        IsVisible="{Binding IsCurrent}"
+                                                        Background="{DynamicResource BgHover}"
+                                                        BorderBrush="{DynamicResource StatusSuccess}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="10,5"
+                                                        VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <ctrl:LucideIcon Data="{StaticResource IconCheck}" Size="13" Foreground="{DynamicResource StatusSuccess}" />
+                                                        <TextBlock Text="{DynamicResource Loc.Detail.CurrentVersionBadge}"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource StatusSuccess}" />
+                                                    </StackPanel>
+                                                </Border>
+
                                                 <Button Grid.Column="1"
-                                                        Classes="primary"
                                                         IsVisible="{Binding CanInstall}"
                                                         IsEnabled="{Binding !$parent[UserControl].((vm:InstanceDetailViewModel)DataContext).IsApplyingModVersion}"
-                                                        MinHeight="34"
+                                                        MinHeight="32"
                                                         Padding="14,0"
                                                         FontSize="13"
                                                         VerticalAlignment="Center"
@@ -1547,7 +1950,7 @@
 
                                                 <Button Grid.Column="1"
                                                         IsVisible="{Binding IsBlockedDistribution}"
-                                                        MinHeight="34"
+                                                        MinHeight="32"
                                                         Padding="12,0"
                                                         FontSize="12.5"
                                                         VerticalAlignment="Center"
@@ -1562,9 +1965,18 @@
                         </ScrollViewer>
                     </Panel>
 
-                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
-                        <Button MinHeight="38" Padding="18,0" Command="{Binding CloseModVersionModalCommand}" Content="{DynamicResource Loc.Common.Close}" />
-                    </StackPanel>
+                    <!-- Футер -->
+                    <Border Grid.Row="3" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="22,12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding ModVersionsCountSummary}"
+                                       Classes="mono"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="1" MinHeight="36" Padding="18,0" Command="{Binding CloseModVersionModalCommand}" Content="{DynamicResource Loc.Common.Close}" />
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
         </Grid>

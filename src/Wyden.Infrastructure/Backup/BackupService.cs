@@ -265,6 +265,8 @@ public sealed class BackupService : IBackupService
 
         if (instance.LoaderType == ModLoaderType.Fabric && !string.IsNullOrWhiteSpace(instance.LoaderVersion))
             deps["fabric-loader"] = instance.LoaderVersion;
+        else if (instance.LoaderType == ModLoaderType.Quilt && !string.IsNullOrWhiteSpace(instance.LoaderVersion))
+            deps["quilt-loader"] = instance.LoaderVersion;
         else if (instance.LoaderType == ModLoaderType.NeoForge && !string.IsNullOrWhiteSpace(instance.LoaderVersion))
             deps["neoforge"] = instance.LoaderVersion;
         else if (instance.LoaderType == ModLoaderType.Forge && !string.IsNullOrWhiteSpace(instance.LoaderVersion))

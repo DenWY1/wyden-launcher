@@ -19,9 +19,11 @@ public interface IPlatformDialogService
     Task<string?> PickExecutableFileAsync(string title);
     Task<IReadOnlyList<string>> PickModJarFilesAsync(string title);
     Task<IReadOnlyList<string>> PickZipFilesAsync(string title);
+    Task<IReadOnlyList<string>> PickAnyFilesAsync(string title);
     Task<string?> PickModpackArchiveAsync(string title);
     Task<string?> SaveModpackArchiveAsync(string title, string suggestedFileName, bool asMrpack);
     void OpenFolderInExplorer(string path);
+    void RevealFileInExplorer(string filePath);
     void OpenUrlInBrowser(string url);
     Task CopyTextToClipboardAsync(string text);
     Task<bool> CopyImageToClipboardAsync(string imageFilePath);
@@ -187,6 +189,34 @@ public sealed class AvaloniaPlatformDialogService : IPlatformDialogService
             .ToList();
     }
 
+    public async Task<IReadOnlyList<string>> PickAnyFilesAsync(string title)
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
+            desktop.MainWindow is null)
+        {
+            return [];
+        }
+
+        var storage = desktop.MainWindow.StorageProvider;
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = true,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("All Files (*.*)")
+                {
+                    Patterns = ["*"]
+                }
+            ]
+        });
+
+        return files
+            .Select(f => f.Path.LocalPath)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .ToList();
+    }
+
     public async Task<string?> PickModpackArchiveAsync(string title)
     {
         if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop ||
@@ -248,6 +278,25 @@ public sealed class AvaloniaPlatformDialogService : IPlatformDialogService
         {
             UseShellExecute = true
         });
+    }
+
+    public void RevealFileInExplorer(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return;
+
+        if (File.Exists(filePath) || Directory.Exists(filePath))
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{filePath}\"")
+            {
+                UseShellExecute = true
+            });
+            return;
+        }
+
+        var dir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+            OpenFolderInExplorer(dir);
     }
 
     public void OpenUrlInBrowser(string url)

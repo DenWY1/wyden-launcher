@@ -16,6 +16,7 @@ public sealed class AssetPoolService : IAssetPoolService
     private readonly IPathService _pathService;
     private readonly IHttpClientFactoryService _httpFactory;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _poolLocks = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, PooledAssetInfo> _poolInfoCache = new(StringComparer.OrdinalIgnoreCase);
 
     public AssetPoolService(IPathService pathService, IHttpClientFactoryService httpFactory)
     {
@@ -34,18 +35,26 @@ public sealed class AssetPoolService : IAssetPoolService
     {
         Directory.CreateDirectory(_pathService.AssetPoolDirectory);
 
-        // Fast path: if SHA-512 is known and already cached in pool, verify and reuse immediately!
+        // Fast path: if SHA-512 is known and already cached in pool, reuse immediately!
         if (!string.IsNullOrWhiteSpace(expectedSha512) && expectedSha512.Length == 128)
         {
             var normalized512 = expectedSha512.ToLowerInvariant();
             var existingPoolPath = GetPoolPath(normalized512);
             if (File.Exists(existingPoolPath))
             {
+                if (_poolInfoCache.TryGetValue(normalized512, out var cachedInfo))
+                {
+                    progress?.Report(100);
+                    return cachedInfo;
+                }
+
                 var hashes = await Task.Run(() => HashingHelper.ComputeAllFileHashes(existingPoolPath), ct).ConfigureAwait(false);
                 if (string.Equals(hashes.Sha512, normalized512, StringComparison.OrdinalIgnoreCase))
                 {
+                    var info = new PooledAssetInfo(existingPoolPath, hashes.Sha512, hashes.Sha1, hashes.Murmur2, hashes.SizeBytes);
+                    _poolInfoCache[normalized512] = info;
                     progress?.Report(100);
-                    return new PooledAssetInfo(existingPoolPath, hashes.Sha512, hashes.Sha1, hashes.Murmur2, hashes.SizeBytes);
+                    return info;
                 }
             }
         }
@@ -73,7 +82,9 @@ public sealed class AssetPoolService : IAssetPoolService
             }
 
             var poolPath = await PromoteTempToPoolAsync(tempPath, hashes.Sha512, ct).ConfigureAwait(false);
-            return new PooledAssetInfo(poolPath, hashes.Sha512, hashes.Sha1, hashes.Murmur2, hashes.SizeBytes);
+            var pooledInfo = new PooledAssetInfo(poolPath, hashes.Sha512, hashes.Sha1, hashes.Murmur2, hashes.SizeBytes);
+            _poolInfoCache[hashes.Sha512.ToLowerInvariant()] = pooledInfo;
+            return pooledInfo;
         }
         finally
         {
@@ -111,6 +122,21 @@ public sealed class AssetPoolService : IAssetPoolService
         }
 
         return new PooledAssetInfo(poolPath, hashes.Sha512, hashes.Sha1, hashes.Murmur2, hashes.SizeBytes);
+    }
+
+    public string? TryGetPoolFilePath(string sha512)
+    {
+        if (string.IsNullOrWhiteSpace(sha512) || sha512.Length != 128)
+            return null;
+
+        for (var i = 0; i < sha512.Length; i++)
+        {
+            if (!Uri.IsHexDigit(sha512[i]))
+                return null;
+        }
+
+        var poolPath = GetPoolPath(sha512.ToLowerInvariant());
+        return File.Exists(poolPath) ? poolPath : null;
     }
 
     private async Task<string> PromoteTempToPoolAsync(string tempPath, string sha512, CancellationToken ct)
@@ -155,6 +181,13 @@ public sealed class AssetPoolService : IAssetPoolService
                 client.DefaultRequestHeaders.Accept.Clear();
                 if (extraHeaders is not null && extraHeaders.ContainsKey("User-Agent"))
                     client.DefaultRequestHeaders.UserAgent.Clear();
+
+                // Accelerate throttled CDNs (such as cdn.modrinth.com) via parallel HTTP Range chunks when supported
+                if (attempt == 1 && await TryDownloadChunkedAsync(client, sanitizedUrl, destinationTempPath, extraHeaders, progress, ct).ConfigureAwait(false))
+                {
+                    progress?.Report(100);
+                    return;
+                }
 
                 using var resp = await SendDownloadRequestAsync(client, sanitizedUrl, extraHeaders, includeApiKey: true, ct).ConfigureAwait(false);
                 HttpResponseMessage activeResp = resp;
@@ -250,6 +283,129 @@ public sealed class AssetPoolService : IAssetPoolService
         }
 
         return SendAndDisposeRequestAsync(client, req, ct);
+    }
+
+    private static async Task<bool> TryDownloadChunkedAsync(
+        HttpClient client,
+        string url,
+        string destinationTempPath,
+        IReadOnlyDictionary<string, string>? extraHeaders,
+        IProgress<double>? progress,
+        CancellationToken ct)
+    {
+        // Multi-stream HTTP Range download is most effective for >= 384 KB files on CDNs that throttle per-stream speed
+        const long minChunkedSize = 384 * 1024;
+        const int chunkCount = 4;
+
+        long totalLength;
+        try
+        {
+            using var headReq = BuildRequest(HttpMethod.Head, url, extraHeaders, includeApiKey: true);
+            using var headResp = await client.SendAsync(headReq, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!headResp.IsSuccessStatusCode)
+                return false;
+
+            var acceptsBytes = headResp.Headers.AcceptRanges.Any(r => string.Equals(r, "bytes", StringComparison.OrdinalIgnoreCase));
+            var contentLength = headResp.Content.Headers.ContentLength;
+            if (!acceptsBytes || !contentLength.HasValue || contentLength.Value < minChunkedSize)
+                return false;
+
+            totalLength = contentLength.Value;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+
+        try
+        {
+            var chunkSize = (totalLength + chunkCount - 1) / chunkCount;
+            var ranges = new List<(long Start, long End)>(chunkCount);
+            for (var i = 0; i < chunkCount; i++)
+            {
+                var start = i * chunkSize;
+                if (start >= totalLength)
+                    break;
+                var end = Math.Min(totalLength - 1, start + chunkSize - 1);
+                ranges.Add((start, end));
+            }
+
+            if (ranges.Count < 2)
+                return false;
+
+            long totalReceived = 0;
+            using var handle = File.OpenHandle(destinationTempPath, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous, preallocationSize: totalLength);
+
+            var tasks = ranges.Select(async range =>
+            {
+                using var req = BuildRequest(HttpMethod.Get, url, extraHeaders, includeApiKey: true);
+                req.Headers.Range = new RangeHeaderValue(range.Start, range.End);
+                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                if (resp.StatusCode != HttpStatusCode.PartialContent)
+                    throw new IOException($"Server returned HTTP {(int)resp.StatusCode} instead of 206 Partial Content.");
+
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                var buffer = new byte[65536];
+                var writeOffset = range.Start;
+                var expectedBytes = range.End - range.Start + 1;
+                long written = 0;
+
+                int read;
+                while ((read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), writeOffset, ct).ConfigureAwait(false);
+                    writeOffset += read;
+                    written += read;
+                    var nowTotal = Interlocked.Add(ref totalReceived, read);
+                    progress?.Report(Math.Clamp(nowTotal * 100.0 / totalLength, 0, 100));
+                }
+
+                if (written != expectedBytes)
+                    throw new IOException($"Incomplete range chunk: expected {expectedBytes} bytes, got {written}.");
+            }).ToArray();
+
+            await Task.WhenAll(tasks).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            try { if (File.Exists(destinationTempPath)) File.Delete(destinationTempPath); } catch { /* ignore */ }
+            return false;
+        }
+    }
+
+    private static HttpRequestMessage BuildRequest(
+        HttpMethod method,
+        string url,
+        IReadOnlyDictionary<string, string>? extraHeaders,
+        bool includeApiKey)
+    {
+        var req = new HttpRequestMessage(method, url);
+        req.Headers.TryAddWithoutValidation("Accept", "*/*");
+
+        if (extraHeaders is not null)
+        {
+            foreach (var (k, v) in extraHeaders)
+            {
+                if (!includeApiKey && k.Equals("x-api-key", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                if (k.Equals("User-Agent", StringComparison.OrdinalIgnoreCase))
+                    req.Headers.Remove("User-Agent");
+
+                req.Headers.TryAddWithoutValidation(k, v);
+            }
+        }
+
+        return req;
     }
 
     private static async Task<HttpResponseMessage> SendAndDisposeRequestAsync(

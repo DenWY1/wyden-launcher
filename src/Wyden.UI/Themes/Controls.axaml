@@ -212,6 +212,26 @@
             </Style>
         </Style>
 
+        <!-- Кликабельный селектор версии мода / ресурспака / шейдера / датапака (светлая плоская подложка без тёмных провалов) -->
+        <Style Selector="^.version-pill">
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="{DynamicResource BgHover}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderHover}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+            <Style Selector="^:pointerover /template/ Border#PART_Border">
+                <Setter Property="Background" Value="{DynamicResource BgHover}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+            </Style>
+            <Style Selector="^:pressed /template/ Border#PART_Border">
+                <Setter Property="Background" Value="{DynamicResource BgCard}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+            </Style>
+        </Style>
+
         <!-- Кнопка удаления / опасное действие -->
         <Style Selector="^.danger-ghost">
             <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
