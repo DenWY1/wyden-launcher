@@ -29,6 +29,6 @@ dotnet run --project src/Wyden.UI/Wyden.UI.csproj
 4. **Secrets:** Never commit API keys, tokens, or `Directory.Build.secrets.props`.
 5. **License:** All contributions to this repository are licensed under **GNU GPL-3.0** (see [LICENSE](LICENSE)).
 
-## Security & Code Signing
+## Security
 
-If you discover a security vulnerability, please avoid posting exploit details publicly in an issue and contact the maintainer privately. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for release signing rules.
+If you discover a security vulnerability, please avoid posting exploit details publicly in an issue and contact the maintainer privately.

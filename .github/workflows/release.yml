@@ -76,88 +76,15 @@ jobs:
             -Mode "${{ steps.meta.outputs.mode }}" `
             -RequireInnoSetup
 
-      - name: Upload unsigned release build artifacts
-        id: upload_unsigned
+      - name: Upload workflow build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: wyden-${{ steps.meta.outputs.version }}-win-x64-unsigned
+          name: wyden-${{ steps.meta.outputs.version }}-win-x64
           path: |
             installer/output/WydenSetup-*-x64.exe
             installer/output/Wyden-*-win-x64.zip
             installer/output/SHA256SUMS.txt
             installer/output/latest.json
-
-      - name: Check SignPath.io configuration
-        id: signpath_check
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-        run: |
-          $enabled = (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORGANIZATION_ID))
-          echo "enabled=$($enabled.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          if ($enabled) {
-            Write-Host "[SignPath] Signing enabled for this release."
-          } else {
-            Write-Host "[SignPath] SIGNPATH_API_TOKEN / SIGNPATH_ORGANIZATION_ID not configured — publishing unsigned release."
-          }
-
-      - name: Upload unsigned installer for SignPath.io
-        id: upload_installer_for_signing
-        if: steps.signpath_check.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: wyden-${{ steps.meta.outputs.version }}-installer-unsigned
-          path: installer/output/WydenSetup-*-x64.exe
-
-      - name: Submit signing request to SignPath.io
-        if: steps.signpath_check.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'wyden-launcher' }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG || 'installer' }}
-          github-artifact-id: ${{ steps.upload_installer_for_signing.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: ${{ github.workspace }}/installer/signed
-
-      - name: Verify signed installer and refresh checksums & manifest
-        if: steps.signpath_check.outputs.enabled == 'true'
-        shell: pwsh
-        run: |
-          $signedExe = Get-ChildItem -Path "${{ github.workspace }}/installer/signed" -Filter "WydenSetup-*-x64.exe" -Recurse | Select-Object -First 1
-          if ($null -eq $signedExe) {
-            throw "Signed installer not found in installer/signed."
-          }
-
-          $sig = Get-AuthenticodeSignature -FilePath $signedExe.FullName
-          Write-Host "[SignPath] Signature status: $($sig.Status) | Signer: $($sig.SignerCertificate.Subject)"
-          if ($sig.Status -ne 'Valid') {
-            throw "Signed installer Authenticode verification failed: $($sig.Status) ($($sig.StatusMessage))"
-          }
-
-          $targetExe = Join-Path "${{ github.workspace }}/installer/output" $signedExe.Name
-          Copy-Item -Path $signedExe.FullName -Destination $targetExe -Force
-
-          $zipFile = Get-ChildItem -Path "${{ github.workspace }}/installer/output" -Filter "Wyden-*-win-x64.zip" | Select-Object -First 1
-          $exeHash = (Get-FileHash -Path $targetExe -Algorithm SHA256).Hash.ToLowerInvariant()
-          $exeSize = (Get-Item $targetExe).Length
-          $zipHash = (Get-FileHash -Path $zipFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-
-          Set-Content -Path "${{ github.workspace }}/installer/output/SHA256SUMS.txt" -Value @(
-            "$zipHash  $($zipFile.Name)",
-            "$exeHash  $($signedExe.Name)"
-          ) -Encoding UTF8
-
-          $manifestPath = "${{ github.workspace }}/installer/output/latest.json"
-          if (Test-Path $manifestPath) {
-            $manifest = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-            $manifest.installerSha256 = $exeHash
-            $manifest.installerSizeBytes = $exeSize
-            $manifest | ConvertTo-Json -Depth 4 | Set-Content -Path $manifestPath -Encoding UTF8
-          }
 
       - name: Upload GitHub Release assets
         uses: softprops/action-gh-release@v2
