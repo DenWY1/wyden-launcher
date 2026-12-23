@@ -48,4 +48,3 @@ Wyden Launcher integrates with third-party public APIs and displays ecosystem ma
 
 - **Minecraft** is a trademark of Mojang Synergies AB. Wyden Launcher is an independent project and is not affiliated with, endorsed by, or associated with Mojang AB or Microsoft Corporation.
 - **Modrinth**, **CurseForge** (Overwolf), **Fabric**, **Quilt**, **Minecraft Forge**, **NeoForge**, **PaperMC**, **PurpurMC**, **Eclipse Temurin (Adoptium)**, **Ely.by**, and **Discord** are trademarks or projects of their respective owners.
-- Official release binaries signed via SignPath Foundation carry the attribution: *Free code signing provided by SignPath.io, certificate by SignPath Foundation.*
