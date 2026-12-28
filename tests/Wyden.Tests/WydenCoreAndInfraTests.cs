@@ -62,9 +62,9 @@ public sealed class SecretProtectorTests
     }
 
     [Fact]
-    public void UnprotectsLegacyV0EncryptedPayloadSeamlessly()
+    public void UnprotectsLegacyV0EncryptedPayload()
     {
-        // Encrypt using legacy v0 salt bytes to verify seamless upgrade compatibility
+        // Encrypt using legacy v0 salt bytes to verify upgrade compatibility
         byte[] legacySalt =
         [
             0x44, 0x6C, 0x61, 0x75, 0x6E, 0x63, 0x68, 0x65, 0x72, 0x2E,
@@ -456,6 +456,95 @@ public sealed class SettingsSyncOptionsMergeTests : IDisposable
         Assert.Equal("key.keyboard.w", profile.MasterOptions["key_key.forward"]);
     }
 
+    [Fact]
+    public async Task NormalizesLanguageCaseAndAoForPre16AndPre111Versions()
+    {
+        var pathService = new TempPathService(_tempRoot);
+        var syncService = new SettingsSyncService(pathService, new StubSettingsStore());
+
+        var profile = new SyncProfile
+        {
+            EnabledCategories = SyncCategories.ControlsAndAudio | SyncCategories.GraphicsAndUi,
+            MasterOptions = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["lang"] = "ru_ru",
+                ["ao"] = "2",
+                ["key_key.forward"] = "key.keyboard.w"
+            }
+        };
+
+        var inst142 = new Instance { Id = "legacy-142", Name = "Vanilla 1.4.2", FolderName = "v142", MinecraftVersion = "1.4.2", SyncSettingsEnabled = true };
+        await syncService.ApplyToInstanceAsync(inst142, profile);
+        var opt142 = Path.Combine(pathService.GetInstanceGameDirectory(inst142.EffectiveFolderKey), "options.txt");
+        var map142 = (await File.ReadAllLinesAsync(opt142))
+            .Where(l => l.Contains(':'))
+            .ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
+
+        Assert.Equal("ru_RU", map142["lang"]);
+        Assert.Equal("true", map142["ao"]);
+        Assert.False(map142.ContainsKey("key_key.forward"));
+
+        // Pulling back from 1.4.2 must keep canonical lowercase lang and numeric ao in MasterOptions
+        await syncService.PullFromInstanceAsync(inst142, profile);
+        Assert.Equal("ru_ru", profile.MasterOptions["lang"]);
+        Assert.Equal("2", profile.MasterOptions["ao"]);
+
+        // 1.5.2 uses integer ao (0/1/2) but still requires xx_YY lang
+        var inst152 = new Instance { Id = "legacy-152", Name = "Vanilla 1.5.2", FolderName = "v152", MinecraftVersion = "1.5.2", SyncSettingsEnabled = true };
+        await syncService.ApplyToInstanceAsync(inst152, profile);
+        var opt152 = Path.Combine(pathService.GetInstanceGameDirectory(inst152.EffectiveFolderKey), "options.txt");
+        var map152 = (await File.ReadAllLinesAsync(opt152))
+            .Where(l => l.Contains(':'))
+            .ToDictionary(l => l[..l.IndexOf(':')], l => l[(l.IndexOf(':') + 1)..]);
+
+        Assert.Equal("ru_RU", map152["lang"]);
+        Assert.Equal("2", map152["ao"]);
+
+        Assert.True(SettingsSyncService.IsLegacyLwjgl2Version("b1.7.3"));
+        Assert.True(SettingsSyncService.IsPre111Version("1.10.2"));
+        Assert.False(SettingsSyncService.IsPre111Version("1.11"));
+        Assert.False(SettingsSyncService.IsPre111Version("26.2"));
+    }
+
+    [Fact]
+    public void SanitizesPre16OptionsLanguageAgainstClientJar()
+    {
+        var gameDir = Path.Combine(_tempRoot, "pre16-game");
+        Directory.CreateDirectory(gameDir);
+        var jarPath = Path.Combine(_tempRoot, "1.5.2.jar");
+        using (var zip = ZipFile.Open(jarPath, ZipArchiveMode.Create))
+        {
+            zip.CreateEntry("lang/en_US.lang");
+            zip.CreateEntry("lang/ru_RU.lang");
+        }
+
+        // Case 1: lowercase ru_ru -> ru_RU
+        var optionsPath = Path.Combine(gameDir, "options.txt");
+        File.WriteAllLines(optionsPath, ["fov:0.5", "lang:ru_ru", "clouds:true"]);
+        var fix1 = Wyden.Infrastructure.Minecraft.VanillaGameLauncher.SanitizePre16OptionsLanguage(gameDir, jarPath);
+        Assert.NotNull(fix1);
+        Assert.Equal(("ru_ru", "ru_RU"), fix1.Value);
+        Assert.Contains("lang:ru_RU", File.ReadAllLines(optionsPath));
+
+        // Case 2: already valid ru_RU -> no-op
+        var fix2 = Wyden.Infrastructure.Minecraft.VanillaGameLauncher.SanitizePre16OptionsLanguage(gameDir, jarPath);
+        Assert.Null(fix2);
+
+        // Case 3: unsupported modern language code -> fallback to en_US
+        File.WriteAllLines(optionsPath, ["lang:tok"]);
+        var fix3 = Wyden.Infrastructure.Minecraft.VanillaGameLauncher.SanitizePre16OptionsLanguage(gameDir, jarPath);
+        Assert.NotNull(fix3);
+        Assert.Equal(("tok", "en_US"), fix3.Value);
+        Assert.Contains("lang:en_US", File.ReadAllLines(optionsPath));
+
+        // Version comparison sanity for legacy releases & old snapshots
+        Assert.False(Wyden.Infrastructure.Minecraft.VanillaGameLauncher.IsVersionAtLeast("1.5.2", 1, 6));
+        Assert.False(Wyden.Infrastructure.Minecraft.VanillaGameLauncher.IsVersionAtLeast("b1.7.3", 1, 6));
+        Assert.True(Wyden.Infrastructure.Minecraft.VanillaGameLauncher.IsVersionAtLeast("1.6.4", 1, 6));
+        Assert.False(Wyden.Infrastructure.Minecraft.VanillaGameLauncher.IsVersionAtLeast("13w36a", 1, 20));
+        Assert.True(Wyden.Infrastructure.Minecraft.VanillaGameLauncher.IsVersionAtLeast("24w14a", 1, 20));
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempRoot, recursive: true); } catch { /* ignore */ }
@@ -513,7 +602,7 @@ public sealed class OfflineCrashAnalyzerTests
                 "Unrecognized VM option 'UseConcMarkSweepGC'\nError: Could not create the Java Virtual Machine.");
             Assert.Equal("invalid_jvm_args", jvmReport.RuleId);
 
-            // Regression: "[Render thread/INFO]: OptiFine not detected." + ClientShutdownWatchdog must NOT falsely blame OptiFine!
+            // Regression: "OptiFine not detected" + ClientShutdownWatchdog must not blame OptiFine.
             var watchdogReport = await analyzer.AnalyzeAsync(
                 string.Empty,
                 -8,
@@ -807,6 +896,7 @@ public sealed class WindowsRecycleBinTests
         }
         finally
         {
+            TryPurgeTestItemFromRecycleBin(instanceDir);
             try { if (Directory.Exists(parent)) Directory.Delete(parent, recursive: true); } catch { /* ignore */ }
         }
     }
@@ -855,8 +945,63 @@ public sealed class WindowsRecycleBinTests
                 try { if (!orphanProc.HasExited) orphanProc.Kill(entireProcessTree: true); } catch { /* ignore */ }
                 orphanProc.Dispose();
             }
+            TryPurgeTestItemFromRecycleBin(instanceDir);
             try { if (Directory.Exists(parent)) Directory.Delete(parent, recursive: true); } catch { /* ignore */ }
         }
+    }
+
+    private static void TryPurgeTestItemFromRecycleBin(string originalPath)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        try
+        {
+            var fullOriginal = Path.GetFullPath(originalPath);
+            var root = Path.GetPathRoot(fullOriginal);
+            var sid = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(sid))
+                return;
+
+            var userBin = Path.Combine(root, "$Recycle.Bin", sid);
+            if (!Directory.Exists(userBin))
+                return;
+
+            foreach (var metaFile in Directory.EnumerateFiles(userBin, "$I*"))
+            {
+                byte[] bytes;
+                try { bytes = File.ReadAllBytes(metaFile); }
+                catch { continue; }
+
+                if (bytes.Length < 28)
+                    continue;
+
+                // Match original path in UTF-16LE metadata (case-insensitive)
+                var text = System.Text.Encoding.Unicode.GetString(bytes, 24, bytes.Length - 24).TrimEnd('\0');
+                if (!text.Contains(fullOriginal, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var suffix = Path.GetFileName(metaFile)[2..];
+                var dataPath = Path.Combine(userBin, "$R" + suffix);
+                try
+                {
+                    if (Directory.Exists(dataPath))
+                    {
+                        foreach (var f in Directory.EnumerateFiles(dataPath, "*", SearchOption.AllDirectories))
+                            try { File.SetAttributes(f, FileAttributes.Normal); } catch { }
+                        Directory.Delete(dataPath, recursive: true);
+                    }
+                    else if (File.Exists(dataPath))
+                    {
+                        File.SetAttributes(dataPath, FileAttributes.Normal);
+                        File.Delete(dataPath);
+                    }
+                    File.Delete(metaFile);
+                }
+                catch { /* best-effort cleanup */ }
+            }
+        }
+        catch { /* ignore */ }
     }
 }
 
@@ -1510,7 +1655,7 @@ public sealed class LocalServerHostServiceTests
             await svc.WriteTextFileAsync(cfg, "config/notes.txt", "hello wyden");
             Assert.Equal("hello wyden", await svc.ReadTextFileAsync(cfg, "config/notes.txt"));
 
-            // Listing populates RelativePath cleanly
+            // Listing populates RelativePath
             var cfgEntries = await svc.ListFilesAsync(cfg, "config");
             var notesEntry = Assert.Single(cfgEntries);
             Assert.Equal("config/notes.txt", notesEntry.RelativePath);
@@ -1578,6 +1723,42 @@ public sealed class LocalServerHostServiceTests
         {
             try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
             try { if (Directory.Exists(hostUploadDir)) Directory.Delete(hostUploadDir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task CreatesWorldBackupWhileRegionFileIsOpenForReadWrite()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-srvhost-livebak-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var svc = CreateHostService(paths);
+            var cfg = new LocalHostedServerConfig { Id = "srv-bak", Name = "LiveBak", FolderName = "LiveBak" };
+            var dir = svc.GetServerDirectory(cfg);
+            var regionDir = Path.Combine(dir, "world", "dimensions", "minecraft", "overworld", "region");
+            Directory.CreateDirectory(regionDir);
+
+            var mcaPath = Path.Combine(regionDir, "r.-1.-1.mca");
+            var lockPath = Path.Combine(dir, "world", "session.lock");
+            await File.WriteAllBytesAsync(mcaPath, [1, 2, 3, 4, 5, 6, 7, 8]);
+            await File.WriteAllTextAsync(lockPath, "lock");
+
+            // Simulate running JVM: exclusive session.lock + ReadWrite/ShareReadWrite region file
+            using var sessionLock = new FileStream(lockPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            using var openMca = new FileStream(mcaPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+
+            var backup = await svc.CreateWorldBackupAsync(cfg);
+            Assert.True(File.Exists(backup.FullPath));
+            Assert.True(backup.SizeBytes > 0);
+
+            using var zip = ZipFile.OpenRead(backup.FullPath);
+            Assert.Contains(zip.Entries, e => e.FullName.EndsWith("r.-1.-1.mca", StringComparison.OrdinalIgnoreCase));
+            Assert.DoesNotContain(zip.Entries, e => e.FullName.EndsWith("session.lock", StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
         }
     }
 
@@ -1884,6 +2065,213 @@ public sealed class JavaVersionAndAdoptiumParsingTests
     }
 
     [Fact]
+    public void ParsesAzulZuluWinX64AndSkips32BitPackages()
+    {
+        const string listJson = """
+        [
+          { "package_uuid": "uuid-32", "name": "zulu21.54.201-ca-jre21.0.13.1-win_i686.zip" },
+          { "package_uuid": "uuid-64", "name": "zulu21.54.201-ca-jre21.0.13.1-win_x64.zip" }
+        ]
+        """;
+
+        var uuid = AdoptiumJavaManager.TryParseAzulPackageUuid(listJson);
+        Assert.Equal("uuid-64", uuid);
+
+        const string detailJson = """
+        {
+          "name": "zulu21.54.201-ca-jre21.0.13.1-win_x64.zip",
+          "download_url": "https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jre21.0.13.1-win_x64.zip",
+          "sha256_hash": "888995f73829abcdef0123456789abcdef0123456789abcdef0123456789abcd",
+          "size": 49123456
+        }
+        """;
+
+        var detail = AdoptiumJavaManager.TryParseAzulPackageDetailJson(detailJson, 21);
+        Assert.NotNull(detail);
+        Assert.Equal("https://cdn.azul.com/zulu/bin/zulu21.54.201-ca-jre21.0.13.1-win_x64.zip", detail!.Value.Url);
+        Assert.Equal("888995f73829abcdef0123456789abcdef0123456789abcdef0123456789abcd", detail.Value.Sha256);
+        Assert.Equal(49123456, detail.Value.Size);
+        Assert.Equal("zulu21.54.201-ca-jre21.0.13.1-win_x64", detail.Value.ReleaseName);
+    }
+
+    [Theory]
+    [InlineData(4096, 2048)]
+    [InlineData(8192, 6144)]
+    [InlineData(16384, 14336)]
+    [InlineData(24576, 20480)]
+    [InlineData(32768, 28672)]
+    [InlineData(49152, 45056)]
+    [InlineData(65536, 61440)]
+    [InlineData(131072, 126976)]
+    public void SystemMemoryHelperComputesSafeMaxRamForDifferentPcSizes(int totalRamMb, int expectedMaxMb)
+    {
+        Assert.Equal(expectedMaxMb, Wyden.Core.Helpers.SystemMemoryHelper.ComputeMaxAllocatableRamMb(totalRamMb));
+    }
+
+    [Theory]
+    [InlineData(16050, 16384)]
+    [InlineData(14336, 14336)]
+    [InlineData(32068, 32768)]
+    [InlineData(48330, 49152)]
+    [InlineData(64600, 65536)]
+    public void SystemMemoryHelperNormalizesMinorHardwareCarveOuts(int rawMb, int expectedMb)
+    {
+        Assert.Equal(expectedMb, Wyden.Core.Helpers.SystemMemoryHelper.NormalizeDetectedTotalRamMb(rawMb));
+    }
+
+    [Fact]
+    public void LocalArchiveIconExtractorExtractsFabricForgeQuiltAndResourcePackIcons()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-icon-extract-{Guid.NewGuid():N}");
+        var cacheDir = Path.Combine(root, "cache");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var fakePng = new byte[128];
+            fakePng[0] = 0x89; fakePng[1] = 0x50; fakePng[2] = 0x4E; fakePng[3] = 0x47;
+
+            // Manual Fabric mod with size-map icon object
+            var fabricJar = Path.Combine(root, "manual-fabric.jar");
+            using (var zip = System.IO.Compression.ZipFile.Open(fabricJar, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var sw = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open()))
+                    sw.Write("""{"id":"my_fabric","name":"Manual Fabric","icon":{"32":"assets/my_fabric/small.png","128":"assets/my_fabric/Large.png"}}""");
+                using (var s = zip.CreateEntry("assets/my_fabric/large.png").Open())
+                    s.Write(fakePng);
+            }
+
+            var fabricIcon = Wyden.Infrastructure.Mods.LocalArchiveIconExtractor.TryExtractIconToCache(fabricJar, cacheDir, out var fabricName);
+            Assert.NotNull(fabricIcon);
+            Assert.True(File.Exists(fabricIcon));
+            Assert.Equal("Manual Fabric", fabricName);
+
+            // Manual Forge mod with logoFile in mods.toml (without leading path)
+            var forgeJar = Path.Combine(root, "manual-forge.jar");
+            using (var zip = System.IO.Compression.ZipFile.Open(forgeJar, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var sw = new StreamWriter(zip.CreateEntry("META-INF/mods.toml").Open()))
+                    sw.Write("[[mods]]\nmodId=\"coolmod\"\nlogoFile=\"cool_logo.png\"\n");
+                using (var s = zip.CreateEntry("assets/coolmod/cool_logo.png").Open())
+                    s.Write(fakePng);
+            }
+
+            var forgeIcon = Wyden.Infrastructure.Mods.LocalArchiveIconExtractor.TryExtractIconToCache(forgeJar, cacheDir);
+            Assert.NotNull(forgeIcon);
+            Assert.True(File.Exists(forgeIcon));
+
+            // Manual Quilt mod with quilt.mod.json
+            var quiltJar = Path.Combine(root, "manual-quilt.jar");
+            using (var zip = System.IO.Compression.ZipFile.Open(quiltJar, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var sw = new StreamWriter(zip.CreateEntry("quilt.mod.json").Open()))
+                    sw.Write("""{"quilt_loader":{"id":"my_quilt","metadata":{"name":"Manual Quilt","icon":"icon.png"}}}""");
+                using (var s = zip.CreateEntry("icon.png").Open())
+                    s.Write(fakePng);
+            }
+
+            var quiltIcon = Wyden.Infrastructure.Mods.LocalArchiveIconExtractor.TryExtractIconToCache(quiltJar, cacheDir, out var quiltName);
+            Assert.NotNull(quiltIcon);
+            Assert.Equal("Manual Quilt", quiltName);
+
+            // Manual Resource Pack .zip with pack.png
+            var packZip = Path.Combine(root, "custom-pack.zip");
+            using (var zip = System.IO.Compression.ZipFile.Open(packZip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var s = zip.CreateEntry("pack.png").Open())
+                    s.Write(fakePng);
+            }
+
+            var packIcon = Wyden.Infrastructure.Mods.LocalArchiveIconExtractor.TryExtractIconToCache(packZip, cacheDir);
+            Assert.NotNull(packIcon);
+            Assert.True(File.Exists(packIcon));
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task DownloadManagerMultiPartRangeDownloadsLargeFileAndVerifiesSha256()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-dl-mp-{Guid.NewGuid():N}");
+        try
+        {
+            var payload = new byte[9 * 1024 * 1024 + 137];
+            new Random(42).NextBytes(payload);
+            var expectedSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)).ToLowerInvariant();
+
+            var rangeRequests = 0;
+            var handler = new RangeMockHttpMessageHandler(payload, () => Interlocked.Increment(ref rangeRequests));
+            var http = new CustomHandlerHttpClientFactory(handler);
+            var paths = new TempPathService(root);
+            var settings = new JsonSettingsStore(paths);
+            await settings.LoadAsync();
+
+            var dest = Path.Combine(root, "zulu-21.zip");
+            var dm = new Wyden.Infrastructure.Downloads.DownloadManager(http, settings, paths);
+            await dm.DownloadFileAsync(new DownloadTaskItem
+            {
+                Title = "Large Java ZIP",
+                Url = "https://cdn.example.test/zulu-21.zip",
+                DestinationPath = dest,
+                ExpectedSha256 = expectedSha256,
+                TotalBytes = payload.Length
+            });
+
+            Assert.True(File.Exists(dest));
+            Assert.True(rangeRequests >= 5, $"Expected probe + >=4 range segments, got {rangeRequests}");
+            var downloaded = await File.ReadAllBytesAsync(dest);
+            Assert.Equal(payload.Length, downloaded.Length);
+            Assert.Equal(expectedSha256, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(downloaded)).ToLowerInvariant());
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    private sealed class RangeMockHttpMessageHandler(byte[] payload, Action onRangeRequest) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var range = request.Headers.Range?.Ranges.FirstOrDefault();
+            if (range?.From is long from && range.To is long to)
+            {
+                onRangeRequest();
+                var clampedEnd = Math.Min(to, payload.Length - 1);
+                var len = (int)(clampedEnd - from + 1);
+                var slice = new byte[len];
+                Buffer.BlockCopy(payload, (int)from, slice, 0, len);
+                var resp = new HttpResponseMessage(System.Net.HttpStatusCode.PartialContent)
+                {
+                    RequestMessage = request,
+                    Content = new ByteArrayContent(slice)
+                };
+                resp.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, clampedEnd, payload.Length);
+                resp.Content.Headers.ContentLength = len;
+                return Task.FromResult(resp);
+            }
+
+            var full = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new ByteArrayContent(payload)
+            };
+            full.Content.Headers.ContentLength = payload.Length;
+            return Task.FromResult(full);
+        }
+    }
+
+    private sealed class CustomHandlerHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactoryService
+    {
+        public HttpClient CreateClient(string? clientName = null) => new(handler, disposeHandler: false);
+        public void ApplyProxySettings(ProxySettings settings) { }
+        public Task<ProxyTestResult> TestConnectivityAsync(ProxySettings settings, CancellationToken ct = default) =>
+            Task.FromResult(new ProxyTestResult(true, 1, "OK"));
+    }
+
+    [Fact]
     public void ParsesPaperFillV3ProjectVersionsAndLatestBuild()
     {
         const string projectJson = """
@@ -2161,6 +2549,215 @@ public sealed class JavaVersionAndAdoptiumParsingTests
             Assert.False(File.Exists(Path.Combine(dir, "mods", "sodium-fabric.jar")));
             Assert.True(File.Exists(Path.Combine(dir, "mods", "sodium-fabric.jar.disabled")));
             Assert.Equal("auto", cfg.JavaProfile);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public void SemanticVersionComparerHandlesFourPartVersions()
+    {
+        Assert.True(SemanticVersionComparer.Compare("26.1.0.45", "26.1.0.12") > 0);
+        Assert.True(SemanticVersionComparer.Compare("1.21.4.2", "1.21.4.1") > 0);
+        Assert.Equal(0, SemanticVersionComparer.Compare("1.21.4.0", "1.21.4"));
+    }
+
+    [Fact]
+    public void ModUpgradeConflictResolverHandlesTomlCommentsSpacedPredicatesAndLatestLoader()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-toml-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var jarPath = Path.Combine(root, "sample-forge.jar");
+            using (var zip = System.IO.Compression.ZipFile.Open(jarPath, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using var sw = new StreamWriter(zip.CreateEntry("META-INF/mods.toml").Open());
+                sw.Write("""
+                [[mods]] # header comment
+                modId="samplemod"
+                version="${file.jarVersion}"
+                [[dependencies.samplemod]] # optional dep
+                modId="minecraft"
+                mandatory=true
+                versionRange="[1.21,1.22)"
+                """);
+            }
+
+            var parsed = ModUpgradeConflictResolver.TryReadModJarConstraints(jarPath, ModLoaderType.Forge);
+            Assert.NotNull(parsed);
+            Assert.Equal("samplemod", parsed!.ModId);
+            Assert.Equal(string.Empty, parsed.Version);
+            Assert.True(parsed.Depends.ContainsKey("minecraft"));
+
+            Assert.True(ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate("1.21.1", [">= 1.21"]));
+            Assert.True(ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate("1.21.1", ["1.20.4 || 1.21.1"]));
+            Assert.False(ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate("1.20.1", ["1.20.4 || 1.21.1"]));
+
+            var fabricMod = new ModUpgradeConflictResolver.FabricJarConstraints(
+                "testmod",
+                "1.0.0",
+                new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["fabricloader"] = [">=0.16.0"],
+                    ["minecraft"] = ["1.21.1"]
+                },
+                new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase));
+
+            var violations = ModUpgradeConflictResolver.ValidateModSet([fabricMod], "1.21.1", ModLoaderType.Fabric, "latest");
+            Assert.Empty(violations);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task LocalServerHostServiceUnescapesPropertiesAndRejectsLevelNameTraversal()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-srv-props-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var http = new StubHttpClientFactoryService();
+            var host = new LocalServerHostService(paths, http, null!, null!, null!);
+
+            var cfg = new LocalHostedServerConfig
+            {
+                Id = "srv-props-1",
+                Name = "PropsServer",
+                FolderName = "PropsServer",
+                Core = LocalServerCoreType.Paper,
+                MinecraftVersion = "1.21.4"
+            };
+            var dir = host.GetServerDirectory(cfg);
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(
+                Path.Combine(dir, "server.properties"),
+                "motd=Hello\\: World\\=Test\nlevel-name=..\\..\\outside\n",
+                Encoding.UTF8);
+
+            var props = await host.ReadServerPropertiesAsync(cfg);
+            Assert.Equal("Hello: World=Test", props["motd"]);
+
+            // Even if ..\..\outside exists outside the server root, traversal level-name must fall back to "world"
+            // and never back up files from outside the server directory.
+            var outsideDir = Path.Combine(root, "outside");
+            Directory.CreateDirectory(outsideDir);
+            await File.WriteAllTextAsync(Path.Combine(outsideDir, "secret.txt"), "do-not-backup", Encoding.UTF8);
+
+            var ex = await Assert.ThrowsAsync<DirectoryNotFoundException>(() => host.CreateWorldBackupAsync(cfg));
+            Assert.Contains("world", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task SkinModServiceHandlesCommentsTrailingCommasAndNonStringLoadList()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-csl-json-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var cslDir = Path.Combine(root, "CustomSkinLoader");
+            Directory.CreateDirectory(cslDir);
+            var configPath = Path.Combine(cslDir, "CustomSkinLoader.json");
+            await File.WriteAllTextAsync(configPath, """
+            {
+              // user comment
+              "enable": true,
+              "loadlist": [
+                { "name": "LegacyObj", "type": "MojangAPI" },
+                "Mojang",
+              ],
+            }
+            """, Encoding.UTF8);
+
+            SkinModService.UpdateCustomSkinLoaderConfigForElyBy(configPath);
+
+            var updated = await File.ReadAllTextAsync(configPath, Encoding.UTF8);
+            Assert.Contains("ElyByAPI", updated, StringComparison.Ordinal);
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
+    public async Task InstanceSnapshotServiceRejectsTraversalAndPreservesSingleDbRow()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"wyden-snap-sec-{Guid.NewGuid():N}");
+        try
+        {
+            var paths = new TempPathService(root);
+            var db = new SqliteLauncherDatabase(paths);
+            await db.InitializeAsync();
+            var instRepo = new SqliteInstanceRepository(db);
+            var modRepo = new SqliteModRepository(db);
+            var fileLink = new WindowsFileLinkService();
+            var manifest = new InstanceManifestService(paths, modRepo);
+            var pool = new AssetPoolService(paths, new StubHttpClientFactoryService());
+            var svc = new Wyden.Infrastructure.Backup.InstanceSnapshotService(paths, modRepo, instRepo, manifest, pool, fileLink);
+
+            var inst = new Instance
+            {
+                Id = "inst-snap-1",
+                Name = "SnapTest",
+                FolderName = "SnapTest",
+                MinecraftVersion = "1.21.1",
+                LoaderType = ModLoaderType.Fabric
+            };
+            await instRepo.UpsertInstanceAsync(inst);
+            var modsDir = paths.GetInstanceModsDirectory(inst.EffectiveFolderKey);
+            Directory.CreateDirectory(modsDir);
+            var modPath = Path.Combine(modsDir, "alpha.jar");
+            await File.WriteAllBytesAsync(modPath, [0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            var existingRowId = Guid.NewGuid().ToString("N");
+            await modRepo.UpsertAsync(new ModItem
+            {
+                Id = existingRowId,
+                InstanceId = inst.Id,
+                FileName = "alpha.jar",
+                IsEnabled = true,
+                DisplayName = "Alpha",
+                ContentType = ModContentType.Mod
+            });
+
+            var snap = await svc.CreateSnapshotAsync(inst, "Clean");
+            File.Move(modPath, modPath + ".disabled", overwrite: true);
+            await modRepo.UpdateFileAndEnabledAsync(inst.Id, "alpha.jar", "alpha.jar.disabled", false);
+
+            var restore = await svc.RestoreSnapshotAsync(inst, snap.Id);
+            Assert.Equal(1, restore.RestoredModsCount);
+
+            var rows = await modRepo.GetByInstanceAsync(inst.Id);
+            Assert.Single(rows);
+            Assert.Equal("alpha.jar", rows[0].FileName);
+            Assert.Equal(existingRowId, rows[0].Id);
+
+            // Tampered snapshot entry with path traversal must fail
+            var badId = "bad_snap_01";
+            var snapsDir = Path.Combine(paths.GetInstanceDirectory(inst.EffectiveFolderKey), ".wyden-snapshots");
+            Directory.CreateDirectory(snapsDir);
+            await File.WriteAllTextAsync(Path.Combine(snapsDir, $"{badId}.json"), """
+            {
+              "id": "bad_snap_01",
+              "instanceId": "inst-snap-1",
+              "name": "Bad",
+              "minecraftVersion": "1.21.1",
+              "loaderType": 1,
+              "mods": [ { "fileName": "../outside.txt", "isEnabled": true, "sha512": "abc" } ]
+            }
+            """, Encoding.UTF8);
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => svc.RestoreSnapshotAsync(inst, badId));
         }
         finally
         {

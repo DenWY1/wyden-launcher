@@ -10,7 +10,6 @@
                       VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="32,24,32,28" Spacing="22" MaxWidth="920" MinWidth="680" HorizontalAlignment="Left">
 
-                <!-- Верхняя шапка + чётко выровненный по левому краю ряд провайдеров входа -->
                 <StackPanel Spacing="14">
                     <StackPanel Spacing="4">
                         <TextBlock Classes="page-title" Text="{DynamicResource Loc.Accounts.Title}" />
@@ -18,7 +17,6 @@
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" Spacing="10">
-                        <!-- Настоящий 4-квадратный логотип Microsoft -->
                         <Button Classes="primary"
                                 MinHeight="42"
                                 Padding="16,0"
@@ -34,7 +32,6 @@
                             </StackPanel>
                         </Button>
 
-                        <!-- Официальный зелёный геометрический логотип Ely.by -->
                         <Button MinHeight="42"
                                 Padding="16,0"
                                 Command="{Binding OpenElyByModalCommand}">
@@ -51,7 +48,6 @@
                             </StackPanel>
                         </Button>
 
-                        <!-- Оффлайн -->
                         <Button MinHeight="42"
                                 Padding="16,0"
                                 Command="{Binding OpenOfflineModalCommand}">
@@ -68,7 +64,6 @@
                            Foreground="{DynamicResource StatusSuccess}"
                            FontSize="14" />
 
-                <!-- Чистый неблочный список профилей с тонкими разделителями -->
                 <StackPanel Spacing="0">
                     <Border BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="0,0,0,1"
@@ -87,7 +82,6 @@
                                         BorderThickness="0,0,0,1"
                                         Padding="8,14">
                                     <Grid ColumnDefinitions="Auto,*,140,140" ColumnSpacing="14">
-                                        <!-- Портрет скина -->
                                         <Border Grid.Column="0"
                                                 Width="48"
                                                 Height="48"
@@ -102,7 +96,6 @@
                                                    RenderOptions.BitmapInterpolationMode="None" />
                                         </Border>
 
-                                        <!-- Ник и UUID -->
                                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                                             <StackPanel Orientation="Horizontal" Spacing="10">
                                                 <TextBlock Text="{Binding Username}"
@@ -119,12 +112,10 @@
                                                        Foreground="{DynamicResource TextSecondary}" />
                                         </StackPanel>
 
-                                        <!-- Провайдер -->
                                         <Border Grid.Column="2" Classes="tag" HorizontalAlignment="Left" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding ProviderLabel}" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
                                         </Border>
 
-                                        <!-- Действия -->
                                         <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <Button MinHeight="38"
                                                     Padding="14,0"
@@ -153,7 +144,6 @@
             </StackPanel>
         </ScrollViewer>
 
-        <!-- Модалка создания Оффлайн-профиля -->
         <Grid IsVisible="{Binding IsOfflineModalOpen}">
             <Border Background="{DynamicResource BgBase}" Opacity="0.86" />
             <Border Classes="surface-card" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" CornerRadius="14">
@@ -183,6 +173,5 @@
             </Border>
         </Grid>
 
-        <!-- Account sign-in dialogs are handled by the global AccountsOverlay -->
     </Grid>
 </UserControl>

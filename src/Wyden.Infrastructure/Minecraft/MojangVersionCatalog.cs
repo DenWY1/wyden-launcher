@@ -4,9 +4,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Minecraft;
 
-/// <summary>
-/// Клиент официального каталога версий Mojang (piston-meta.mojang.com) с дисковым кэшированием и проверкой SHA-1.
-/// </summary>
 public sealed class MojangVersionCatalog : IMinecraftVersionCatalog
 {
     private const string ManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -93,7 +90,7 @@ public sealed class MojangVersionCatalog : IMinecraftVersionCatalog
         var versionDir = Path.Combine(_pathService.VersionsDirectory, versionId);
         var jsonPath = Path.Combine(versionDir, $"{versionId}.json");
 
-        // Fast-path: immutable Mojang version metadata already cached locally — avoid network manifest check on launch
+        // Use cached Mojang version metadata when present.
         if (File.Exists(jsonPath))
         {
             try
@@ -112,7 +109,7 @@ public sealed class MojangVersionCatalog : IMinecraftVersionCatalog
             }
             catch
             {
-                // Corrupted local JSON — fall through and re-download cleanly from Mojang
+                // Corrupt local JSON; re-download from Mojang.
             }
         }
 

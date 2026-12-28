@@ -18,7 +18,6 @@
                 CornerRadius="14">
             <Grid RowDefinitions="Auto,Auto,*,Auto">
 
-                <!-- Шапка с иконкой сервера, адресом, онлайном и пингом -->
                 <Border Grid.Row="0"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,0,0,1"
@@ -81,7 +80,6 @@
                     </Grid>
                 </Border>
 
-                <!-- Подзаголовок секции выбора сборки -->
                 <TextBlock Grid.Row="1"
                            Margin="22,14,22,8"
                            Text="{DynamicResource Loc.Showcase.JoinChooseInstance}"
@@ -89,7 +87,6 @@
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextSecondary}" />
 
-                <!-- Список сборок (только выбор сборки, без выбора голой версии) -->
                 <ScrollViewer Grid.Row="2"
                               Margin="22,0,22,14"
                               MaxHeight="320"
@@ -158,7 +155,6 @@
                     </Grid>
                 </ScrollViewer>
 
-                <!-- Футер запуска на сервер -->
                 <Border Grid.Row="3"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"

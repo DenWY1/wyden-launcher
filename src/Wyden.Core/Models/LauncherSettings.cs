@@ -77,6 +77,7 @@ public sealed class LauncherSettings
     public bool CompactPlayInSidebar { get; set; }
     public bool EnableWindowBlur { get; set; } = true;
     public bool EnableAnimations { get; set; } = true;
+    public bool LowMemorySoftwareRender { get; set; }
     public CompanionDisplayMode CompanionMode { get; set; } = CompanionDisplayMode.Always;
     public bool SeasonalEffectsEnabled { get; set; } = true;
     public InstanceViewMode InstancesViewMode { get; set; } = InstanceViewMode.CompactGrid;
@@ -116,6 +117,7 @@ public sealed class LauncherSettings
     public bool HasSeededDefaultServers { get; set; }
     public string? LastSelectedInstanceId { get; set; }
     public string? CustomMicrosoftClientId { get; set; }
+    public List<string> SkinModPromptDismissedKeys { get; set; } = [];
     public bool UseCustomCurseForgeApiKey { get; set; }
     public string? EncryptedCurseForgeApiKeyBase64 { get; set; }
     public bool DiscordRpcEnabled { get; set; } = true;
@@ -123,7 +125,7 @@ public sealed class LauncherSettings
     public string? DiscordRpcApplicationId { get; set; }
     public AiAssistantSettings AiAssistant { get; set; } = new();
 
-    // Developer Mode & Local Server Hosting (Fork.gg / Pterodactyl-style local panel)
+    // Developer Mode & local server panel
     public bool DeveloperModeEnabled { get; set; }
     public bool DevEnableLocalServerHost { get; set; } = true;
     public bool DevEnableSocialPrototype { get; set; } = true;

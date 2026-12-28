@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Wyden.Core.Interfaces;
@@ -5,15 +6,14 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Catalog;
 
-/// <summary>
-/// Клиент Modrinth API v2 (поиск, версии, зависимости, батч-поиск проектов,
-/// SHA-512 идентификация локальных файлов и проверка обновлений).
-/// </summary>
 public sealed class ModrinthCatalogProvider : IModPlatformClient
 {
     private const string ApiBase = "https://api.modrinth.com/v2";
+    private const int MaxCachedSearches = 48;
+    private static readonly TimeSpan SearchCacheTtl = TimeSpan.FromSeconds(90);
 
     private readonly IHttpClientFactoryService _httpFactory;
+    private readonly ConcurrentDictionary<string, (DateTimeOffset ExpiresAt, ModSearchResult Result)> _searchCache = new(StringComparer.Ordinal);
 
     public ModrinthCatalogProvider(IHttpClientFactoryService httpFactory)
     {
@@ -87,8 +87,13 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         sb.Append("&offset=").Append(Math.Max(0, query.Offset));
         sb.Append("&limit=").Append(Math.Clamp(query.Limit, 1, 100));
 
+        var requestUrl = sb.ToString();
+        var now = DateTimeOffset.UtcNow;
+        if (_searchCache.TryGetValue(requestUrl, out var cached) && cached.ExpiresAt > now)
+            return cached.Result;
+
         using var client = _httpFactory.CreateClient("Wyden-Modrinth");
-        using var resp = await client.GetAsync(sb.ToString(), ct).ConfigureAwait(false);
+        using var resp = await client.GetAsync(requestUrl, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
 
         var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -140,7 +145,17 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
             }
         }
 
-        return new ModSearchResult(hits, totalHits);
+        var searchResult = new ModSearchResult(hits, totalHits);
+        if (_searchCache.Count >= MaxCachedSearches)
+        {
+            var expiredKeys = _searchCache.Where(kv => kv.Value.ExpiresAt <= now).Select(kv => kv.Key).ToList();
+            foreach (var k in expiredKeys)
+                _searchCache.TryRemove(k, out _);
+            if (_searchCache.Count >= MaxCachedSearches)
+                _searchCache.Clear();
+        }
+        _searchCache[requestUrl] = (now.Add(SearchCacheTtl), searchResult);
+        return searchResult;
     }
 
     public async Task<ModSearchHit?> GetProjectAsync(string projectId, CancellationToken ct = default)
@@ -280,6 +295,32 @@ public sealed class ModrinthCatalogProvider : IModPlatformClient
         using var doc = JsonDocument.Parse(json);
         var pid = GetStr(doc.RootElement, "project_id") ?? string.Empty;
         return ParseVersionElement(doc.RootElement, pid);
+    }
+
+    public async Task<ModVersionFile?> LookupVersionBySha1Async(string? sha1, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(sha1))
+            return null;
+
+        try
+        {
+            using var client = _httpFactory.CreateClient("Wyden-Modrinth");
+            using var resp = await client.GetAsync(
+                $"{ApiBase}/version_file/{Uri.EscapeDataString(sha1.Trim())}?algorithm=sha1",
+                ct).ConfigureAwait(false);
+
+            if (!resp.IsSuccessStatusCode)
+                return null;
+
+            var json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var pid = GetStr(doc.RootElement, "project_id") ?? string.Empty;
+            return ParseVersionElement(doc.RootElement, pid);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public async Task<IReadOnlyDictionary<string, ModVersionFile>> LookupVersionsBySha512Async(

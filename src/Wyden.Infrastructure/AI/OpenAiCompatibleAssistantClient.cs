@@ -8,10 +8,6 @@ using Wyden.Infrastructure.Catalog;
 
 namespace Wyden.Infrastructure.AI;
 
-/// <summary>
-/// Optional OpenAI-compatible client (Ollama, LM Studio, or external API; disabled by default).
-/// Sanitizes auth tokens and local user paths before crash analysis and verifies mod suggestions against Modrinth API v2.
-/// </summary>
 public sealed class OpenAiCompatibleAssistantClient : IAiAssistantClient
 {
     private static readonly Regex AccessTokenRegex = new(@"(--accessToken\s+)\S+|(Bearer\s+)[A-Za-z0-9\-_\.=]+", RegexOptions.IgnoreCase | RegexOptions.Compiled);
@@ -105,7 +101,7 @@ public sealed class OpenAiCompatibleAssistantClient : IAiAssistantClient
                 []);
         }
 
-        // Verify EVERY AI suggestion concurrently against live Modrinth API v2!
+        // Verify suggestions against Modrinth API v2.
         var verified = new List<AiModRecommendationItem>();
         var unmatched = new List<string>();
         var seenProjectIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -131,7 +127,7 @@ public sealed class OpenAiCompatibleAssistantClient : IAiAssistantClient
                 var best = PickBestHit(search.Hits, s.Name, queryText);
                 if (best is null && !string.IsNullOrWhiteSpace(minecraftVersion))
                 {
-                    // Retry without exact MC version filter only if needed? No — keep version compatibility strict so user can install immediately!
+                    // Keep Minecraft version filtering strict so suggested mods are installable.
                     return (Suggestion: s, Hit: (ModSearchHit?)null);
                 }
 

@@ -9,10 +9,6 @@ using Wyden.UI.Rendering;
 
 namespace Wyden.UI.Controls;
 
-/// <summary>
-/// Переиспользуемый нативный 3D-контрол персонажа Minecraft (используется и в Режиме 2 главной, и в «Скины и плащи»).
-/// Прозрачный фон — персонаж стоит прямо на пространстве экрана без рамок и карточек под ним.
-/// </summary>
 public sealed class MinecraftCharacter3DControl : Control
 {
     public static readonly StyledProperty<PixelTexture?> SkinTextureProperty =
@@ -42,15 +38,24 @@ public sealed class MinecraftCharacter3DControl : Control
     public static readonly StyledProperty<bool> ShowPedestalProperty =
         AvaloniaProperty.Register<MinecraftCharacter3DControl, bool>(nameof(ShowPedestal), false);
 
+    public static readonly StyledProperty<bool> EnableAnimationsProperty =
+        AvaloniaProperty.Register<MinecraftCharacter3DControl, bool>(nameof(EnableAnimations), true);
+
     private static readonly PixelTexture FallbackSkin = BuiltInMinecraftTextures.CreateSteveSkin();
 
-    private static readonly TimeSpan ActiveFrameInterval = TimeSpan.FromMilliseconds(16);
-    private static readonly TimeSpan IdleFrameInterval = TimeSpan.FromMilliseconds(42);
+    private static readonly TimeSpan FastActiveInterval = TimeSpan.FromMilliseconds(16);
+    private static readonly TimeSpan LowPowerActiveInterval = TimeSpan.FromMilliseconds(33);
+    private static readonly TimeSpan FastIdleInterval = TimeSpan.FromMilliseconds(75);
+    private static readonly TimeSpan LowPowerIdleInterval = TimeSpan.FromMilliseconds(130);
 
     private readonly MinecraftCharacterRenderer _renderer = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private DispatcherTimer? _animationTimer;
     private bool _isActivePacing;
+    private bool _lowPowerMode = Program.IsSoftwareRenderActive || Environment.ProcessorCount <= 2;
+    private int _renderedFrameCount;
+    private double _ewmaRenderMs;
+    private int _slowFrameStreak;
 
     private bool _isDragging;
     private Point _lastPointer;
@@ -134,6 +139,55 @@ public sealed class MinecraftCharacter3DControl : Control
         set => SetValue(ShowPedestalProperty, value);
     }
 
+    public bool EnableAnimations
+    {
+        get => GetValue(EnableAnimationsProperty);
+        set => SetValue(EnableAnimationsProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsWalkingProperty ||
+            change.Property == AutoRotateProperty ||
+            change.Property == EnableAnimationsProperty ||
+            change.Property == IsVisibleProperty)
+        {
+            UpdateTimerState();
+        }
+    }
+
+    private bool NeedsActivePacing() =>
+        _isDragging || IsWalking || AutoRotate || MathF.Abs(_angularVelocityYaw) > 0.04f;
+
+    private bool ShouldRunTimer() =>
+        IsVisible && (NeedsActivePacing() || EnableAnimations);
+
+    private TimeSpan ResolveInterval(bool active) =>
+        active
+            ? (_lowPowerMode ? LowPowerActiveInterval : FastActiveInterval)
+            : (_lowPowerMode ? LowPowerIdleInterval : FastIdleInterval);
+
+    private void UpdateTimerState()
+    {
+        if (_animationTimer is null)
+            return;
+
+        if (!ShouldRunTimer())
+        {
+            if (_animationTimer.IsEnabled)
+                _animationTimer.Stop();
+            return;
+        }
+
+        _isActivePacing = NeedsActivePacing();
+        var desired = ResolveInterval(_isActivePacing);
+        if (_animationTimer.Interval != desired)
+            _animationTimer.Interval = desired;
+        if (!_animationTimer.IsEnabled)
+            _animationTimer.Start();
+    }
+
     public void ResetCamera()
     {
         _yawDegrees = -22f;
@@ -142,6 +196,8 @@ public sealed class MinecraftCharacter3DControl : Control
         _angularVelocityYaw = 0f;
         InvalidateVisual();
     }
+
+    private Window? _attachedWindow;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -152,13 +208,24 @@ public sealed class MinecraftCharacter3DControl : Control
             _zoomInitialized = true;
         }
 
-        _isActivePacing = IsWalking || AutoRotate;
-        _animationTimer = new DispatcherTimer(_isActivePacing ? ActiveFrameInterval : IdleFrameInterval, DispatcherPriority.Render, OnAnimationTick);
-        _animationTimer.Start();
+        _attachedWindow = TopLevel.GetTopLevel(this) as Window;
+        if (_attachedWindow is not null)
+            _attachedWindow.PropertyChanged += OnAttachedWindowPropertyChanged;
+
+        _isActivePacing = NeedsActivePacing();
+        _animationTimer = new DispatcherTimer(ResolveInterval(_isActivePacing), DispatcherPriority.Render, OnAnimationTick);
+        if (ShouldRunTimer())
+            _animationTimer.Start();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        if (_attachedWindow is not null)
+        {
+            _attachedWindow.PropertyChanged -= OnAttachedWindowPropertyChanged;
+            _attachedWindow = null;
+        }
+
         if (_animationTimer is not null)
         {
             _animationTimer.Stop();
@@ -170,32 +237,68 @@ public sealed class MinecraftCharacter3DControl : Control
         base.OnDetachedFromVisualTree(e);
     }
 
+    private void OnAttachedWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty)
+        {
+            if (_attachedWindow is { WindowState: WindowState.Minimized } or { IsVisible: false })
+            {
+                _animationTimer?.Stop();
+                _renderer.Dispose(returnToPool: false);
+            }
+            else if (ShouldRunTimer() && _animationTimer is { IsEnabled: false })
+            {
+                _animationTimer.Start();
+                InvalidateVisual();
+            }
+        }
+    }
+
     private void OnAnimationTick(object? sender, EventArgs e)
     {
         if (!IsVisible || !IsEffectivelyVisible || Bounds.Width < 16 || Bounds.Height < 16)
             return;
 
-        if (TopLevel.GetTopLevel(this) is Window win && win.WindowState == WindowState.Minimized)
-            return;
+        if (_attachedWindow is { } win)
+        {
+            if (win.WindowState == WindowState.Minimized || !win.IsVisible)
+            {
+                _animationTimer?.Stop();
+                _renderer.Dispose(returnToPool: false);
+                return;
+            }
+
+            if (!win.IsActive && !NeedsActivePacing())
+                return;
+        }
 
         if (!_isDragging)
         {
             if (MathF.Abs(_angularVelocityYaw) > 0.04f)
             {
                 _yawDegrees += _angularVelocityYaw;
-                _angularVelocityYaw *= 0.90f;
+                _angularVelocityYaw *= _lowPowerMode ? 0.84f : 0.90f;
             }
             else if (AutoRotate)
             {
-                _yawDegrees += 0.35f;
+                _yawDegrees += _lowPowerMode ? 0.65f : 0.35f;
             }
         }
 
-        var needsActive = _isDragging || IsWalking || AutoRotate || MathF.Abs(_angularVelocityYaw) > 0.04f;
-        if (needsActive != _isActivePacing && _animationTimer is not null)
+        if (!ShouldRunTimer())
+        {
+            _animationTimer?.Stop();
+            InvalidateVisual();
+            return;
+        }
+
+        var needsActive = NeedsActivePacing();
+        var desiredInterval = ResolveInterval(needsActive);
+        if (needsActive != _isActivePacing || (_animationTimer is not null && _animationTimer.Interval != desiredInterval))
         {
             _isActivePacing = needsActive;
-            _animationTimer.Interval = needsActive ? ActiveFrameInterval : IdleFrameInterval;
+            if (_animationTimer is not null)
+                _animationTimer.Interval = desiredInterval;
         }
 
         InvalidateVisual();
@@ -217,11 +320,7 @@ public sealed class MinecraftCharacter3DControl : Control
 
         _isDragging = true;
         _angularVelocityYaw = 0f;
-        if (!_isActivePacing && _animationTimer is not null)
-        {
-            _isActivePacing = true;
-            _animationTimer.Interval = ActiveFrameInterval;
-        }
+        UpdateTimerState();
         _lastPointer = e.GetPosition(this);
         e.Pointer.Capture(this);
         e.Handled = true;
@@ -255,6 +354,8 @@ public sealed class MinecraftCharacter3DControl : Control
 
         _isDragging = false;
         e.Pointer.Capture(null);
+        UpdateTimerState();
+        InvalidateVisual();
         e.Handled = true;
     }
 
@@ -262,6 +363,8 @@ public sealed class MinecraftCharacter3DControl : Control
     {
         base.OnPointerCaptureLost(e);
         _isDragging = false;
+        UpdateTimerState();
+        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -284,19 +387,21 @@ public sealed class MinecraftCharacter3DControl : Control
 
         // Render ONLY a tight portrait viewport around the character at exact physical DPI pixels
         // snapped to integer device coordinates. This eliminates subpixel Mitchell blur in windowed mode
-        // AND prevents any horizontal stretching in fullscreen!
+        // and prevents horizontal stretching in fullscreen.
         var dpi = Math.Clamp(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0, 1.0, 2.0);
         var boxH = h;
         var boxW = Math.Min(w, Math.Max(300.0, h * 0.72));
         var centerXDip = w * CenterXFraction;
         var rawLeft = Math.Clamp(centerXDip - boxW * 0.5, 0.0, Math.Max(0.0, w - boxW));
 
-        // Snap destination rect to exact physical device pixels (0.0 subpixel offset!)
+        // Snap destination rect to physical pixels.
         var physLeft = Math.Round(rawLeft * dpi);
         var physW = Math.Max(64.0, Math.Round(boxW * dpi));
         var physH = Math.Max(64.0, Math.Round(boxH * dpi));
 
-        const double maxDim = 1160.0;
+        var isMoving = NeedsActivePacing();
+        var useSsaa = !(_lowPowerMode && isMoving);
+        var maxDim = (_lowPowerMode && isMoving) ? 460.0 : 760.0;
         var uniformScale = Math.Min(1.0, Math.Min(maxDim / physW, maxDim / physH));
 
         var pw = Math.Max(64, (int)Math.Round(physW * uniformScale));
@@ -310,6 +415,7 @@ public sealed class MinecraftCharacter3DControl : Control
         var localCenterX = (float)Math.Clamp((centerXDip - snappedLeft) / snappedW, 0.15, 0.85);
 
         var skin = SkinTexture ?? FallbackSkin;
+        var renderStart = Stopwatch.GetTimestamp();
         var bmp = _renderer.Render(
             pw,
             ph,
@@ -319,16 +425,38 @@ public sealed class MinecraftCharacter3DControl : Control
             _yawDegrees,
             _pitchDegrees,
             _zoom,
-            (float)_clock.Elapsed.TotalSeconds,
+            (EnableAnimations || IsWalking) ? (float)_clock.Elapsed.TotalSeconds : 0.4f,
             IsWalking,
             localCenterX,
             (float)CenterYFraction,
-            ShowPedestal);
+            ShowPedestal,
+            useSupersampling: useSsaa);
+
+        // Skip initial JIT warmup frames before evaluating CPU speed; only drop SSAA during active motion on slow CPUs
+        _renderedFrameCount++;
+        if (_renderedFrameCount > 5 && !_lowPowerMode)
+        {
+            var elapsedMs = Stopwatch.GetElapsedTime(renderStart).TotalMilliseconds;
+            _ewmaRenderMs = _ewmaRenderMs <= 0.01 ? elapsedMs : (_ewmaRenderMs * 0.75 + elapsedMs * 0.25);
+            if (_ewmaRenderMs > 18.0)
+            {
+                _slowFrameStreak++;
+                if (_slowFrameStreak >= 4)
+                {
+                    _lowPowerMode = true;
+                    UpdateTimerState();
+                }
+            }
+            else
+            {
+                _slowFrameStreak = 0;
+            }
+        }
 
         var destRect = new Rect(snappedLeft, 0, snappedW, snappedH);
-        // When 1:1 physical pixel match (windowed & 1080p), None performs a bit-exact zero-blur blit
-        // while internal 2x SSAA handles silky anti-aliased edges!
-        var interp = uniformScale >= 0.999 ? BitmapInterpolationMode.None : BitmapInterpolationMode.HighQuality;
+        // Use bit-exact None at 1:1 and clean bilinear (LowQuality) when downscaled to prevent
+        // Skia Mitchell bicubic negative-lobe ringing speckles on sharp transparent overlay edges.
+        var interp = uniformScale >= 0.999 ? BitmapInterpolationMode.None : BitmapInterpolationMode.LowQuality;
         using (context.PushRenderOptions(new RenderOptions { BitmapInterpolationMode = interp }))
         {
             context.DrawImage(bmp, new Rect(0, 0, pw, ph), destRect);

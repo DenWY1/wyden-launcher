@@ -4,10 +4,6 @@ using System.Text;
 
 namespace Wyden.UI.Services;
 
-/// <summary>
-/// Thread-safe rotating file logger and global crash handler for the Wyden Launcher process.
-/// Writes diagnostic records to logs/launcher.log so beta testers can attach logs to bug reports.
-/// </summary>
 public static class LauncherDiagnostics
 {
     private const long MaxLogBytes = 1024 * 1024; // 1 MB rotation threshold

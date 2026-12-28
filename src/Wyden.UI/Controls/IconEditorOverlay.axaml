@@ -19,7 +19,6 @@
                 CornerRadius="14">
             <Grid RowDefinitions="Auto,*,Auto">
 
-                <!-- Шапка -->
                 <Border Grid.Row="0"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,0,0,1"
@@ -43,10 +42,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Тело: слева превью + действия, справа вкладки (Блоки / Предметы / Из модов) -->
                 <Grid Grid.Row="1" ColumnDefinitions="236,*">
 
-                    <!-- Левая панель превью -->
                     <Border Grid.Column="0"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="0,0,1,0"
@@ -73,7 +70,6 @@
                                        TextTrimming="CharacterEllipsis"
                                        MaxWidth="190" />
 
-                            <!-- Масштабы в списке / плитке / панели -->
                             <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" Margin="0,2,0,0">
                                 <Border Width="40" Height="40" CornerRadius="8" ClipToBounds="True" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1">
                                     <Image Source="{Binding PreviewImage}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
@@ -110,10 +106,8 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Правая область: вкладки + поиск + прокручиваемая сетка -->
                     <Grid Grid.Column="1" RowDefinitions="Auto,*">
 
-                        <!-- Вкладки + строка поиска -->
                         <Border Grid.Row="0"
                                 BorderBrush="{DynamicResource BorderDefault}"
                                 BorderThickness="0,0,0,1"
@@ -166,13 +160,11 @@
                             </Grid>
                         </Border>
 
-                        <!-- Прокручиваемое содержимое выбранной вкладки -->
                         <ScrollViewer Grid.Row="1"
                                       HorizontalScrollBarVisibility="Disabled"
                                       VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="20,16,16,20" Spacing="16">
 
-                                <!-- Цвет фона (для блоков и предметов Minecraft) -->
                                 <StackPanel Spacing="8" IsVisible="{Binding ShowBackgroundPicker}">
                                     <TextBlock Text="{DynamicResource Loc.IconEditor.Background}"
                                                FontSize="13"
@@ -205,7 +197,6 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <!-- Вкладка 0: Изометрические блоки Minecraft из client.jar -->
                                 <StackPanel Spacing="10" IsVisible="{Binding IsTabBlocks}">
                                     <TextBlock Text="{DynamicResource Loc.IconEditor.BlocksHeader}"
                                                FontSize="13"
@@ -239,7 +230,6 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <!-- Вкладка 1: Пиксель-арт предметы Minecraft 16×16 из client.jar -->
                                 <StackPanel Spacing="10" IsVisible="{Binding IsTabItems}">
                                     <TextBlock Text="{DynamicResource Loc.IconEditor.ItemsHeader}"
                                                FontSize="13"
@@ -273,7 +263,6 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <!-- Вкладка 2: Иконки установленных модов (Modrinth / CurseForge / .jar) -->
                                 <StackPanel Spacing="12" IsVisible="{Binding IsTabModIcons}">
                                     <TextBlock Text="{DynamicResource Loc.IconEditor.ModsHeader}"
                                                FontSize="13"
@@ -357,18 +346,18 @@
                     </Grid>
                 </Grid>
 
-                <!-- Футер -->
                 <Border Grid.Row="2"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"
                         Padding="24,14">
-                    <Grid ColumnDefinitions="*,Auto">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <TextBlock Grid.Column="0"
                                    Classes="secondary"
-                                   FontSize="13"
+                                   FontSize="12.5"
                                    Text="{DynamicResource Loc.IconEditor.FormatsHint}"
+                                   TextWrapping="Wrap"
                                    VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                             <Button MinHeight="40" Command="{Binding CloseCommand}" Content="{DynamicResource Loc.Common.Cancel}" />
                             <Button Classes="primary" MinHeight="40" Padding="22,0" Command="{Binding SaveCommand}" Content="{DynamicResource Loc.Common.Save}" />
                         </StackPanel>

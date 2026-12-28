@@ -11,7 +11,7 @@
     <!-- Common -->
     <sys:String x:Key="Loc.Common.All">Все</sys:String>
     <sys:String x:Key="Loc.Common.Back">Назад</sys:String>
-    <sys:String x:Key="Loc.Common.Browse">Обзор...</sys:String>
+    <sys:String x:Key="Loc.Common.Browse">Обзор</sys:String>
     <sys:String x:Key="Loc.Common.Cancel">Отмена</sys:String>
     <sys:String x:Key="Loc.Common.Close">Закрыть</sys:String>
     <sys:String x:Key="Loc.Common.Create">Создать</sys:String>
@@ -36,7 +36,7 @@
     <sys:String x:Key="Loc.Nav.Screenshots">Скриншоты</sys:String>
     <sys:String x:Key="Loc.Nav.Downloads">Загрузки и консоль</sys:String>
     <sys:String x:Key="Loc.Nav.Settings">Настройки</sys:String>
-    <sys:String x:Key="Loc.Nav.ServerHost">Хостинг серверов</sys:String>
+    <sys:String x:Key="Loc.Nav.ServerHost">Локальные серверы</sys:String>
 
     <!-- Account Block & Modal -->
     <sys:String x:Key="Loc.Account.Offline">Оффлайн</sys:String>
@@ -53,7 +53,7 @@
     <sys:String x:Key="Loc.Accounts.ActiveBadge">Активен</sys:String>
     <sys:String x:Key="Loc.Accounts.SelectAction">Выбрать</sys:String>
     <sys:String x:Key="Loc.Accounts.NewOfflineTitle">Новый оффлайн-профиль</sys:String>
-    <sys:String x:Key="Loc.Accounts.NicknamePrompt">Введите ник игрока (3–16 символов). UUID v3 сгенерируется автоматически.</sys:String>
+    <sys:String x:Key="Loc.Accounts.NicknamePrompt">Введите ник игрока (3-16 символов). UUID v3 сгенерируется автоматически.</sys:String>
     <sys:String x:Key="Loc.Accounts.MicrosoftStubBody">Откройте ссылку в браузере и введите код подтверждения ниже. После входа лаунчер автоматически завершит авторизацию.</sys:String>
     <sys:String x:Key="Loc.Accounts.MsCopyCode">Копировать код</sys:String>
     <sys:String x:Key="Loc.Accounts.MsCodeCopied">Скопировано</sys:String>
@@ -127,7 +127,7 @@
     <sys:String x:Key="Loc.Instances.ColLastPlayed">Запуск</sys:String>
     <sys:String x:Key="Loc.Instances.ColPlaytime">Время</sys:String>
     <sys:String x:Key="Loc.Instances.ColActions">Действия</sys:String>
-    <sys:String x:Key="Loc.Instances.CreateIconBtn">Иконка...</sys:String>
+    <sys:String x:Key="Loc.Instances.CreateIconBtn">Иконка</sys:String>
     <sys:String x:Key="Loc.Instances.CreateRandomIcon">Случайная</sys:String>
     <sys:String x:Key="Loc.Instances.CreateFileIcon">Файл</sys:String>
     <sys:String x:Key="Loc.Instances.PlatformHeader">Платформа</sys:String>
@@ -154,7 +154,7 @@
     <sys:String x:Key="Loc.Instances.CreateGroupInlineTooltip">Создать новую коллекцию</sys:String>
     <sys:String x:Key="Loc.Instances.GroupNamePlaceholder">Название новой коллекции...</sys:String>
     <sys:String x:Key="Loc.Instances.DeleteModalTitle">Удалить сборку?</sys:String>
-    <sys:String x:Key="Loc.Instances.DeleteModalDesc">Запись сборки будет удалена из библиотеки Wyden. Это действие нельзя отменить.</sys:String>
+    <sys:String x:Key="Loc.Instances.DeleteModalDesc">Сборка и её папка (моды, настройки и миры) будут удалены. Это действие нельзя отменить.</sys:String>
     <sys:String x:Key="Loc.Instances.DeleteConfirmButton">Удалить сборку</sys:String>
     <sys:String x:Key="Loc.Instances.ImportButton">Импорт</sys:String>
     <sys:String x:Key="Loc.Instances.ImportTooltip">Импортировать сборку из другого лаунчера или архива (.mrpack / .zip)</sys:String>
@@ -164,13 +164,13 @@
     <sys:String x:Key="Loc.Import.Subtitle">Автопоиск Prism / MultiMC, Modrinth App, CurseForge, ATLauncher, TLauncher, .minecraft и архивов</sys:String>
     <sys:String x:Key="Loc.Import.ArchiveTitle">Импорт из файла (.mrpack / .zip)</sys:String>
     <sys:String x:Key="Loc.Import.ArchiveDesc">Поддерживаются модпаки Modrinth (.mrpack), CurseForge (.zip), Prism/MultiMC (.zip) и архивы Wyden</sys:String>
-    <sys:String x:Key="Loc.Import.ChooseArchiveBtn">Выбрать файл...</sys:String>
+    <sys:String x:Key="Loc.Import.ChooseArchiveBtn">Выбрать файл</sys:String>
     <sys:String x:Key="Loc.Import.DetectedTitle">Найденные сборки на компьютере</sys:String>
     <sys:String x:Key="Loc.Import.Scanning">Поиск установленных лаунчеров...</sys:String>
     <sys:String x:Key="Loc.Import.EmptyDetected">Сборки из сторонних лаунчеров не обнаружены в стандартных папках. Вы можете импортировать архив .mrpack или .zip выше.</sys:String>
 
     <!-- Icon Editor -->
-    <sys:String x:Key="Loc.IconEditor.CustomFile">Свой файл...</sys:String>
+    <sys:String x:Key="Loc.IconEditor.CustomFile">Свой файл</sys:String>
     <sys:String x:Key="Loc.IconEditor.Background">Фон</sys:String>
     <sys:String x:Key="Loc.IconEditor.TabBlocks">Блоки</sys:String>
     <sys:String x:Key="Loc.IconEditor.TabItems">Предметы</sys:String>
@@ -181,8 +181,8 @@
     <sys:String x:Key="Loc.IconEditor.ModsHeader">Иконки установленных модов</sys:String>
     <sys:String x:Key="Loc.IconEditor.ModsLoading">Загрузка иконок модов...</sys:String>
     <sys:String x:Key="Loc.IconEditor.ModsEmptyTitle">Иконки модов не найдены</sys:String>
-    <sys:String x:Key="Loc.IconEditor.ModsEmptyDesc">Установите моды из Каталога или нажмите «Обновления» на вкладке Моды — их иконки сразу появятся здесь.</sys:String>
-    <sys:String x:Key="Loc.IconEditor.FormatsHint">Текстуры блоков и предметов берутся из локального Minecraft; поддерживаются PNG, JPG и WEBP.</sys:String>
+    <sys:String x:Key="Loc.IconEditor.ModsEmptyDesc">Установите моды из Каталога или нажмите «Обновления» на вкладке Моды, и их иконки сразу появятся здесь.</sys:String>
+    <sys:String x:Key="Loc.IconEditor.FormatsHint">Текстуры блоков берутся из Minecraft; поддерживаются PNG, JPG и WEBP.</sys:String>
 
     <!-- Home Showcase -->
     <sys:String x:Key="Loc.Showcase.Title">Витрина персонажа</sys:String>
@@ -224,7 +224,7 @@
     <sys:String x:Key="Loc.Showcase.AddServerErrAddress">Укажите IP-адрес или домен сервера.</sys:String>
     <sys:String x:Key="Loc.Showcase.LaunchServerInstanceFormat">сборка «{0}» ({1})</sys:String>
     <sys:String x:Key="Loc.Showcase.LaunchServerQuickFormat">быстрая версия Vanilla {0}</sys:String>
-    <sys:String x:Key="Loc.Showcase.LaunchServerBannerFormat">Запуск на сервер «{0}» ({1}) — {2}.</sys:String>
+    <sys:String x:Key="Loc.Showcase.LaunchServerBannerFormat">Запуск на сервер «{0}» ({1}): {2}.</sys:String>
 
     <!-- Instance Detail -->
     <sys:String x:Key="Loc.Detail.AddContent">Добавить контент</sys:String>
@@ -239,7 +239,7 @@
     <sys:String x:Key="Loc.Detail.ExportModalTitle">Экспорт сборки</sys:String>
     <sys:String x:Key="Loc.Detail.ExportModalSubtitle">Выберите формат архива для переноса или отправки друзьям</sys:String>
     <sys:String x:Key="Loc.Detail.ExportMrpackTitle">Modrinth Pack (.mrpack)</sys:String>
-    <sys:String x:Key="Loc.Detail.ExportMrpackDesc">Стандартный формат с modrinth.index.json и overrides/ — совместим с Modrinth App, Prism и Wyden</sys:String>
+    <sys:String x:Key="Loc.Detail.ExportMrpackDesc">Стандартный формат с modrinth.index.json и overrides/ (совместим с Modrinth App, Prism и Wyden)</sys:String>
     <sys:String x:Key="Loc.Detail.ExportZipTitle">Портативный архив (.zip)</sys:String>
     <sys:String x:Key="Loc.Detail.ExportZipDesc">Полный ZIP-архив с instance.json, модами, конфигами, ресурспаками и шейдерами</sys:String>
     <sys:String x:Key="Loc.Detail.TabMods">Моды</sys:String>
@@ -283,7 +283,7 @@
     <sys:String x:Key="Loc.Detail.JavaOverridesSection">Память, Java и аргументы (переопределение глобальных)</sys:String>
     <sys:String x:Key="Loc.Detail.OverrideRamCheck">Индивидуальный объём ОЗУ для этой сборки</sys:String>
     <sys:String x:Key="Loc.Detail.OverrideJavaCheck">Использовать конкретный javaw.exe вместо автовыбора</sys:String>
-    <sys:String x:Key="Loc.Detail.OverrideJvmLabel">Индивидуальные JVM-аргументы (пусто — наследовать глобальные)</sys:String>
+    <sys:String x:Key="Loc.Detail.OverrideJvmLabel">Индивидуальные JVM-аргументы (если пусто, берутся глобальные)</sys:String>
     <sys:String x:Key="Loc.Detail.InheritGlobal">Наследовать глобальные</sys:String>
     <sys:String x:Key="Loc.Detail.WidthLabel">Ширина (px)</sys:String>
     <sys:String x:Key="Loc.Detail.HeightLabel">Высота (px)</sys:String>
@@ -307,9 +307,12 @@
     <sys:String x:Key="Loc.Skins.PoseIdle">Покой</sys:String>
     <sys:String x:Key="Loc.Skins.PoseWalk">Ходьба</sys:String>
     <sys:String x:Key="Loc.Skins.Texture">Текстура</sys:String>
-    <sys:String x:Key="Loc.Skins.ReplaceTexture">Заменить PNG...</sys:String>
+    <sys:String x:Key="Loc.Skins.ReplaceTexture">Заменить PNG</sys:String>
     <sys:String x:Key="Loc.Skins.ArmModel">Модель рук</sys:String>
     <sys:String x:Key="Loc.Skins.OfflineNotice">Для отображения скинов в игре войдите в аккаунт Microsoft или Ely.by</sys:String>
+    <sys:String x:Key="Loc.Skins.OfflineBannerTitle">Оффлайн-профиль: локальные скины</sys:String>
+    <sys:String x:Key="Loc.Skins.OfflineBannerDesc">Выбранный PNG-скин можно применить в игре на сборках с Fabric, Forge, NeoForge или Quilt через CustomSkinLoader (скин видите только вы). На чистой Vanilla в игре будет стандартный скин. Чтобы ваш скин видели все игроки, войдите через Microsoft или бесплатный Ely.by.</sys:String>
+    <sys:String x:Key="Loc.Skins.SwitchAccountBtn">Войти в аккаунт</sys:String>
     <sys:String x:Key="Loc.Skins.SyncProfileBtn">Обновить с профиля</sys:String>
     <sys:String x:Key="Loc.Skins.OpenElyBySkins">Открыть на Ely.by</sys:String>
     <sys:String x:Key="Loc.Skins.MsCapesHint">Доступные плащи вашего аккаунта Microsoft (надеваются и скрываются напрямую через Minecraft Services)</sys:String>
@@ -347,13 +350,18 @@
     <sys:String x:Key="Loc.Catalog.CfOpenSettings">Настроить API-ключ</sys:String>
     <sys:String x:Key="Loc.Catalog.PickerTitle">Установка контента</sys:String>
     <sys:String x:Key="Loc.Catalog.PickerTargetInstance">Целевая сборка</sys:String>
+    <sys:String x:Key="Loc.Catalog.PickerNewInstanceBtn">Новая сборка</sys:String>
+    <sys:String x:Key="Loc.Catalog.PickerInlineNameLabel">Название (необязательно)</sys:String>
+    <sys:String x:Key="Loc.Catalog.PickerInlineCheckingLoader">Проверка версий загрузчика...</sys:String>
+    <sys:String x:Key="Loc.Catalog.PickerInlineLoadingCompat">Подбор совместимых версий...</sys:String>
     <sys:String x:Key="Loc.Catalog.PickerSelectVersion">Выберите версию файла</sys:String>
     <sys:String x:Key="Loc.Catalog.PickerNoVersions">Нет совместимых версий для выбранной сборки</sys:String>
     <sys:String x:Key="Loc.Catalog.OptionalDepsTitle">Рекомендуемые дополнения</sys:String>
     <sys:String x:Key="Loc.Catalog.OptionalDepsDesc">Эти опциональные моды расширяют возможности установленного проекта:</sys:String>
     <sys:String x:Key="Loc.Catalog.BlockedTitle">Требуется скачивание через браузер</sys:String>
-    <sys:String x:Key="Loc.Catalog.BlockedDesc">Автор запретил прямую загрузку этого файла через CurseForge API. Скачайте его в браузере и нажмите «Импортировать из Загрузок».</sys:String>
+    <sys:String x:Key="Loc.Catalog.BlockedDesc">Автор запретил прямую загрузку через CurseForge API (зеркала на Modrinth нет). Скачайте файл в браузере и нажмите «Импортировать из Загрузок».</sys:String>
     <sys:String x:Key="Loc.Catalog.BlockedOpenBrowser">Открыть на CurseForge</sys:String>
+    <sys:String x:Key="Loc.Catalog.BlockedOpenAllBrowser">Открыть все в браузере</sys:String>
     <sys:String x:Key="Loc.Catalog.BlockedImportDownloads">Импортировать из Загрузок</sys:String>
     <sys:String x:Key="Loc.Catalog.StageHeading">Единый каталог Modrinth и CurseForge</sys:String>
     <sys:String x:Key="Loc.Catalog.Subtitle">Устанавливайте моды, модпаки, ресурспаки и шейдеры напрямую в сборки.</sys:String>
@@ -381,9 +389,9 @@
     <sys:String x:Key="Loc.Downloads.CopiedNotice">Скопировано</sys:String>
     <sys:String x:Key="Loc.Downloads.ClearLog">Очистить консоль</sys:String>
     <sys:String x:Key="Loc.Downloads.ConsoleEmptyTitle">Консоль пока пуста</sys:String>
-    <sys:String x:Key="Loc.Downloads.ConsoleEmptyDesc">Запустите любую сборку — здесь в реальном времени появятся этапы загрузки, Java и вывод Minecraft (stdout / stderr).</sys:String>
+    <sys:String x:Key="Loc.Downloads.ConsoleEmptyDesc">Запустите любую сборку, и здесь в реальном времени появятся этапы загрузки, Java и вывод Minecraft (stdout / stderr).</sys:String>
     <sys:String x:Key="Loc.Downloads.JavaSectionTitle">Установленные версии Java</sys:String>
-    <sys:String x:Key="Loc.Downloads.JavaSectionDesc">Автоматические portable-сборки Eclipse Temurin (Adoptium) и найденные системные Java x64</sys:String>
+    <sys:String x:Key="Loc.Downloads.JavaSectionDesc">Автоматические portable-сборки OpenJDK (Azul Zulu / Temurin) и найденные системные Java x64</sys:String>
     <sys:String x:Key="Loc.Downloads.QueueSectionTitle">Очередь загрузок</sys:String>
     <sys:String x:Key="Loc.Downloads.ClearCompleted">Очистить завершённые</sys:String>
     <sys:String x:Key="Loc.Downloads.QueueEmptyDesc">Активных или недавних загрузок пока нет. При первом запуске Minecraft здесь отобразятся загрузки библиотек, ассетов и Java.</sys:String>
@@ -430,10 +438,10 @@
     <sys:String x:Key="Loc.Settings.WindowHide">Скрывать до выхода</sys:String>
     <sys:String x:Key="Loc.Settings.AutoLogsCheck">Открывать живую консоль логов при запуске</sys:String>
     <sys:String x:Key="Loc.Settings.AutoCrashCheck">Открывать анализатор крашей при аварийном завершении</sys:String>
-    <sys:String x:Key="Loc.Settings.AutoJavaTitle">Автозагрузка Java (Eclipse Temurin)</sys:String>
-    <sys:String x:Key="Loc.Settings.AutoJavaDesc">Подбирает и устанавливает Java 8, 17 или 21 по метаданным версии Minecraft</sys:String>
+    <sys:String x:Key="Loc.Settings.AutoJavaTitle">Автозагрузка Java (OpenJDK)</sys:String>
+    <sys:String x:Key="Loc.Settings.AutoJavaDesc">Подбирает и устанавливает Java 8, 11, 16, 17, 21 или 25 по метаданным версии Minecraft</sys:String>
     <sys:String x:Key="Loc.Settings.CustomJavaLabel">Пользовательский путь к javaw.exe</sys:String>
-    <sys:String x:Key="Loc.Settings.CustomJavaPlaceholder">Пусто — автоматический подбор</sys:String>
+    <sys:String x:Key="Loc.Settings.CustomJavaPlaceholder">Пусто: автоматический подбор</sys:String>
     <sys:String x:Key="Loc.Settings.DefaultJvmArgs">Дополнительные JVM-аргументы</sys:String>
     <sys:String x:Key="Loc.Settings.PreLaunchCmd">Команда до запуска</sys:String>
     <sys:String x:Key="Loc.Settings.PostExitCmd">Команда после выхода</sys:String>
@@ -476,17 +484,17 @@
     <sys:String x:Key="Loc.Settings.IntegrationsSubtitle">Ключи внешних сервисов (хранятся зашифрованными через Windows DPAPI)</sys:String>
     <sys:String x:Key="Loc.Settings.CurseForgeKeyDesc">Необходим для доступа к CurseForge Core API (console.curseforge.com → API Keys, или переменная CURSEFORGE_API_KEY)</sys:String>
     <sys:String x:Key="Loc.Settings.CurseForgeTestBtn">Проверить ключ</sys:String>
-    <sys:String x:Key="Loc.Settings.AzureClientIdDesc">Опционально — при пустом поле используется встроенный Live Device Code Flow</sys:String>
+    <sys:String x:Key="Loc.Settings.AzureClientIdDesc">Опционально. При пустом поле используется встроенный Live Device Code Flow</sys:String>
     <sys:String x:Key="Loc.Settings.LeaveEmptyDefault">Оставьте пустым по умолчанию</sys:String>
     <sys:String x:Key="Loc.Settings.AiTitle">ИИ-помощник (OpenAI-совместимый API)</sys:String>
     <sys:String x:Key="Loc.Settings.AiDesc">Разбор сложных краш-логов и подбор модов через локальный Ollama / LM Studio или внешний API</sys:String>
     <sys:String x:Key="Loc.Settings.AiModelLabel">Модель</sys:String>
     <sys:String x:Key="Loc.Settings.AiApiKeyLabel">API-ключ (опционально для локальных моделей)</sys:String>
 
-    <sys:String x:Key="Loc.Settings.DevSubtitle">Экспериментальные инструменты, локальный хостинг серверов и расширенная диагностика</sys:String>
-    <sys:String x:Key="Loc.Settings.DevServerHostTitle">Локальный хостинг серверов</sys:String>
-    <sys:String x:Key="Loc.Settings.DevServerHostDesc">Встроенная панель запуска серверов Minecraft прямо на вашем ПК: консоль, файловый менеджер, каталог плагинов/модов, server.properties и ZIP-бэкапы.</sys:String>
-    <sys:String x:Key="Loc.Settings.DevOpenServerHost">Открыть панель хостинга</sys:String>
+    <sys:String x:Key="Loc.Settings.DevSubtitle">Экспериментальные инструменты, локальные серверы на вашем ПК и расширенная диагностика</sys:String>
+    <sys:String x:Key="Loc.Settings.DevServerHostTitle">Локальные серверы (на этом ПК)</sys:String>
+    <sys:String x:Key="Loc.Settings.DevServerHostDesc">Запуск собственных серверов Minecraft прямо на вашем ПК (localhost): консоль, файловый менеджер, каталог плагинов и модов, server.properties и ZIP-бэкапы.</sys:String>
+    <sys:String x:Key="Loc.Settings.DevOpenServerHost">Открыть локальные серверы</sys:String>
     <sys:String x:Key="Loc.Settings.DevSidebarHint">Также появляется в левом меню лаунчера</sys:String>
     <sys:String x:Key="Loc.Settings.DevVerboseTitle">Подробный вывод команды запуска JVM</sys:String>
     <sys:String x:Key="Loc.Settings.DevVerboseDesc">Записывать полную командную строку, аргументы JVM и classpath в консоль логов</sys:String>
@@ -495,17 +503,17 @@
     <sys:String x:Key="Loc.Settings.DevExpLoadersTitle">Экспериментальные каналы загрузчиков</sys:String>
     <sys:String x:Key="Loc.Settings.DevExpLoadersDesc">Разрешить установку альфа- и бета-версий Fabric, NeoForge и Forge</sys:String>
 
-    <!-- Local Server Hosting (Coming Soon) -->
-    <sys:String x:Key="Loc.ServerHost.Title">Локальный хостинг серверов</sys:String>
-    <sys:String x:Key="Loc.ServerHost.StubBadge">Режим разработчика</sys:String>
-    <sys:String x:Key="Loc.ServerHost.Subtitle">Локальная панель управления серверами Minecraft на вашем ПК (Paper, Purpur, Fabric, NeoForge, Vanilla)</sys:String>
+    <!-- Local Servers (on this PC) -->
+    <sys:String x:Key="Loc.ServerHost.Title">Локальные серверы</sys:String>
+    <sys:String x:Key="Loc.ServerHost.StubBadge">Локальный сервер · на этом ПК</sys:String>
+    <sys:String x:Key="Loc.ServerHost.Subtitle">Запуск и управление серверами Minecraft прямо на вашем ПК (localhost)</sys:String>
     <sys:String x:Key="Loc.ServerHost.CreateBtn">Создать сервер</sys:String>
     <sys:String x:Key="Loc.ServerHost.LocalListHeader">ЛОКАЛЬНЫЕ СЕРВЕРЫ</sys:String>
     <sys:String x:Key="Loc.ServerHost.EmptyTitle">Локальных серверов пока нет</sys:String>
-    <sys:String x:Key="Loc.ServerHost.EmptyDesc">Модуль локального хостинга серверов находится в разработке. Здесь можно будет разворачивать Paper, Purpur, Fabric и NeoForge серверы прямо на ПК в один клик.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyDesc">Создавайте и запускайте собственные серверы Minecraft (Paper, Purpur, Fabric, Quilt, NeoForge, гибриды и др.) локально прямо на вашем ПК.</sys:String>
     <sys:String x:Key="Loc.ServerHost.NewServerShort">+ Новый сервер</sys:String>
-    <sys:String x:Key="Loc.ServerHost.PanelHeading">Панель управления сервером на компьютере</sys:String>
-    <sys:String x:Key="Loc.ServerHost.PanelDesc">Раздел локального хостинга готовится к релизу: запуск собственных серверов Minecraft на вашем ПК, консоль, конфиги и бэкапы появятся в ближайших обновлениях.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PanelHeading">Панель управления локальным сервером на ПК</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PanelDesc">Запуск собственных серверов Minecraft локально на вашем ПК: консоль, конфиги, плагины, моды и резервные копии.</sys:String>
     <sys:String x:Key="Loc.ServerHost.Card1Title">Консоль и управление питанием</sys:String>
     <sys:String x:Key="Loc.ServerHost.Card1Desc">Старт, стоп, перезапуск, ввод команд и живой поток логов сервера.</sys:String>
     <sys:String x:Key="Loc.ServerHost.Card2Title">Ядра Paper / Purpur / Modded</sys:String>
@@ -535,7 +543,7 @@
     <sys:String x:Key="Loc.ServerHost.NavVersions">Версии и ядро</sys:String>
     <sys:String x:Key="Loc.ServerHost.NavPlayers">Игроки и OP</sys:String>
     <sys:String x:Key="Loc.ServerHost.NavStartup">Запуск</sys:String>
-    <sys:String x:Key="Loc.ServerHost.NoServerSelected">Локальный сервер не выбран</sys:String>
+    <sys:String x:Key="Loc.ServerHost.NoServerSelected">Сервер не выбран</sys:String>
     <sys:String x:Key="Loc.ServerHost.StatusOnline">Онлайн</sys:String>
     <sys:String x:Key="Loc.ServerHost.StatusOffline">Остановлен</sys:String>
     <sys:String x:Key="Loc.ServerHost.PowerStart">Запустить</sys:String>
@@ -545,7 +553,7 @@
     <sys:String x:Key="Loc.ServerHost.MetricRam">Память</sys:String>
     <sys:String x:Key="Loc.ServerHost.MetricDisk">Диск</sys:String>
     <sys:String x:Key="Loc.ServerHost.ConsoleFilterAll">Показать все</sys:String>
-    <sys:String x:Key="Loc.ServerHost.EmptyConsoleHint">Нажмите «Создать сервер», выберите ядро (Paper, Purpur, Fabric, Vanilla, Forge или NeoForge) и запустите локальный сервер прямо на ПК.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.EmptyConsoleHint">Сервер запускается локально на вашем ПК (localhost), без стороннего хостинга. Нажмите «Создать сервер» и выберите нужное ядро.</sys:String>
     <sys:String x:Key="Loc.ServerHost.CommandPlaceholder">Введите команду...</sys:String>
     <sys:String x:Key="Loc.ServerHost.AutoRestartCheck">Автоматически перезапускать сервер при краше</sys:String>
     <sys:String x:Key="Loc.ServerHost.DeleteServerBtn">Удалить сервер</sys:String>
@@ -557,7 +565,7 @@
     <sys:String x:Key="Loc.ServerHost.PropDifficulty">Сложность</sys:String>
     <sys:String x:Key="Loc.ServerHost.ClearConsole">Очистить консоль</sys:String>
     <sys:String x:Key="Loc.ServerHost.DeployNow">Создать и скачать</sys:String>
-    <sys:String x:Key="Loc.ServerHost.CreateEulaHint">При создании Wyden скачает официальное ядро, запишет eula.txt (если отмечено) и подготовит server.properties.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CreateEulaHint">Wyden скачает ядро на ваш ПК, запишет eula.txt (если отмечено) и подготовит server.properties. Сервер работает локально (localhost).</sys:String>
     <sys:String x:Key="Loc.ServerHost.SaveSettingsBtn">Сохранить настройки</sys:String>
     <sys:String x:Key="Loc.ServerHost.SavePropertiesBtn">Сохранить server.properties</sys:String>
     <sys:String x:Key="Loc.ServerHost.ApplyCoreBtn">Установить выбранное ядро</sys:String>
@@ -599,7 +607,7 @@
     <sys:String x:Key="Loc.Detail.DangerZoneTitle">Опасная зона</sys:String>
     <sys:String x:Key="Loc.Detail.DangerZoneDesc">Удаление сборки уберёт её из списка лаунчера. Файлы миров рекомендуется предварительно сохранить в бэкап.</sys:String>
 
-    <sys:String x:Key="Loc.Settings.DevSocialTitle">Социальные функции — Друзья и чат (скоро)</sys:String>
+    <sys:String x:Key="Loc.Settings.DevSocialTitle">Социальные функции: Друзья и чат (скоро)</sys:String>
     <sys:String x:Key="Loc.Settings.DevSocialDesc">Предпросмотр интерфейса друзей и отдельного окна чата. Онлайн-синхронизация и сообщения подключатся после запуска серверов Wyden.</sys:String>
 
     <sys:String x:Key="Loc.Social.TabInstance">Сборка</sys:String>
@@ -649,7 +657,7 @@
     <sys:String x:Key="Loc.Crash.OpenFileFolder">Папка краш-репортов</sys:String>
     <sys:String x:Key="Loc.Crash.CopySummary">Копировать отчёт</sys:String>
     <sys:String x:Key="Loc.Crash.AnalyzeWithAi">Разобрать с ИИ</sys:String>
-    <sys:String x:Key="Loc.Crash.ConfigureAiHint">Подключить ИИ...</sys:String>
+    <sys:String x:Key="Loc.Crash.ConfigureAiHint">Подключить ИИ</sys:String>
 
     <sys:String x:Key="Loc.Catalog.AiFinderBtn">ИИ-подбор</sys:String>
     <sys:String x:Key="Loc.Catalog.AiFinderTooltip">Подобрать моды по описанию через ИИ с проверкой в Modrinth</sys:String>
@@ -700,7 +708,7 @@
     <sys:String x:Key="Loc.Settings.JavaScanBtn">Найти Java</sys:String>
     <sys:String x:Key="Loc.Settings.JavaScanning">Поиск установленных версий Java...</sys:String>
     <sys:String x:Key="Loc.Settings.JavaFoundFormat">Найдено версий Java: {0}</sys:String>
-    <sys:String x:Key="Loc.Settings.JavaNoneFound">Установленные Java не найдены — при запуске игры нужная версия скачается автоматически.</sys:String>
+    <sys:String x:Key="Loc.Settings.JavaNoneFound">Установленные Java не найдены. При запуске игры нужная версия скачается автоматически.</sys:String>
     <sys:String x:Key="Loc.Settings.AiModelsHint">Рекомендуемые модели (Ollama / LM Studio / API):</sys:String>
 
     <!-- Catalog pagination & extra filters -->
@@ -716,10 +724,10 @@
     <sys:String x:Key="Loc.Catalog.ModePaged">Страницы</sys:String>
     <sys:String x:Key="Loc.Catalog.ModeInfinite">Лента</sys:String>
     <sys:String x:Key="Loc.Catalog.PerPageLabel">На стр.:</sys:String>
-    <sys:String x:Key="Loc.Catalog.PerPageTooltip">Количество элементов на одной странице (25–100)</sys:String>
+    <sys:String x:Key="Loc.Catalog.PerPageTooltip">Количество элементов на одной странице (25-100)</sys:String>
     <sys:String x:Key="Loc.Catalog.PrevPage">Назад</sys:String>
     <sys:String x:Key="Loc.Catalog.NextPage">Вперёд</sys:String>
-    <sys:String x:Key="Loc.Catalog.PagedSummaryFormat">{0}–{1} из {2:N0}</sys:String>
+    <sys:String x:Key="Loc.Catalog.PagedSummaryFormat">{0}-{1} из {2:N0}</sys:String>
     <sys:String x:Key="Loc.Catalog.InfiniteSummaryFormat">{0} из {1:N0}</sys:String>
     <sys:String x:Key="Loc.Catalog.FiltersBtn">Фильтры</sys:String>
     <sys:String x:Key="Loc.Social.ComingSoonBanner">Онлайн-друзья, статусы активности и чат подключатся в ближайшем обновлении Wyden.</sys:String>
@@ -735,10 +743,10 @@
     <sys:String x:Key="Loc.Companion.TooltipIdle">Всё готово к запуску</sys:String>
     <sys:String x:Key="Loc.Companion.TooltipDownloading">Загрузка и подготовка файлов...</sys:String>
     <sys:String x:Key="Loc.Companion.TooltipRunning">Minecraft запущен</sys:String>
-    <sys:String x:Key="Loc.Companion.TooltipCrashed">Произошёл сбой — нажмите, чтобы открыть разбор краша</sys:String>
+    <sys:String x:Key="Loc.Companion.TooltipCrashed">Произошёл сбой: нажмите, чтобы открыть разбор краша</sys:String>
 
     <!-- Built-in CurseForge key toggle & mod version switcher -->
-    <sys:String x:Key="Loc.Settings.CurseForgeBuiltInDesc">Используется встроенный ключ WyDen — каталог и загрузки CurseForge работают из коробки</sys:String>
+    <sys:String x:Key="Loc.Settings.CurseForgeBuiltInDesc">Используется встроенный ключ Wyden для поиска и загрузок с CurseForge</sys:String>
     <sys:String x:Key="Loc.Settings.UseCustomCurseForgeKey">Использовать свой CurseForge API Key</sys:String>
     <sys:String x:Key="Loc.Detail.ChangeModVersionTooltip">Сменить версию мода</sys:String>
     <sys:String x:Key="Loc.Detail.SearchVersionPlaceholder">Поиск версии или MC...</sys:String>
@@ -748,11 +756,8 @@
     <sys:String x:Key="Loc.Detail.SwitchVersionBtn">Выбрать</sys:String>
     <sys:String x:Key="Loc.Catalog.LoadingVersions">Загрузка версий...</sys:String>
     <sys:String x:Key="Loc.Catalog.OpenOnSite">На сайте</sys:String>
-    <sys:String x:Key="Loc.Common.Ram2Gb">2 ГБ</sys:String>
-    <sys:String x:Key="Loc.Common.Ram4Gb">4 ГБ</sys:String>
-    <sys:String x:Key="Loc.Common.Ram6Gb">6 ГБ</sys:String>
-    <sys:String x:Key="Loc.Common.Ram8Gb">8 ГБ</sys:String>
-    <sys:String x:Key="Loc.Social.ChatWindowTitle">WyDen — Чат</sys:String>
+    <sys:String x:Key="Loc.Common.GbUnit">ГБ</sys:String>
+    <sys:String x:Key="Loc.Social.ChatWindowTitle">Wyden - Чат</sys:String>
 
     <!-- Datapacks & Account Clarity -->
     <sys:String x:Key="Loc.Catalog.DataPacks">Датапаки</sys:String>
@@ -788,7 +793,7 @@
     <sys:String x:Key="Loc.Showcase.ServersEmptyHint">Добавьте сервер для быстрого входа и проверки онлайна</sys:String>
     <sys:String x:Key="Loc.Instances.EmptyLibraryTitle">У вас пока нет сборок</sys:String>
     <sys:String x:Key="Loc.Instances.EmptyLibraryHint">Создайте новую сборку или импортируйте из Prism, Modrinth, CurseForge, TLauncher или .minecraft</sys:String>
-    <sys:String x:Key="Loc.Instances.DeleteAlsoMoveFolder">Переместить папку сборки (моды и миры) в корзину Windows</sys:String>
+    <sys:String x:Key="Loc.Instances.DeleteAlsoMoveFolder">Переместить папку сборки в корзину Windows (можно восстановить)</sys:String>
     <sys:String x:Key="Loc.Settings.InstallUpdateBtn">Установить обновление</sys:String>
     <sys:String x:Key="Loc.Settings.ReleaseNotesBtn">Что нового</sys:String>
     <sys:String x:Key="Loc.TitleBar.UpdateAvailable">Обновление</sys:String>
@@ -816,7 +821,7 @@
     <sys:String x:Key="Loc.Snapshots.IncludeConfigsCheck">Включить папку config/</sys:String>
     <sys:String x:Key="Loc.Snapshots.CreateBtn">Создать снапшот</sys:String>
     <sys:String x:Key="Loc.Snapshots.EmptyTitle">Снапшотов пока нет</sys:String>
-    <sys:String x:Key="Loc.Snapshots.EmptyDesc">Снапшоты сохраняют точный список модов, их статус и версию Minecraft через общий пул файлов — откат занимает секунду. Защитные снапшоты также создаются автоматически перед обновлением MC, массовым обновлением модов и Mod Bisect.</sys:String>
+    <sys:String x:Key="Loc.Snapshots.EmptyDesc">Снапшоты сохраняют точный список модов, их статус и версию Minecraft через общий пул файлов, поэтому откат занимает секунду. Защитные снапшоты также создаются автоматически перед обновлением MC, массовым обновлением модов и Mod Bisect.</sys:String>
     <sys:String x:Key="Loc.Snapshots.AutoBadge">Авто</sys:String>
     <sys:String x:Key="Loc.Snapshots.ConfigBadge">config/</sys:String>
     <sys:String x:Key="Loc.Snapshots.CompareBtn">Сравнить</sys:String>
@@ -824,13 +829,13 @@
     <sys:String x:Key="Loc.Bisect.StartBtn">Поиск сбойного мода</sys:String>
     <sys:String x:Key="Loc.Bisect.StartTooltip">Пошаговый поиск конфликтного мода методом половинного деления (если игра крашится или багует)</sys:String>
     <sys:String x:Key="Loc.Bisect.ConfirmTitle">Запустить пошаговый поиск сбойного мода (Mod Bisect)?</sys:String>
-    <sys:String x:Key="Loc.Bisect.ConfirmDesc">Инструмент нужен, когда сборка крашится или лагает, но причина в логах не видна. Перед началом Wyden сохранит снапшот и временно отключит половину модов — за несколько запусков вы найдёте виновника, после чего все остальные моды вернутся обратно в один клик.</sys:String>
+    <sys:String x:Key="Loc.Bisect.ConfirmDesc">Инструмент нужен, когда сборка крашится или лагает, но причина в логах не видна. Перед началом Wyden сохранит снапшот и временно отключит половину модов. За несколько запусков вы найдёте виновника, после чего все остальные моды вернутся обратно в один клик.</sys:String>
     <sys:String x:Key="Loc.Bisect.ConfirmStartBtn">Начать проверку</sys:String>
     <sys:String x:Key="Loc.Bisect.CancelRestoreBtn">Отменить и вернуть всё</sys:String>
     <sys:String x:Key="Loc.Bisect.IssueHappenedBtn">Проблема осталась</sys:String>
     <sys:String x:Key="Loc.Bisect.WorksFineBtn">Всё работает</sys:String>
     <sys:String x:Key="Loc.Bisect.CulpritFoundTitle">Найден проблемный мод</sys:String>
-    <sys:String x:Key="Loc.Bisect.CulpritFoundHint">Выберите действие — все остальные моды будут автоматически восстановлены из базового снапшота.</sys:String>
+    <sys:String x:Key="Loc.Bisect.CulpritFoundHint">Выберите действие. Все остальные моды будут автоматически восстановлены из базового снапшота.</sys:String>
     <sys:String x:Key="Loc.Bisect.DisableCulpritBtn">Отключить мод и вернуть остальные</sys:String>
     <sys:String x:Key="Loc.Bisect.DeleteCulpritBtn">В корзину и вернуть остальные</sys:String>
     <sys:String x:Key="Loc.Bisect.NoCulpritTitle">Одиночный виновник не найден</sys:String>
@@ -869,7 +874,7 @@
     <sys:String x:Key="Loc.ServerHost.FmDeleteConfirmTitle">Удаление файлов</sys:String>
     <sys:String x:Key="Loc.ServerHost.FmDeleteIrreversibleHint">Выбранные файлы и папки будут удалены безвозвратно. Убедитесь, что у вас есть резервная копия важных миров и конфигов.</sys:String>
     <sys:String x:Key="Loc.ServerHost.DeleteServerModalTitle">Удалить локальный сервер?</sys:String>
-    <sys:String x:Key="Loc.ServerHost.DeleteServerRunningWarn">Сервер сейчас запущен — перед удалением он будет автоматически остановлен.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.DeleteServerRunningWarn">Сервер сейчас запущен и будет автоматически остановлен перед удалением.</sys:String>
     <sys:String x:Key="Loc.ServerHost.DeleteServerFilesCheck">Удалить папку сервера с диска (миры, конфиги, моды и бэкапы)</sys:String>
     <sys:String x:Key="Loc.ServerHost.DeleteServerModalHint">Это действие нельзя отменить. Если снять галочку, сервер исчезнет только из списка, а файлы останутся на диске.</sys:String>
     <sys:String x:Key="Loc.Launch.Stop">Остановить</sys:String>
@@ -900,8 +905,8 @@
     <sys:String x:Key="Loc.ServerHost.PropNetCompression">Порог сжатия сети (байт)</sys:String>
     <sys:String x:Key="Loc.ServerHost.PropPauseEmpty">Пауза без игроков (сек)</sys:String>
     <sys:String x:Key="Loc.ServerHost.PropIdleTimeout">Кик за AFK (мин, 0 = выкл)</sys:String>
-    <sys:String x:Key="Loc.ServerHost.PropOpLevel">Уровень прав OP (1–4)</sys:String>
-    <sys:String x:Key="Loc.ServerHost.PropFuncLevel">Уровень функций (1–4)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropOpLevel">Уровень прав OP (1-4)</sys:String>
+    <sys:String x:Key="Loc.ServerHost.PropFuncLevel">Уровень функций (1-4)</sys:String>
     <sys:String x:Key="Loc.ServerHost.PropRpUrl">URL архива ресурспака</sys:String>
     <sys:String x:Key="Loc.ServerHost.PropRpSha1">SHA-1 ресурспака</sys:String>
     <sys:String x:Key="Loc.ServerHost.PropRpPrompt">Текст запроса ресурспака</sys:String>
@@ -924,4 +929,25 @@
     <sys:String x:Key="Loc.ServerHost.CheckConflictsBtn">Проверить конфликты</sys:String>
     <sys:String x:Key="Loc.ServerHost.FixConflictsBtn">Исправить конфликты</sys:String>
     <sys:String x:Key="Loc.ServerHost.ConflictsModalDesc">Отметьте действия для безопасной миграции. Перед удалением мира автоматически создаётся ZIP-бэкап в папке резервных копий.</sys:String>
+    <sys:String x:Key="Loc.ServerHost.StatusStarting">Запускается</sys:String>
+    <sys:String x:Key="Loc.ServerHost.CopyAddressTooltip">Скопировать адрес сервера</sys:String>
+    <sys:String x:Key="Loc.ServerHost.AddToServersBtn">В мои серверы</sys:String>
+    <sys:String x:Key="Loc.ServerHost.AddToServersTooltip">Добавить локальный сервер во вкладку «Серверы» лаунчера</sys:String>
+
+    <!-- Storage & Cache Management -->
+    <sys:String x:Key="Loc.Settings.StorageTitle">Место на диске и кэш</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageDesc">Распределение места, занимаемого данными лаунчера, и безопасная очистка неиспользуемых файлов</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRefreshBtn">Обновить</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageCleanBtn">Очистить неиспользуемый кэш</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRowInstances">Сборки</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRowAssets">Ассеты и библиотеки</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRowJava">Версии Java (OpenJDK)</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRowPool">Общий пул модов (pool)</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRowBackups">Бэкапы миров</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageRowCache">Временный кэш и иконки</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageTotalLabel">Всего занято</sys:String>
+    <sys:String x:Key="Loc.Settings.StorageCleanHint">Очистка удаляет только файлы пула, на которые больше не ссылается ни одна сборка, и временные загрузки. Активные сборки, миры, скины и настройки не затрагиваются.</sys:String>
+    <sys:String x:Key="Loc.Settings.LowMemRenderTitle">Программный рендер (без GPU)</sys:String>
+    <sys:String x:Key="Loc.Settings.LowMemRenderDesc">Отрисовка интерфейса на CPU без загрузки драйвера видеокарты: снижает потребление видеопамяти и помогает при артефактах, но отключает размытие окна</sys:String>
+    <sys:String x:Key="Loc.Settings.RestartRequiredHint">Изменение применится после перезапуска лаунчера</sys:String>
 </ResourceDictionary>

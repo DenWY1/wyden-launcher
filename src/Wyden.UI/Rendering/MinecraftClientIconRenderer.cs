@@ -24,12 +24,6 @@ public sealed record McIconDefinition(
     uint? OverlayTintRgb = null,
     double BlockHeightScale = 1.0);
 
-/// <summary>
-/// Рендерер аутентичных иконок сборок прямо из оригинальных 16×16 текстур локального Minecraft client.jar:
-/// - Изометрические 3D-блоки с точным пиксельным nearest-neighbor сэмплингом, 2x SSAA краёв и каноничным освещением граней (1.0 / 0.80 / 0.62)
-/// - Чёткие пиксель-арт предметы 16×16 с мягкой подложкой-тенью
-/// - Поддержка анимированных полос текстур (берётся верхний квадрат) и биомной окраски травы (#79C05A)
-/// </summary>
 public static class MinecraftClientIconRenderer
 {
     private const uint PlainsGrassTint = 0x79C05Au;
@@ -132,16 +126,12 @@ public static class MinecraftClientIconRenderer
     public static McIconDefinition? GetDefinition(string id) =>
         DefById.TryGetValue(id, out var def) ? def : null;
 
-    /// <summary>
-    /// Возвращает прозрачный 160×160 PNG-битмап выбранного блока или предмета из локального client.jar
-    /// (с дисковым кэшем в cache/mc-icons-v1/ для мгновенного старта).
-    /// </summary>
     public static Bitmap? TryRenderOrLoadCached(string id, int size = 160)
     {
         if (!DefById.TryGetValue(id, out var def))
             return null;
 
-        // 1. Fast path: load already-rendered PNG from disk cache
+        // Fast path: load already-rendered PNG from disk cache
         string? cachePath = null;
         if (!string.IsNullOrWhiteSpace(_cacheDirectory))
         {
@@ -160,7 +150,7 @@ public static class MinecraftClientIconRenderer
             }
         }
 
-        // 2. Render from local client.jar(s), newest Minecraft dataVersion first (so 1.21+ textures like mace are found even if 1.20.1 was touched more recently)
+        // Render from local client.jar(s), newest Minecraft dataVersion first (so 1.21+ textures like mace are found even if 1.20.1 was touched more recently)
         var jarPaths = FindClientJarsOrdered();
         if (jarPaths.Count == 0)
             return null;
@@ -355,11 +345,11 @@ public static class MinecraftClientIconRenderer
         double blockHeightScale,
         int size)
     {
-        // Render at 2x supersampling for ultra-crisp diagonal cube silhouette while keeping 100% sharp nearest-neighbor texels!
+        // 2x supersampling for diagonal cube edges with nearest-neighbor texels.
         var ss = size * 2;
         var buf = new uint[ss * ss];
 
-        // Canonical isometric cube parameters:
+        // Standard isometric cube parameters:
         // Edge length L gives horizontal width = 2 * L * cos(30°) = 1.732 * L, total height = 2 * L
         var cx = ss * 0.50;
         var hScale = Math.Clamp(blockHeightScale, 0.4, 1.0);
@@ -389,15 +379,11 @@ public static class MinecraftClientIconRenderer
         RasterizeParallelogram(buf, ss, p3x, p3y, p2x - p3x, p2y - p3y, b3x - p3x, b3y - p3y, leftTex, 0.80, hScale);
         RasterizeParallelogram(buf, ss, p2x, p2y, p1x - p2x, p1y - p2y, b2x - p2x, b2y - p2y, rightTex, 0.62, hScale);
 
-        // Downsample 2x -> 1x cleanly (smooths ONLY outer diagonal cube edges; interior texels stay razor-sharp!)
+        // Downsample 2x to 1x.
         var finalPixels = Downsample2x(buf, ss, size);
         return CreateWriteableBitmap(finalPixels, size, size);
     }
 
-    /// <summary>
-    /// Универсальный процедурный 16×16 пиксель-арт рендер блоков и предметов (включая булаву),
-    /// используемый до первого скачивания Minecraft client.jar или если текстура отсутствует в старом локальном client.jar.
-    /// </summary>
     public static WriteableBitmap RenderProceduralIcon(string id, int size = 160)
     {
         var key = string.IsNullOrWhiteSpace(id) ? "grass" : id.ToLowerInvariant();
@@ -408,10 +394,6 @@ public static class MinecraftClientIconRenderer
         return RenderProceduralIsometricBlock(key, size);
     }
 
-    /// <summary>
-    /// Оригинальный процедурный 16×16 пиксель-арт рендер изометрических блоков,
-    /// используемый до первого скачивания Minecraft client.jar (без копирования ассетов Mojang).
-    /// </summary>
     public static WriteableBitmap RenderProceduralIsometricBlock(string id, int size = 160)
     {
         var key = string.IsNullOrWhiteSpace(id) ? "grass" : id.ToLowerInvariant();
@@ -707,10 +689,6 @@ public static class MinecraftClientIconRenderer
         return RenderIsometricFromFaces(top, left, right, hScale, size);
     }
 
-    /// <summary>
-    /// Аутентичный 3D-рендер Маяка: обсидиановое основание (1..15, h=3/16) + светящийся кристалл beacon.png (3..13, y=3..14/16)
-    /// + внешний стеклянный куб glass.png (0..16) с лёгкой прозрачностью граней.
-    /// </summary>
     private static WriteableBitmap? RenderBeaconBlock(ZipArchive zip, int size)
     {
         var glassTex = LoadJarSquareTexture(zip, "block", "glass.png");
@@ -719,7 +697,7 @@ public static class MinecraftClientIconRenderer
         if (glassTex is null || obsidianTex is null || coreTex is null)
             return null;
 
-        // Add subtle translucent cyan-white glass pane fill so outer cube reads crisply on dark & colored cards
+        // Add translucent cyan-white glass pane fill so outer cube reads crisply on dark & colored cards
         var tintedGlass = EnhanceGlassTexture(glassTex);
 
         var ss = size * 2;
@@ -730,27 +708,27 @@ public static class MinecraftClientIconRenderer
         var dy = L * 0.5;
         var baseTopY = (ss - 2.0 * L) * 0.5;
 
-        // 1. Subtle back glass tint so the hollow cube depth reads clearly
+        // back glass tint so the hollow cube depth reads clearly
         DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
             0.0, 0.0, 0.0, 1.0, 1.0, 1.0,
             tintedGlass, tintedGlass, tintedGlass,
             shadeTop: 0.90, shadeLeft: 0.72, shadeRight: 0.58, drawOnlyBackTint: true);
 
-        // 2. Obsidian pedestal at bottom [1/16..15/16, 0..3/16, 1/16..15/16]
+        // Obsidian pedestal at bottom [1/16.15/16, 0.3/16, 1/16.15/16]
         DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
             1.0 / 16.0, 0.0, 1.0 / 16.0,
             15.0 / 16.0, 3.0 / 16.0, 15.0 / 16.0,
             obsidianTex, obsidianTex, obsidianTex,
             shadeTop: 1.00, shadeLeft: 0.80, shadeRight: 0.62);
 
-        // 3. Glowing inner beacon core [3/16..13/16, 3/16..14/16, 3/16..13/16]
+        // Glowing inner beacon core [3/16.13/16, 3/16.14/16, 3/16.13/16]
         DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
             3.0 / 16.0, 3.0 / 16.0, 3.0 / 16.0,
             13.0 / 16.0, 14.0 / 16.0, 13.0 / 16.0,
             coreTex, coreTex, coreTex,
             shadeTop: 1.00, shadeLeft: 0.92, shadeRight: 0.80);
 
-        // 4. Outer glass frame shell [0..1, 0..1, 0..1]
+        // Outer glass frame shell [0.1, 0.1, 0.1]
         DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
             0.0, 0.0, 0.0, 1.0, 1.0, 1.0,
             tintedGlass, tintedGlass, tintedGlass,
@@ -760,10 +738,6 @@ public static class MinecraftClientIconRenderer
         return CreateWriteableBitmap(finalPixels, size, size);
     }
 
-    /// <summary>
-    /// Аутентичный 3D-рендер Стола зачарований (высота 12/16) с парящей раскрытой книгой (entity/enchanting_table_book.png),
-    /// развёрнутой страницами к зрителю.
-    /// </summary>
     private static WriteableBitmap? RenderEnchantingTableBlock(ZipArchive zip, int size)
     {
         var topTex = LoadJarSquareTexture(zip, "block", "enchanting_table_top.png");
@@ -781,14 +755,14 @@ public static class MinecraftClientIconRenderer
         // Shift slightly down so floating book above top face fits dead-center vertically inside icon
         var baseTopY = (ss - 2.0 * L) * 0.5 + L * 0.09;
 
-        // 1. Enchanting table base (height 0..0.75, sampling bottom 75% of side texture)
+        // Enchanting table base (height 0.0.75, sampling bottom 75% of side texture)
         DrawIsoBox(buf, ss, cx, baseTopY, L, dx, dy,
             0.0, 0.0, 0.0, 1.0, 0.75, 1.0,
             topTex, sideTex, sideTex,
             shadeTop: 1.00, shadeLeft: 0.80, shadeRight: 0.62,
             sideVStart: 0.25, sideVRatio: 0.75);
 
-        // 2. Floating open enchanting book above the crimson cloth, tilted cleanly toward the viewer
+        // Floating open enchanting book above the crimson cloth, tilted toward the viewer
         if (bookSheet is not null)
         {
             var coverTex = CropSubTexture(bookSheet, 0, 1, 6, 9);   // brown leather + gold trim corners
@@ -857,13 +831,13 @@ public static class MinecraftClientIconRenderer
             DrawQuad3D(lfTipBot, spBot, lfEdgeBot, pageEdgeTex, 0.78);
             DrawQuad3D(spBot, rtTipBot, spEdgeBot, pageEdgeTex, 0.68);
 
-            // C. Open Left & Right parchment pages facing the viewer!
+            // C. Open Left & Right parchment pages facing the viewer.
             var lfTipTop = (spTop.x + lfVec.x, spTop.y + lfVec.y, spTop.z + lfVec.z);
             var rtTipTop = (spTop.x + rtVec.x, spTop.y + rtVec.y, spTop.z + rtVec.z);
             DrawQuad3D(lfTipTop, spTop, lfTipBot, leftPageTex, 0.98);
             DrawQuad3D(spTop, rtTipTop, spBot, rightPageTex, 0.88);
 
-            // D. Subtle center spine crease line so both open pages separate crisply
+            // D. center spine crease line so both open pages separate crisply
             var creaseOff = 0.016 * invSqrt2;
             var crO = (spTop.x - creaseOff, spTop.y - 0.005, spTop.z + creaseOff);
             var crU = (spTop.x + creaseOff, spTop.y - 0.005, spTop.z - creaseOff);
@@ -937,7 +911,7 @@ public static class MinecraftClientIconRenderer
             var a = (c >> 24) & 0xFF;
             if (a == 0)
             {
-                // Very subtle translucent cyan-white glass sheen across interior pane
+                // Very translucent cyan-white glass sheen across interior pane
                 outPx[i] = 0x1CDCF4FFu;
             }
             else
@@ -988,11 +962,11 @@ public static class MinecraftClientIconRenderer
             var h = bmp.PixelSize.Height;
             if (w <= 0 || h <= 0) return null;
 
-            // Animated Minecraft strips (magma, command_block, sea_lantern) are W x (W*N): crop top W x W frame!
+            // Crop top W x W frame from animated texture strips.
             var cropH = cropToSquare && h > w ? w : h;
 
             // Draw into RenderTargetBitmap so Skia converts ANY PNG color type (Gray8, GrayAlpha, Indexed8, RGB24, RGBA32)
-            // cleanly into 32-bit Bgra8888 Premul, then unpremultiply back to exact RGBA pixels!
+            // into 32-bit Bgra8888 premultiplied, then unpremultiply to RGBA.
             using var rtb = new RenderTargetBitmap(new PixelSize(w, cropH), new Vector(96, 96));
             using (var ctx = rtb.CreateDrawingContext())
             {
@@ -1052,10 +1026,6 @@ public static class MinecraftClientIconRenderer
         return RenderPixelItemFromTexture(tex, size);
     }
 
-    /// <summary>
-    /// Оригинальный процедурный 16×16 пиксель-арт рендер всех 24 предметов (включая Булаву),
-    /// чтобы иконки предметов отображались чётко и узнаваемо даже до первого скачивания Minecraft 1.21+ client.jar.
-    /// </summary>
     public static WriteableBitmap RenderProceduralPixelItem(string id, int size = 160)
     {
         var key = string.IsNullOrWhiteSpace(id) ? "mace" : id.ToLowerInvariant();
@@ -1464,7 +1434,6 @@ public static class MinecraftClientIconRenderer
 
     private static WriteableBitmap RenderPixelItemFromTexture(PixelTexture tex, int size)
     {
-
         // Compute largest integer pixel multiplier that fits with clean ~13% padding around the 16x16 item
         var targetInner = (int)(size * 0.74);
         var scale = Math.Max(1, targetInner / tex.Width);
@@ -1475,7 +1444,7 @@ public static class MinecraftClientIconRenderer
 
         var buf = new uint[size * size];
 
-        // 1. Subtle crisp pixel drop-shadow (offset +scale/2 right & down, 28% black) for authentic Minecraft inventory pop
+        // Item drop-shadow (+scale/2 offset, 28% black).
         var shOff = Math.Max(2, scale / 2);
         for (var ty = 0; ty < tex.Height; ty++)
         {
@@ -1502,7 +1471,7 @@ public static class MinecraftClientIconRenderer
             }
         }
 
-        // 2. Crisp nearest-neighbor 16x16 item sprite on top
+        // 16x16 item sprite.
         for (var ty = 0; ty < tex.Height; ty++)
         {
             for (var tx = 0; tx < tex.Width; tx++)
@@ -1552,7 +1521,7 @@ public static class MinecraftClientIconRenderer
         var texW = tex.Width;
         var texH = tex.Height;
 
-        // For partial-height blocks (like enchanting table 0.75), sample bottom 75% of side texture just like Minecraft!
+        // Partial-height blocks sample the bottom portion of the side texture.
         var vStart = vStartOverride ?? (1.0 - vTexRatio);
 
         for (var y = minY; y <= maxY; y++)
@@ -1583,8 +1552,6 @@ public static class MinecraftClientIconRenderer
             }
         }
     }
-
-        // Legacy duplicate LoadJarSquareTexture removed — unified in LoadJarTextureInternal above
 
     private static PixelTexture ApplyTint(PixelTexture src, uint tintRgb)
     {

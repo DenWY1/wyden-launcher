@@ -19,7 +19,6 @@
                 VerticalAlignment="Center">
             <Grid RowDefinitions="Auto,*,Auto">
 
-                <!-- Шапка анализатора крашей -->
                 <Border Grid.Row="0"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,0,0,1"
@@ -73,17 +72,14 @@
                     </Grid>
                 </Border>
 
-                <!-- Тело диагностики -->
                 <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="22,18,22,20" Spacing="14">
 
-                        <!-- Индикатор первичного анализа -->
                         <StackPanel IsVisible="{Binding IsAnalyzing}" Spacing="8" Margin="0,12">
                             <ProgressBar IsIndeterminate="True" Height="4" />
                             <TextBlock Text="{DynamicResource Loc.Crash.AnalyzingText}" Classes="secondary" HorizontalAlignment="Center" />
                         </StackPanel>
 
-                        <!-- Карточка оффлайн-диагноза -->
                         <Border IsVisible="{Binding !IsAnalyzing}"
                                 Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource BorderDefault}"
@@ -103,7 +99,6 @@
                                                TextWrapping="Wrap" />
                                 </StackPanel>
 
-                                <!-- Точная техническая причина (Caused by / зависимость) -->
                                 <Border IsVisible="{Binding HasTechnicalRootCause}"
                                         Background="{DynamicResource BgSurface}"
                                         BorderBrush="{DynamicResource BorderDefault}"
@@ -123,7 +118,6 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- Подозреваемые моды / файлы -->
                                 <StackPanel IsVisible="{Binding HasSuspectedMods}" Spacing="6">
                                     <TextBlock Text="{DynamicResource Loc.Crash.SuspectedHeader}"
                                                FontSize="12"
@@ -150,7 +144,6 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <!-- Рекомендуемые шаги -->
                                 <StackPanel Spacing="6">
                                     <TextBlock Text="{DynamicResource Loc.Crash.SuggestionsHeader}"
                                                FontSize="12"
@@ -182,7 +175,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Блок результата опционального ИИ-разбора -->
                         <Border IsVisible="{Binding ShowAiPanel}"
                                 Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource AccentPrimary}"
@@ -214,7 +206,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Фрагмент crash-report / latest.log -->
                         <StackPanel IsVisible="{Binding HasLogExcerpt}" Spacing="6">
                             <TextBlock Text="{DynamicResource Loc.Crash.LogExcerptHeader}"
                                        FontSize="12.5"
@@ -238,7 +229,6 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Футер действий -->
                 <Border Grid.Row="2"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"

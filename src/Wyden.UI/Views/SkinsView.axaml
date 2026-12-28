@@ -6,10 +6,12 @@
              x:DataType="vm:SkinsViewModel">
 
     <Grid>
-        <!-- Обновлённая студия скинов и плащей: цельная 3D-витрина слева + богатая библиотека скинов и плащей справа -->
-        <Grid ColumnDefinitions="386,*" Margin="26,20,26,20" ColumnSpacing="22">
+        <Grid Margin="24,18,24,18" ColumnSpacing="18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0.40*" MinWidth="310" MaxWidth="386" />
+                <ColumnDefinition Width="0.60*" />
+            </Grid.ColumnDefinitions>
 
-            <!-- ЛЕВАЯ ПАНЕЛЬ: обрамлённая 3D-витрина активного персонажа -->
             <Border Grid.Column="0"
                     Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -17,7 +19,6 @@
                     CornerRadius="12"
                     Padding="16">
                 <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
-                    <!-- Шапка витрины: ник и тихое управление камерой -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="0,0,0,10">
                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                             <TextBlock Text="{Binding Username}"
@@ -26,8 +27,9 @@
                                        Foreground="{DynamicResource TextPrimary}"
                                        TextTrimming="CharacterEllipsis" />
                             <TextBlock Text="{DynamicResource Loc.Skins.RotateHint}"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextSecondary}" />
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextTrimming="CharacterEllipsis" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
@@ -56,7 +58,6 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Быстрый переключатель модели рук Classic / Slim прямо на сцене -->
                     <Border Grid.Row="1"
                             Background="{DynamicResource BgBase}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -80,7 +81,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- 3D-персонаж -->
                     <ctrl:MinecraftCharacter3DControl Grid.Row="2"
                                                       x:Name="StudioCharacter"
                                                       SkinTexture="{Binding ActiveSkinTexture}"
@@ -88,6 +88,7 @@
                                                       IsSlim="{Binding IsSlimModel}"
                                                       IsWalking="{Binding StageIsWalking}"
                                                       AutoRotate="{Binding StageAutoRotate}"
+                                                      EnableAnimations="{Binding EnableAnimations}"
                                                       ShowPedestal="False"
                                                       InitialZoom="0.80"
                                                       CenterYFraction="0.51"
@@ -96,7 +97,6 @@
 
                     <Border Grid.Row="3" Height="1" Background="{DynamicResource BorderDefault}" Margin="0,6,0,12" />
 
-                    <!-- Кнопки действий -->
                     <StackPanel Grid.Row="4" Spacing="10">
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                             <Button Grid.Column="0"
@@ -134,15 +134,16 @@
                 </Grid>
             </Border>
 
-            <!-- ПРАВАЯ ПАНЕЛЬ: Сохранённые скины + Плащи (прямо здесь!) + Стандартные скины -->
             <ScrollViewer Grid.Column="1"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="24" Margin="0,0,6,18">
 
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                            <TextBlock Classes="page-title" Text="{DynamicResource Loc.Skins.Title}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center" ClipToBounds="True">
+                            <TextBlock Classes="page-title"
+                                       Text="{DynamicResource Loc.Skins.Title}"
+                                       TextTrimming="CharacterEllipsis" />
                             <TextBlock Classes="secondary"
                                        Text="{DynamicResource Loc.Skins.HeaderHint}"
                                        TextWrapping="Wrap" />
@@ -151,22 +152,22 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,4,0,0">
                             <Button IsVisible="{Binding IsElyByAccount}"
                                     MinHeight="38"
-                                    Padding="14,0"
+                                    Padding="11,0"
                                     Command="{Binding OpenElyBySkinsCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <ctrl:LucideIcon Data="{StaticResource IconGlobe}" Size="15" />
-                                    <TextBlock Text="{DynamicResource Loc.Skins.OpenElyBySkins}" FontSize="13.5" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconGlobe}" Size="14" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.OpenElyBySkins}" FontSize="13" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
 
                             <Button IsVisible="{Binding IsOnlineAccount}"
                                     IsEnabled="{Binding !IsSyncingProfile}"
                                     MinHeight="38"
-                                    Padding="14,0"
+                                    Padding="11,0"
                                     Command="{Binding SyncOnlineProfileCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="15" />
-                                    <TextBlock Text="{DynamicResource Loc.Skins.SyncProfileBtn}" FontSize="13.5" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconRefresh}" Size="14" />
+                                    <TextBlock Text="{DynamicResource Loc.Skins.SyncProfileBtn}" FontSize="13" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
                         </StackPanel>
@@ -177,7 +178,49 @@
                                Foreground="{DynamicResource StatusSuccess}"
                                FontSize="14" />
 
-                    <!-- Секция 1: Сохранённые скины + плитка Drag-and-Drop -->
+                    <Border IsVisible="{Binding IsOfflineAccount}"
+                            Background="{DynamicResource BgSurface}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="16,14">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                            <Border Grid.Column="0"
+                                    Width="38"
+                                    Height="38"
+                                    CornerRadius="8"
+                                    Background="{DynamicResource BgCard}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Top">
+                                <ctrl:LucideIcon Data="{StaticResource IconUser}"
+                                                 Size="17"
+                                                 Foreground="{DynamicResource AccentPrimary}"
+                                                 HorizontalAlignment="Center"
+                                                 VerticalAlignment="Center" />
+                            </Border>
+
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource Loc.Skins.OfflineBannerTitle}"
+                                           FontSize="14.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Text="{DynamicResource Loc.Skins.OfflineBannerDesc}"
+                                           FontSize="13"
+                                           LineHeight="19"
+                                           Foreground="{DynamicResource TextSecondary}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Button Grid.Column="2"
+                                    MinHeight="38"
+                                    Padding="14,0"
+                                    VerticalAlignment="Center"
+                                    Command="{Binding OpenAccountsCommand}"
+                                    Content="{DynamicResource Loc.Skins.SwitchAccountBtn}" />
+                        </Grid>
+                    </Border>
+
                     <StackPanel Spacing="12">
                         <TextBlock Text="{DynamicResource Loc.Skins.SavedSection}"
                                    FontSize="13"
@@ -302,7 +345,6 @@
                         </WrapPanel>
                     </StackPanel>
 
-                    <!-- Секция 2: Плащи (только реальные плащи авторизованного аккаунта) -->
                     <StackPanel Spacing="10">
                         <StackPanel Spacing="3">
                             <TextBlock Text="{DynamicResource Loc.Skins.CapesSection}"
@@ -372,7 +414,6 @@
                         </ItemsControl>
                     </StackPanel>
 
-                    <!-- Секция 3: Стандартные скины -->
                     <StackPanel Spacing="12">
                         <TextBlock Text="{DynamicResource Loc.Skins.DefaultSection}"
                                    FontSize="13"
@@ -440,8 +481,10 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- Модальное окно «Настройка скина» -->
-        <Grid IsVisible="{Binding IsEditorOpen}">
+        <ContentControl IsVisible="{Binding IsEditorOpen}" Content="{Binding ActiveEditorModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:SkinsViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -468,6 +511,7 @@
                                                               CapeTexture="{Binding DraftCapeTexture}"
                                                               IsSlim="{Binding DraftIsSlim}"
                                                               IsWalking="{Binding DraftIsWalking}"
+                                                              EnableAnimations="{Binding EnableAnimations}"
                                                               InitialZoom="0.80"
                                                               CenterYFraction="0.52"
                                                               MinHeight="340"
@@ -561,5 +605,8 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
     </Grid>
 </UserControl>

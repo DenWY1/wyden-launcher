@@ -81,7 +81,7 @@ public sealed class ForgeModLoaderInstaller : IModLoaderInstaller
         var matched = new List<ModLoaderVersionInfo>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // Maven metadata XML lists versions newest-first (or oldest-first depending on mirror) — inspect order via promotions/version compare
+        // Maven metadata order varies by mirror; sort explicitly.
         var rawMatches = _allMavenVersions
             .Where(v => v.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .Select(v => v[prefix.Length..])

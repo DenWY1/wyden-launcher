@@ -310,7 +310,7 @@ public sealed partial class AccountsViewModel : ViewModelBase
                             "Code ready — confirm sign-in in your browser...");
                     });
 
-                    // Automatically open system browser (zero WebView!)
+                    // Open in the system browser.
                     try { _dialogService.OpenUrlInBrowser(prompt.VerificationUri); } catch { /* user can click button */ }
                 },
                 status => Dispatcher.UIThread.Post(() => MicrosoftStatusText = status),
@@ -323,7 +323,7 @@ public sealed partial class AccountsViewModel : ViewModelBase
         }
         catch (OperationCanceledException)
         {
-            // Cancelled cleanly by closing dialog
+            // Cancelled by closing dialog
         }
         catch (Exception ex)
         {

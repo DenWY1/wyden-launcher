@@ -5,10 +5,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Storage;
 
-/// <summary>
-/// Атомарное чтение и сохранение версионируемого манифеста instances/&lt;Folder&gt;/instance.json
-/// с сохранением опциональных секций (jvm, sync, linkedServer) от будущих обновлений.
-/// </summary>
 public sealed class InstanceManifestService : IInstanceManifestService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -77,10 +73,17 @@ public sealed class InstanceManifestService : IInstanceManifestService
         if (!string.IsNullOrWhiteSpace(dir))
             Directory.CreateDirectory(dir);
 
-        var tmpPath = manifestPath + ".tmp";
-        var json = JsonSerializer.Serialize(manifest, JsonOptions);
-        await File.WriteAllTextAsync(tmpPath, json, Encoding.UTF8, ct).ConfigureAwait(false);
-        File.Move(tmpPath, manifestPath, overwrite: true);
+        var tmpPath = $"{manifestPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var json = JsonSerializer.Serialize(manifest, JsonOptions);
+            await File.WriteAllTextAsync(tmpPath, json, Encoding.UTF8, ct).ConfigureAwait(false);
+            File.Move(tmpPath, manifestPath, overwrite: true);
+        }
+        finally
+        {
+            try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch { /* ignore */ }
+        }
     }
 
     private static List<ManifestContentEntry> BuildContentEntries(IReadOnlyList<ModItem> items, ModContentType type) =>

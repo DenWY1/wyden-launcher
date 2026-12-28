@@ -21,6 +21,7 @@ installer/staging/
 # Local agent / tooling directories and separate website project
 .agents/
 website/
+stream-overlay/
 node_modules/
 
 # OS and log files

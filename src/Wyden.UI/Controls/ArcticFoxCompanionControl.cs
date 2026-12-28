@@ -8,10 +8,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.UI.Controls;
 
-/// <summary>
-/// 2D faceted geometric arctic fox companion rendered via Avalonia DrawingContext.
-/// Sits directly on the 1px sidebar divider above Settings with its tail hanging below.
-/// </summary>
 public sealed class ArcticFoxCompanionControl : Control
 {
     private enum IdlePose
@@ -21,20 +17,23 @@ public sealed class ArcticFoxCompanionControl : Control
         WinterPaw
     }
 
-    private static readonly SolidColorBrush BrushWhite = new(Color.FromRgb(0xF6, 0xF8, 0xFC));
-    private static readonly SolidColorBrush BrushOffWhite = new(Color.FromRgb(0xE6, 0xEB, 0xF3));
-    private static readonly SolidColorBrush BrushLightGray = new(Color.FromRgb(0xC4, 0xCE, 0xDC));
-    private static readonly SolidColorBrush BrushSteel = new(Color.FromRgb(0x7E, 0x8A, 0x9E));
-    private static readonly SolidColorBrush BrushDarkSlate = new(Color.FromRgb(0x3D, 0x45, 0x56));
-    private static readonly SolidColorBrush BrushDarkInk = new(Color.FromRgb(0x20, 0x25, 0x30));
-    private static readonly SolidColorBrush BrushIceCyan = new(Color.FromRgb(0x38, 0xBD, 0xF8));
-    private static readonly SolidColorBrush BrushAlertCutout = new(Color.FromRgb(0x11, 0x13, 0x17));
-    private static readonly SolidColorBrush BrushDefaultAccent = new(Color.FromRgb(0x25, 0x63, 0xEB));
+    private static readonly IImmutableBrush BrushWhite = new SolidColorBrush(Color.FromRgb(0xF6, 0xF8, 0xFC)).ToImmutable();
+    private static readonly IImmutableBrush BrushOffWhite = new SolidColorBrush(Color.FromRgb(0xE6, 0xEB, 0xF3)).ToImmutable();
+    private static readonly IImmutableBrush BrushLightGray = new SolidColorBrush(Color.FromRgb(0xC4, 0xCE, 0xDC)).ToImmutable();
+    private static readonly IImmutableBrush BrushSteel = new SolidColorBrush(Color.FromRgb(0x7E, 0x8A, 0x9E)).ToImmutable();
+    private static readonly IImmutableBrush BrushDarkSlate = new SolidColorBrush(Color.FromRgb(0x3D, 0x45, 0x56)).ToImmutable();
+    private static readonly IImmutableBrush BrushDarkInk = new SolidColorBrush(Color.FromRgb(0x20, 0x25, 0x30)).ToImmutable();
+    private static readonly IImmutableBrush BrushIceCyan = new SolidColorBrush(Color.FromRgb(0x38, 0xBD, 0xF8)).ToImmutable();
+    private static readonly IImmutableBrush BrushAlertCutout = new SolidColorBrush(Color.FromRgb(0x11, 0x13, 0x17)).ToImmutable();
+    private static readonly IImmutableBrush BrushDefaultAccent = new SolidColorBrush(Color.FromRgb(0x25, 0x63, 0xEB)).ToImmutable();
 
     private static readonly Pen EyelidPen = new(BrushDarkInk, 1.35, lineCap: PenLineCap.Round);
     private static readonly Pen AlertStrokePen = new(BrushAlertCutout, 1.5, lineCap: PenLineCap.Square);
     private static readonly Pen SnowflakeMainPen = new(BrushIceCyan, 1.15, lineCap: PenLineCap.Square);
     private static readonly Pen SnowflakeBranchPen = new(BrushIceCyan, 0.95, lineCap: PenLineCap.Square);
+
+    private static readonly TimeSpan ActiveTickInterval = TimeSpan.FromMilliseconds(33);
+    private static readonly TimeSpan IdleTickInterval = TimeSpan.FromMilliseconds(110);
 
     public static readonly StyledProperty<CompanionState> StateProperty =
         AvaloniaProperty.Register<ArcticFoxCompanionControl, CompanionState>(nameof(State), CompanionState.Idle);
@@ -72,7 +71,7 @@ public sealed class ArcticFoxCompanionControl : Control
         Height = 116;
         ClipToBounds = false;
         Cursor = new Cursor(StandardCursorType.Hand);
-        _animTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(40), DispatcherPriority.Render, OnAnimTick);
+        _animTimer = new DispatcherTimer(IdleTickInterval, DispatcherPriority.Background, OnAnimTick);
     }
 
     public CompanionState State
@@ -111,14 +110,18 @@ public sealed class ArcticFoxCompanionControl : Control
         set => SetValue(CrashClickCommandProperty, value);
     }
 
+    private bool _isAttached;
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _isAttached = true;
         UpdateTimerState();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _isAttached = false;
         base.OnDetachedFromVisualTree(e);
         _animTimer.Stop();
     }
@@ -174,16 +177,30 @@ public sealed class ArcticFoxCompanionControl : Control
         InvalidateVisual();
     }
 
+    private bool IsFastPhaseActive()
+    {
+        var clickElapsed = _timeSec - _clickTimeSec;
+        return (clickElapsed is >= 0.0 and < 0.35)
+            || (_timeSec < _blinkUntilSec)
+            || State == CompanionState.Downloading;
+    }
+
     private void UpdateTimerState()
     {
+        var hasClickAnim = (_timeSec - _clickTimeSec) is >= 0.0 and < 0.35;
         var shouldRun =
+            _isAttached &&
             IsVisible &&
             !IsPaused &&
             EnableAnimations &&
-            State != CompanionState.Running;
+            State != CompanionState.Running &&
+            (!Program.IsSoftwareRenderActive || hasClickAnim || State == CompanionState.Downloading);
 
         if (shouldRun)
         {
+            var desired = IsFastPhaseActive() ? ActiveTickInterval : IdleTickInterval;
+            if (_animTimer.Interval != desired)
+                _animTimer.Interval = desired;
             if (!_animTimer.IsEnabled)
                 _animTimer.Start();
         }
@@ -201,13 +218,24 @@ public sealed class ArcticFoxCompanionControl : Control
             return;
         }
 
-        _timeSec += 0.040;
+        _timeSec += _animTimer.Interval.TotalSeconds;
 
         if (_timeSec >= _nextBlinkSec)
         {
             _blinkUntilSec = _timeSec + 0.13;
             _nextBlinkSec = _timeSec + 3.9 + ((int)(_timeSec * 13) % 3) * 1.15;
         }
+
+        if (Program.IsSoftwareRenderActive && !IsFastPhaseActive())
+        {
+            _animTimer.Stop();
+            InvalidateVisual();
+            return;
+        }
+
+        var desired = IsFastPhaseActive() ? ActiveTickInterval : IdleTickInterval;
+        if (_animTimer.Interval != desired)
+            _animTimer.Interval = desired;
 
         InvalidateVisual();
     }
@@ -245,7 +273,7 @@ public sealed class ArcticFoxCompanionControl : Control
         var scaleX = 1.0 + clickWave * 0.055;
         var scaleY = 1.0 + breath - clickWave * 0.055;
 
-        // Subtle alert lean during active downloads
+        // alert lean during active downloads
         var tiltRad = EnableAnimations && State == CompanionState.Downloading
             ? Math.Sin(_timeSec * 1.9) * (1.1 * Math.PI / 180.0)
             : 0.0;
@@ -292,7 +320,7 @@ public sealed class ArcticFoxCompanionControl : Control
             }
         }
 
-        // Floating independent indicators (crashed ! badge and winter snowflake) in logical space
+        // Floating independent indicators (crashed . badge and winter snowflake) in logical space
         using (context.PushTransform(baseTransform))
         {
             if (State == CompanionState.Crashed)
@@ -415,7 +443,7 @@ public sealed class ArcticFoxCompanionControl : Control
             }
         }
 
-        // Subtle dark slate motes matching the winter reference
+        // dark slate motes matching the winter reference
         ctx.FillRectangle(BrushDarkSlate, new Rect(cx - r * 1.45 - 0.8, cy - r * 0.85 - 0.8, 1.6, 1.6));
         ctx.FillRectangle(BrushDarkSlate, new Rect(cx + r * 1.35 - 0.8, cy - r * 0.45 - 0.8, 1.6, 1.6));
         ctx.FillRectangle(BrushDarkSlate, new Rect(cx + r * 1.10 - 0.8, cy + r * 1.15 - 0.8, 1.6, 1.6));

@@ -1,8 +1,5 @@
 namespace Wyden.Core.Models;
 
-/// <summary>
-/// Semantic Version 2.0 comparator supporting pre-release labels (e.g. 0.1.0-beta &lt; 0.1.0-rc.1 &lt; 0.1.0 &lt; 0.1.1).
-/// </summary>
 public static class SemanticVersionComparer
 {
     public static bool IsNewer(string? candidate, string? current) =>
@@ -20,6 +17,9 @@ public static class SemanticVersionComparer
         if (cmp != 0) return cmp;
 
         cmp = va.Patch.CompareTo(vb.Patch);
+        if (cmp != 0) return cmp;
+
+        cmp = va.Revision.CompareTo(vb.Revision);
         if (cmp != 0) return cmp;
 
         // Release version has higher precedence than any pre-release of the same major.minor.patch
@@ -50,12 +50,12 @@ public static class SemanticVersionComparer
         return va.PreRelease.Length.CompareTo(vb.PreRelease.Length);
     }
 
-    private readonly record struct ParsedSemVer(int Major, int Minor, int Patch, string[] PreRelease);
+    private readonly record struct ParsedSemVer(int Major, int Minor, int Patch, int Revision, string[] PreRelease);
 
     private static ParsedSemVer Parse(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
-            return new ParsedSemVer(0, 0, 0, []);
+            return new ParsedSemVer(0, 0, 0, 0, []);
 
         var s = raw.Trim();
         if (s.StartsWith('v') || s.StartsWith('V'))
@@ -79,7 +79,8 @@ public static class SemanticVersionComparer
         var major = nums.Length > 0 && int.TryParse(nums[0], out var m0) ? m0 : 0;
         var minor = nums.Length > 1 && int.TryParse(nums[1], out var m1) ? m1 : 0;
         var patch = nums.Length > 2 && int.TryParse(nums[2], out var m2) ? m2 : 0;
+        var revision = nums.Length > 3 && int.TryParse(nums[3], out var m3) ? m3 : 0;
 
-        return new ParsedSemVer(major, minor, patch, pre);
+        return new ParsedSemVer(major, minor, patch, revision, pre);
     }
 }

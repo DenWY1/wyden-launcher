@@ -4,10 +4,6 @@ using Avalonia.Platform;
 
 namespace Wyden.UI.Rendering;
 
-/// <summary>
-/// Хранит декодированную пиксельную текстуру (BGRA8888) для скина (64x64) или плаща (64x32),
-/// загружает PNG из файлов и встроенных ресурсов (avares://), поддерживает legacy 64x32 скины.
-/// </summary>
 public sealed class PixelTexture
 {
     public PixelTexture(int width, int height, uint[] pixelsBgra)
@@ -261,9 +257,6 @@ public sealed class PixelTexture
     }
 }
 
-/// <summary>
-/// Загружает встроенные оригинальные PNG-скины Steve и Alex из ресурсов.
-/// </summary>
 public static class BuiltInMinecraftTextures
 {
     public static PixelTexture CreateSteveSkin() =>

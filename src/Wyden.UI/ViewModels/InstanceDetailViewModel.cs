@@ -4,8 +4,10 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wyden.Core.Helpers;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
+using Wyden.Infrastructure.Mods;
 using Wyden.UI.Rendering;
 using Wyden.UI.Services;
 
@@ -383,11 +385,6 @@ public sealed partial class InstanceSnapshotRowViewModel : ViewModelBase
     }
 }
 
-/// <summary>
-/// Полноценный экран управления и настройки конкретной сборки:
-/// вкладки Моды (мультивыбор, импорт .jar, безопасное удаление с проверкой зависимостей),
-/// Ресурспаки, Шейдеры, Миры, Логи и индивидуальные Настройки сборки (с реальными версиями загрузчиков).
-/// </summary>
 public sealed partial class InstanceDetailViewModel : ViewModelBase
 {
     private readonly IInstanceRepository _instanceRepository;
@@ -612,9 +609,11 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     }
 
     // Popup Modal: Instance Settings & Selective Export
-    [ObservableProperty] private bool _isInstanceSettingsModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveInstanceSettingsModal))] private bool _isInstanceSettingsModalOpen;
+    public InstanceDetailViewModel? ActiveInstanceSettingsModal => IsInstanceSettingsModalOpen ? this : null;
     [ObservableProperty] private int _settingsTabIndex; // 0=General, 1=Java/RAM, 2=Export & Actions
-    [ObservableProperty] private bool _isExportModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveExportModal))] private bool _isExportModalOpen;
+    public InstanceDetailViewModel? ActiveExportModal => IsExportModalOpen ? this : null;
     [ObservableProperty] private bool _isExporting;
     [ObservableProperty] private string? _exportStatusMessage;
     [ObservableProperty] private bool _exportAllMode;
@@ -688,15 +687,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             SettingsTabIndex = Math.Clamp(idx, 0, 2);
     }
 
-    [RelayCommand]
-    private void ApplyRamPreset(string mbStr)
-    {
-        if (int.TryParse(mbStr, out var mb))
-        {
-            OverrideRam = true;
-            OverrideRamMb = Math.Clamp(mb, 1024, 16384);
-        }
-    }
+    public int MaxAllocatableRamMb => SystemMemoryHelper.MaxAllocatableRamMb;
 
     // Header
     [ObservableProperty] private string _instanceName = string.Empty;
@@ -751,14 +742,16 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     }
 
     // Safe Mod / Content Deletion Modal
-    [ObservableProperty] private bool _isModDeleteModalOpen;
-    [ObservableProperty] private bool _moveDeletedModsToRecycleBin = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveModDeleteModal))] private bool _isModDeleteModalOpen;
+    public InstanceDetailViewModel? ActiveModDeleteModal => IsModDeleteModalOpen ? this : null;
+    [ObservableProperty] private bool _moveDeletedModsToRecycleBin;
     [ObservableProperty] private string? _modDeleteError;
     [ObservableProperty] private bool _isDeletingGeneralContent;
 
     // Delete Instance Confirmation Modal (from Instance Settings)
-    [ObservableProperty] private bool _isDeleteInstanceConfirmOpen;
-    [ObservableProperty] private bool _deleteInstanceMoveFolderToRecycleBin = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveDeleteInstanceConfirmModal))] private bool _isDeleteInstanceConfirmOpen;
+    public InstanceDetailViewModel? ActiveDeleteInstanceConfirmModal => IsDeleteInstanceConfirmOpen ? this : null;
+    [ObservableProperty] private bool _deleteInstanceMoveFolderToRecycleBin;
     [ObservableProperty] private string? _deleteInstanceError;
 
     public bool HasMods => ModsCount > 0;
@@ -908,6 +901,11 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         SettingsStatusMessage = null;
         ModsStatusMessage = null;
         SnapshotsStatusMessage = null;
+        _availableModUpdates = [];
+        AvailableUpdatesCount = 0;
+        IsUpgradeModalOpen = false;
+        IsExportModalOpen = false;
+        IsModVersionModalOpen = false;
         IsBisectConfirmOpen = false;
         IsModDeleteModalOpen = false;
         IsDeleteInstanceConfirmOpen = false;
@@ -977,7 +975,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
 
         OverrideRam = _model.Overrides.AllocatedRamMb.HasValue;
-        OverrideRamMb = _model.Overrides.AllocatedRamMb ?? 4096;
+        OverrideRamMb = SystemMemoryHelper.ClampRamMb(_model.Overrides.AllocatedRamMb ?? _settingsStore.Current.DefaultRamMb);
         OverrideJava = !string.IsNullOrWhiteSpace(_model.Overrides.JavaExecutablePath);
         OverrideJavaPath = _model.Overrides.JavaExecutablePath ?? string.Empty;
         OverrideJvmArgs = _model.Overrides.AdditionalJvmArgs ?? string.Empty;
@@ -1388,7 +1386,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     private void DeleteInstance()
     {
         if (_model is null) return;
-        DeleteInstanceMoveFolderToRecycleBin = true;
+        DeleteInstanceMoveFolderToRecycleBin = false;
         DeleteInstanceError = null;
         IsDeleteInstanceConfirmOpen = true;
     }
@@ -1408,12 +1406,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         try
         {
-            if (DeleteInstanceMoveFolderToRecycleBin)
-            {
-                var instanceDir = _pathService.GetInstanceDirectory(_model.EffectiveFolderKey);
-                if (Directory.Exists(instanceDir))
-                    await _modManagementService.DeletePathAsync(instanceDir, moveToRecycleBin: true);
-            }
+            var instanceDir = _pathService.GetInstanceDirectory(_model.EffectiveFolderKey);
+            if (Directory.Exists(instanceDir))
+                await _modManagementService.DeletePathAsync(instanceDir, moveToRecycleBin: DeleteInstanceMoveFolderToRecycleBin);
 
             await _instanceRepository.DeleteInstanceAsync(_model.Id);
             IsDeleteInstanceConfirmOpen = false;
@@ -1436,6 +1431,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         var scannedMods = await _modManagementService.ScanInstanceModsAsync(_model);
         var updateLookup = _availableModUpdates.ToDictionary(u => u.InstalledFileName, StringComparer.OrdinalIgnoreCase);
 
+        var oldMods = _allMods;
         _allMods = scannedMods
             .Select(entry =>
             {
@@ -1448,6 +1444,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         ModsCount = _allMods.Count;
         ApplyModFilter();
+        DisposeModRowIcons(oldMods);
 
         var dbAll = await _modRepository.GetByInstanceAsync(_model.Id);
         var dbIconByFile = dbAll
@@ -1475,7 +1472,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             if (dbByBase.TryGetValue(baseName, out var dbItem)) rp.ApplyCatalogMetadata(dbItem);
             if (dbIconByFile.TryGetValue(rp.FileName, out var url)) rp.IconUrl = url;
         }
+        var oldRps = ResourcePacks.ToList();
         LoadCollection(ResourcePacks, rps);
+        DisposeContentIcons(oldRps);
 
         var shaders = ScanFilesAndFolders(Path.Combine(gameDir, "shaderpacks"), [".zip"]);
         foreach (var sh in shaders)
@@ -1485,7 +1484,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             if (dbByBase.TryGetValue(baseName, out var dbItem)) sh.ApplyCatalogMetadata(dbItem);
             if (dbIconByFile.TryGetValue(sh.FileName, out var url)) sh.IconUrl = url;
         }
+        var oldShaders = ShaderPacks.ToList();
         LoadCollection(ShaderPacks, shaders);
+        DisposeContentIcons(oldShaders);
 
         LoadCollection(Worlds, ScanDirectories(Path.Combine(gameDir, "saves")));
         RebuildDatapackTargets(gameDir);
@@ -1494,7 +1495,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         await RefreshBisectStateAsync();
         OnPropertyChanged(nameof(CanStartModBisect));
 
-        _ = LoadContentIconsAsync(_allMods.ToList(), rps, shaders.Concat(DataPacks).ToList());
+        _ = LoadContentIconsAsync(_allMods.ToList(), rps, shaders);
 
         // If any installed mods/packs/shaders still lack an icon URL from Modrinth/CurseForge, enrich silently in background
         var needsEnrich = _allMods.Any(m => string.IsNullOrWhiteSpace(m.Entry.IconUrl))
@@ -1558,7 +1559,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     {
         if (_model is null || SelectedDatapackTarget is null)
         {
+            var prev = DataPacks.ToList();
             DataPacks.Clear();
+            DisposeContentIcons(prev);
             return;
         }
 
@@ -1577,8 +1580,32 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
                 dp.IconUrl = url;
         }
 
+        var oldPacks = DataPacks.ToList();
         LoadCollection(DataPacks, packs);
-        _ = LoadContentIconsAsync([], [], packs);
+        DisposeContentIcons(oldPacks);
+        _ = LoadDataPackIconsAsync(packs);
+    }
+
+    private CancellationTokenSource? _datapackIconCts;
+
+    private async Task LoadDataPackIconsAsync(List<LocalContentFileItem> packs)
+    {
+        _datapackIconCts?.Cancel();
+        _datapackIconCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _datapackIconCts = cts;
+        var token = cts.Token;
+
+        using var gate = new SemaphoreSlim(4, 4);
+        var tasks = packs.Select(item => LoadSingleContentItemIconAsync(item, gate, token)).ToList();
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch
+        {
+            // Ignore cancellation
+        }
     }
 
     [RelayCommand]
@@ -1689,48 +1716,152 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _iconLoadCts?.Dispose();
         var cts = new CancellationTokenSource();
         _iconLoadCts = cts;
+        var token = cts.Token;
 
         try
         {
-            var tasks = new List<Task>();
+            using var gate = new SemaphoreSlim(6, 6);
+            var tasks = new List<Task>(mods.Count + rps.Count + shaders.Count);
 
-            foreach (var mod in mods.Where(m => !string.IsNullOrWhiteSpace(m.Entry.IconUrl)))
+            foreach (var mod in mods)
             {
                 tasks.Add(Task.Run(async () =>
                 {
-                    var path = await _catalogService.GetCachedContentIconPathAsync(mod.Entry.IconUrl, mod.Entry.ProjectId ?? mod.FileName, cts.Token);
-                    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || cts.IsCancellationRequested) return;
+                    await gate.WaitAsync(token);
                     try
                     {
+                        if (token.IsCancellationRequested) return;
+
+                        string? path = null;
+                        if (!string.IsNullOrWhiteSpace(mod.Entry.IconUrl))
+                        {
+                            path = await _catalogService.GetCachedContentIconPathAsync(
+                                mod.Entry.IconUrl,
+                                mod.Entry.ProjectId ?? mod.FileName,
+                                token);
+                        }
+
+                        // Fallback for manually installed / offline mods: extract embedded icon directly from the .jar
+                        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                            path = LocalArchiveIconExtractor.TryExtractIconToCache(mod.Entry.FullPath, _pathService.CacheDirectory);
+
+                        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || token.IsCancellationRequested)
+                            return;
+
                         await using var fs = File.OpenRead(path);
                         var bmp = Bitmap.DecodeToWidth(fs, 64);
-                        Dispatcher.UIThread.Post(() => mod.IconBitmap = bmp);
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (token.IsCancellationRequested)
+                            {
+                                try { bmp.Dispose(); } catch { /* ignore */ }
+                                return;
+                            }
+
+                            var prev = mod.IconBitmap;
+                            mod.IconBitmap = bmp;
+                            if (prev is not null && !ReferenceEquals(prev, bmp))
+                            {
+                                try { prev.Dispose(); } catch { /* ignore */ }
+                            }
+                        });
                     }
                     catch { /* ignore */ }
-                }, cts.Token));
+                    finally
+                    {
+                        gate.Release();
+                    }
+                }, token));
             }
 
-            foreach (var item in rps.Concat(shaders).Where(x => !string.IsNullOrWhiteSpace(x.IconUrl)))
-            {
-                tasks.Add(Task.Run(async () =>
-                {
-                    var path = await _catalogService.GetCachedContentIconPathAsync(item.IconUrl, item.FileName, cts.Token);
-                    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || cts.IsCancellationRequested) return;
-                    try
-                    {
-                        await using var fs = File.OpenRead(path);
-                        var bmp = Bitmap.DecodeToWidth(fs, 64);
-                        Dispatcher.UIThread.Post(() => item.IconBitmap = bmp);
-                    }
-                    catch { /* ignore */ }
-                }, cts.Token));
-            }
+            foreach (var item in rps.Concat(shaders))
+                tasks.Add(LoadSingleContentItemIconAsync(item, gate, token));
 
             await Task.WhenAll(tasks);
         }
         catch
         {
             // Ignore cancellation
+        }
+    }
+
+    private Task LoadSingleContentItemIconAsync(LocalContentFileItem item, SemaphoreSlim gate, CancellationToken token) =>
+        Task.Run(async () =>
+        {
+            await gate.WaitAsync(token);
+            try
+            {
+                if (token.IsCancellationRequested) return;
+
+                string? path = null;
+                if (!string.IsNullOrWhiteSpace(item.IconUrl))
+                    path = await _catalogService.GetCachedContentIconPathAsync(item.IconUrl, item.FileName, token);
+
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                    path = LocalArchiveIconExtractor.TryExtractIconToCache(item.FullPath, _pathService.CacheDirectory);
+
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || token.IsCancellationRequested)
+                    return;
+
+                await using var fs = File.OpenRead(path);
+                var bmp = Bitmap.DecodeToWidth(fs, 64);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        try { bmp.Dispose(); } catch { /* ignore */ }
+                        return;
+                    }
+
+                    var prev = item.IconBitmap;
+                    item.IconBitmap = bmp;
+                    if (prev is not null && !ReferenceEquals(prev, bmp))
+                    {
+                        try { prev.Dispose(); } catch { /* ignore */ }
+                    }
+                });
+            }
+            catch { /* ignore */ }
+            finally
+            {
+                gate.Release();
+            }
+        }, token);
+
+    public void TrimTransientMemory()
+    {
+        _iconLoadCts?.Cancel();
+        _datapackIconCts?.Cancel();
+        DisposeModRowIcons(_allMods);
+        DisposeContentIcons(ResourcePacks);
+        DisposeContentIcons(ShaderPacks);
+        DisposeContentIcons(DataPacks);
+        LatestLogText = string.Empty;
+    }
+
+    private static void DisposeModRowIcons(IEnumerable<InstalledModRowViewModel> rows)
+    {
+        foreach (var m in rows)
+        {
+            var bmp = m.IconBitmap;
+            m.IconBitmap = null;
+            if (bmp is not null)
+            {
+                try { bmp.Dispose(); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    private static void DisposeContentIcons(IEnumerable<LocalContentFileItem> items)
+    {
+        foreach (var item in items)
+        {
+            var bmp = item.IconBitmap;
+            item.IconBitmap = null;
+            if (bmp is not null)
+            {
+                try { bmp.Dispose(); } catch { /* ignore */ }
+            }
         }
     }
 
@@ -1822,10 +1953,11 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             _availableModUpdates = updates.ToList();
             AvailableUpdatesCount = _availableModUpdates.Count;
 
-            // Reload DB-enriched icon URLs and apply update badges cleanly
+            // Reload DB-enriched icon URLs and apply update badges
             var refreshedMods = await _modManagementService.ScanInstanceModsAsync(targetInstance);
             var updateLookup = _availableModUpdates.ToDictionary(u => u.InstalledFileName, StringComparer.OrdinalIgnoreCase);
 
+            var oldMods = _allMods;
             _allMods = refreshedMods
                 .Select(entry =>
                 {
@@ -1838,6 +1970,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
             ModsCount = _allMods.Count;
             ApplyModFilter();
+            DisposeModRowIcons(oldMods);
 
             var dbAll = await _modRepository.GetByInstanceAsync(targetInstance.Id);
             var dbIconByFile = dbAll
@@ -1952,13 +2085,13 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
-    // --- Universal Content Version Switcher (Mods, Resource Packs, Shaders, Datapacks) ---
     public ObservableCollection<ModVersionSwitchOptionViewModel> ModVersionOptions { get; } = [];
     private List<ModVersionSwitchOptionViewModel> _allLoadedVersionOptions = [];
 
     private ContentVersionSwitchTarget? _versionSwitchTarget;
 
-    [ObservableProperty] private bool _isModVersionModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveModVersionModal))] private bool _isModVersionModalOpen;
+    public InstanceDetailViewModel? ActiveModVersionModal => IsModVersionModalOpen ? this : null;
     [ObservableProperty] private InstalledModRowViewModel? _versionSwitchMod;
     [ObservableProperty] private bool _isLoadingModVersions;
     [ObservableProperty] private bool _isApplyingModVersion;
@@ -2327,13 +2460,13 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
-    // --- Smart Conflict-Free Instance Minecraft Upgrade Wizard ---
     public ObservableCollection<string> UpgradeMinecraftVersions { get; } = [];
     public ObservableCollection<ModLoaderVersionInfo> AvailableUpgradeLoaderVersions { get; } = [];
     public ObservableCollection<InstanceUpgradeRowViewModel> UpgradePlanRows { get; } = [];
     public ObservableCollection<string> UpgradeConflictNotes { get; } = [];
 
-    [ObservableProperty] private bool _isUpgradeModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveUpgradeModal))] private bool _isUpgradeModalOpen;
+    public InstanceDetailViewModel? ActiveUpgradeModal => IsUpgradeModalOpen ? this : null;
     [ObservableProperty] private string _upgradeTargetMcVersion = string.Empty;
     [ObservableProperty] private ModLoaderType _upgradeTargetLoaderType = ModLoaderType.Fabric;
     [ObservableProperty] private ModLoaderVersionInfo? _selectedUpgradeLoaderVersion;
@@ -2828,7 +2961,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _pendingDeleteContentItem = item;
         IsDeletingGeneralContent = true;
         ModDeleteError = null;
-        MoveDeletedModsToRecycleBin = true;
+        MoveDeletedModsToRecycleBin = false;
 
         PendingDeleteModNames.Clear();
         PendingDeleteModNames.Add(item.FileName);
@@ -2843,7 +2976,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _pendingDeleteContentItem = null;
         IsDeletingGeneralContent = false;
         ModDeleteError = null;
-        MoveDeletedModsToRecycleBin = true;
+        MoveDeletedModsToRecycleBin = false;
 
         PendingDeleteModNames.Clear();
         foreach (var t in targets)
@@ -2938,8 +3071,6 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             _suppressSelectionCallbacks = false;
         }
     }
-
-    // --- Instance Snapshots & Mod Bisect ---
 
     private async Task RefreshSnapshotsAsync()
     {
@@ -3236,8 +3367,6 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             IsBisectBusy = false;
         }
     }
-
-    // --- Per-Instance Settings Commands ---
 
     [RelayCommand]
     private async Task BrowseJavaOverrideAsync()

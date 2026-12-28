@@ -6,10 +6,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Services;
 
-/// <summary>
-/// Checks wydenmc.net/releases/latest.json with automatic fallback to GitHub Releases (DenWY1/wyden-launcher),
-/// and supports streaming download + SHA-256 verification of the Windows installer.
-/// </summary>
 public sealed partial class UpdateCheckService : IUpdateCheckService
 {
     public const string DefaultManifestUrl = "https://wydenmc.net/releases/latest.json";
@@ -35,12 +31,12 @@ public sealed partial class UpdateCheckService : IUpdateCheckService
 
     public async Task<LauncherUpdateInfo> CheckForUpdatesAsync(string currentVersion, CancellationToken ct = default)
     {
-        // 1. Primary: wydenmc.net manifest (fast timeout so offline/unpurchased domain falls back quickly)
+        // Primary: wydenmc.net manifest (fast timeout so offline/unpurchased domain falls back quickly)
         var primary = await TryCheckPrimaryManifestAsync(currentVersion, ct).ConfigureAwait(false);
         if (primary is not null)
             return primary;
 
-        // 2. Fallback: GitHub Releases API (supports both stable releases and beta pre-releases)
+        // Fallback: GitHub Releases API (supports both stable releases and beta pre-releases)
         var github = await TryCheckGitHubReleasesAsync(currentVersion, ct).ConfigureAwait(false);
         if (github is not null)
             return github;

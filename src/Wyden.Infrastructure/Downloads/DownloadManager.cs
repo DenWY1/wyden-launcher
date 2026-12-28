@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -7,14 +8,12 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Downloads;
 
-/// <summary>
-/// Многопоточный менеджер загрузок с проверкой SHA-1 / SHA-256, атомарной записью (.part),
-/// потоковым хэшированием на лету и персистентным кэшем проверенных файлов (size + mtime + hash).
-/// </summary>
 public sealed class DownloadManager : IDownloadManager
 {
     private const int MaxRetries = 3;
     private const int MaxTrackedTasks = 200;
+    private const long MultiPartThresholdBytes = 4 * 1024 * 1024; // 4 MiB
+    private const int ReadStallTimeoutSeconds = 30;
 
     private sealed record VerifiedFileRecord(long Size, long LastWriteUtcTicks, string? Sha1, string? Sha256);
 
@@ -25,6 +24,7 @@ public sealed class DownloadManager : IDownloadManager
     private readonly List<DownloadTaskItem> _recentTasks = [];
 
     private readonly ConcurrentDictionary<string, VerifiedFileRecord> _verifiedCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _pathLocks = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _cacheIoLock = new(1, 1);
     private volatile bool _cacheLoaded;
     private int _cacheDirty;
@@ -74,7 +74,7 @@ public sealed class DownloadManager : IDownloadManager
         }
 
         using var client = CreateDownloadClient();
-        await DownloadSingleWithRetriesAsync(client, task, verifyHashes, progress, null, ct).ConfigureAwait(false);
+        await DownloadSingleWithRetriesAsync(client, task, verifyHashes, progress, null, enableMultiPart: true, ct).ConfigureAwait(false);
         FlushVerifiedCacheInBackgroundIfDirty();
     }
 
@@ -92,8 +92,10 @@ public sealed class DownloadManager : IDownloadManager
         var verifyHashes = _settingsStore.Current.VerifyDownloadHashes;
         var baseConcurrency = Math.Clamp(_settingsStore.Current.MaxConcurrentDownloads, 2, 16);
         var maxConcurrency = tasks.Count >= 100
-            ? Math.Clamp(Math.Max(baseConcurrency, 16), 4, 24)
-            : baseConcurrency;
+            ? Math.Clamp(Math.Max(baseConcurrency, 20), 8, 24)
+            : tasks.Count >= 12
+                ? Math.Clamp(Math.Max(baseConcurrency, 14), 6, 20)
+                : baseConcurrency;
 
         var totalFiles = tasks.Count;
         var completedFiles = 0;
@@ -163,6 +165,10 @@ public sealed class DownloadManager : IDownloadManager
             return;
         }
 
+        // Deduplicate pending tasks by normalized destination path so parallel workers never collide on the same target file
+        var seenDest = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        pending = pending.Where(p => seenDest.Add(Path.GetFullPath(p.DestinationPath))).ToList();
+
         // Track up to 40 representative pending items in UI queue to keep list crisp
         foreach (var item in pending.Take(40))
             TrackTask(item);
@@ -198,6 +204,7 @@ public sealed class DownloadManager : IDownloadManager
                             ReportBatch(item.Title);
                         }
                     },
+                    enableMultiPart: false,
                     token).ConfigureAwait(false);
 
                 if (item.TotalBytes > prevReportedBytes)
@@ -234,6 +241,7 @@ public sealed class DownloadManager : IDownloadManager
     private HttpClient CreateDownloadClient()
     {
         var client = _httpFactory.CreateClient("downloads");
+        client.Timeout = Timeout.InfiniteTimeSpan;
         client.DefaultRequestHeaders.Accept.Clear();
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
         return client;
@@ -245,6 +253,7 @@ public sealed class DownloadManager : IDownloadManager
         bool verifyHashes,
         IProgress<double>? fileProgress,
         Action<long>? onBytesUpdated,
+        bool enableMultiPart,
         CancellationToken ct)
     {
         var dir = Path.GetDirectoryName(task.DestinationPath);
@@ -257,6 +266,28 @@ public sealed class DownloadManager : IDownloadManager
         var needSha256 = verifyHashes && !string.IsNullOrWhiteSpace(task.ExpectedSha256);
         var needSha1 = verifyHashes && !needSha256 && !string.IsNullOrWhiteSpace(task.ExpectedSha1);
 
+        // Fast path for large single files (Java runtimes, server cores, modpacks): parallel HTTP Range segments
+        if (enableMultiPart && (task.TotalBytes <= 0 || task.TotalBytes >= MultiPartThresholdBytes))
+        {
+            try
+            {
+                if (await TryDownloadMultiPartAsync(client, task, partPath, needSha256, needSha1, fileProgress, onBytesUpdated, ct).ConfigureAwait(false))
+                    return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                TryDeleteFile(partPath);
+                task.Status = DownloadTaskStatus.Cancelled;
+                TaskUpdated?.Invoke(this, task);
+                throw;
+            }
+            catch
+            {
+                // Fall back to standard single-stream download with retries
+                TryDeleteFile(partPath);
+            }
+        }
+
         for (var attempt = 1; attempt <= MaxRetries; attempt++)
         {
             ct.ThrowIfCancellationRequested();
@@ -268,7 +299,10 @@ public sealed class DownloadManager : IDownloadManager
                 task.DownloadedBytes = 0;
                 TaskUpdated?.Invoke(this, task);
 
-                using var response = await client.GetAsync(task.Url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                headerCts.CancelAfter(TimeSpan.FromSeconds(ReadStallTimeoutSeconds));
+
+                using var response = await client.GetAsync(task.Url, HttpCompletionOption.ResponseHeadersRead, headerCts.Token).ConfigureAwait(false);
                 response.EnsureSuccessStatusCode();
 
                 var contentLength = response.Content.Headers.ContentLength;
@@ -279,15 +313,27 @@ public sealed class DownloadManager : IDownloadManager
                 using var sha1Hasher = needSha1 ? IncrementalHash.CreateHash(HashAlgorithmName.SHA1) : null;
 
                 await using (var remote = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-                await using (var local = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                await using (var local = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, 131072, useAsync: true))
                 {
-                    var buffer = new byte[81920];
+                    var buffer = new byte[131072];
                     long copied = 0;
                     var lastNotify = 0L;
 
                     while (true)
                     {
-                        var read = await remote.ReadAsync(buffer, ct).ConfigureAwait(false);
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        readCts.CancelAfter(TimeSpan.FromSeconds(ReadStallTimeoutSeconds));
+
+                        int read;
+                        try
+                        {
+                            read = await remote.ReadAsync(buffer, readCts.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            throw new TimeoutException($"Соединение зависло при загрузке ({ReadStallTimeoutSeconds} с без данных).");
+                        }
+
                         if (read == 0)
                             break;
 
@@ -307,6 +353,12 @@ public sealed class DownloadManager : IDownloadManager
                             TaskUpdated?.Invoke(this, task);
                         }
                     }
+
+                    if (contentLength.HasValue && contentLength.Value > 0 && copied != contentLength.Value)
+                        throw new IOException($"Загрузка оборвалась раньше конца файла ({copied} из {contentLength.Value} байт).");
+
+                    if (copied == 0 && (!contentLength.HasValue || contentLength.Value > 0))
+                        throw new IOException("Сервер вернул пустой ответ (0 байт).");
 
                     task.DownloadedBytes = copied;
                     if (task.TotalBytes <= 0)
@@ -334,7 +386,17 @@ public sealed class DownloadManager : IDownloadManager
                     verifiedSha1 = actual;
                 }
 
-                File.Move(partPath, task.DestinationPath, overwrite: true);
+                var destKey = Path.GetFullPath(task.DestinationPath);
+                var pathGate = _pathLocks.GetOrAdd(destKey, _ => new SemaphoreSlim(1, 1));
+                await pathGate.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    File.Move(partPath, task.DestinationPath, overwrite: true);
+                }
+                finally
+                {
+                    pathGate.Release();
+                }
                 if (verifiedSha1 is not null || verifiedSha256 is not null)
                     RecordVerifiedFile(task.DestinationPath, verifiedSha1, verifiedSha256);
 
@@ -343,7 +405,7 @@ public sealed class DownloadManager : IDownloadManager
                 TaskUpdated?.Invoke(this, task);
                 return;
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 TryDeleteFile(partPath);
                 task.Status = DownloadTaskStatus.Cancelled;
@@ -365,6 +427,199 @@ public sealed class DownloadManager : IDownloadManager
         task.ErrorMessage = lastException?.Message ?? "Ошибка загрузки";
         TaskUpdated?.Invoke(this, task);
         throw new IOException($"Ошибка загрузки «{task.Title}» после {MaxRetries} попыток: {task.ErrorMessage}", lastException);
+    }
+
+    private async Task<bool> TryDownloadMultiPartAsync(
+        HttpClient client,
+        DownloadTaskItem task,
+        string partPath,
+        bool needSha256,
+        bool needSha1,
+        IProgress<double>? fileProgress,
+        Action<long>? onBytesUpdated,
+        CancellationToken ct)
+    {
+        // Probe Range support with a 1-byte GET (works even on CDNs that omit Accept-Ranges on HEAD)
+        string resolvedUrl;
+        long totalBytes;
+
+        using (var probeReq = new HttpRequestMessage(HttpMethod.Get, task.Url))
+        {
+            probeReq.Headers.Range = new RangeHeaderValue(0, 0);
+            using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            probeCts.CancelAfter(TimeSpan.FromSeconds(15));
+
+            using var probeResp = await client.SendAsync(probeReq, HttpCompletionOption.ResponseHeadersRead, probeCts.Token).ConfigureAwait(false);
+            if (probeResp.StatusCode != HttpStatusCode.PartialContent)
+                return false;
+
+            var rangeLen = probeResp.Content.Headers.ContentRange?.Length;
+            if (!rangeLen.HasValue || rangeLen.Value < MultiPartThresholdBytes)
+                return false;
+
+            totalBytes = rangeLen.Value;
+            resolvedUrl = probeResp.RequestMessage?.RequestUri?.ToString() ?? task.Url;
+            // Drain the single probe byte so SocketsHttpHandler can reuse the warm TLS connection
+            _ = await probeResp.Content.ReadAsByteArrayAsync(probeCts.Token).ConfigureAwait(false);
+        }
+
+        task.Status = DownloadTaskStatus.Running;
+        task.ErrorMessage = null;
+        task.TotalBytes = totalBytes;
+        task.DownloadedBytes = 0;
+        TaskUpdated?.Invoke(this, task);
+
+        var segmentCount = totalBytes >= 24 * 1024 * 1024 ? 6 : 4;
+        var segmentSize = (totalBytes + segmentCount - 1) / segmentCount;
+        long totalCopied = 0;
+        long lastNotify = 0;
+
+        using (var fileHandle = File.OpenHandle(
+            partPath,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            FileOptions.Asynchronous,
+            preallocationSize: totalBytes))
+        {
+            RandomAccess.SetLength(fileHandle, totalBytes);
+
+            var segmentTasks = new Task[segmentCount];
+            for (var i = 0; i < segmentCount; i++)
+            {
+                var start = i * segmentSize;
+                var end = Math.Min(totalBytes - 1, start + segmentSize - 1);
+                if (start > end)
+                {
+                    segmentTasks[i] = Task.CompletedTask;
+                    continue;
+                }
+
+                segmentTasks[i] = DownloadSegmentAsync(
+                    client,
+                    resolvedUrl,
+                    fileHandle,
+                    start,
+                    end,
+                    delta =>
+                    {
+                        var nowCopied = Interlocked.Add(ref totalCopied, delta);
+                        task.DownloadedBytes = nowCopied;
+
+                        var now = Environment.TickCount64;
+                        var prev = Volatile.Read(ref lastNotify);
+                        if (now - prev >= 60 && Interlocked.CompareExchange(ref lastNotify, now, prev) == prev)
+                        {
+                            onBytesUpdated?.Invoke(nowCopied);
+                            fileProgress?.Report(Math.Clamp((double)nowCopied / totalBytes * 100.0, 0.0, 100.0));
+                            TaskUpdated?.Invoke(this, task);
+                        }
+                    },
+                    ct);
+            }
+
+            await Task.WhenAll(segmentTasks).ConfigureAwait(false);
+        }
+
+        task.DownloadedBytes = totalBytes;
+        onBytesUpdated?.Invoke(totalBytes);
+
+        string? verifiedSha1 = null;
+        string? verifiedSha256 = null;
+
+        if (needSha256)
+        {
+            var actual = await ComputeHashHexAsync(partPath, useSha256: true, ct).ConfigureAwait(false);
+            var expected = task.ExpectedSha256!.Trim();
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Несовпадение SHA-256 (ожидалось {expected[..Math.Min(8, expected.Length)]}..., получено {actual[..8]}...).");
+            verifiedSha256 = actual;
+        }
+        else if (needSha1)
+        {
+            var actual = await ComputeHashHexAsync(partPath, useSha256: false, ct).ConfigureAwait(false);
+            var expected = task.ExpectedSha1!.Trim();
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Несовпадение SHA-1 (ожидалось {expected[..Math.Min(8, expected.Length)]}..., получено {actual[..8]}...).");
+            verifiedSha1 = actual;
+        }
+
+        File.Move(partPath, task.DestinationPath, overwrite: true);
+        if (verifiedSha1 is not null || verifiedSha256 is not null)
+            RecordVerifiedFile(task.DestinationPath, verifiedSha1, verifiedSha256);
+
+        task.Status = DownloadTaskStatus.Completed;
+        fileProgress?.Report(100.0);
+        TaskUpdated?.Invoke(this, task);
+        return true;
+    }
+
+    private static async Task DownloadSegmentAsync(
+        HttpClient client,
+        string url,
+        Microsoft.Win32.SafeHandles.SafeFileHandle fileHandle,
+        long start,
+        long end,
+        Action<int> onBytesRead,
+        CancellationToken ct)
+    {
+        var offset = start;
+        var buffer = new byte[131072];
+
+        for (var attempt = 1; attempt <= MaxRetries; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, url);
+                req.Headers.Range = new RangeHeaderValue(offset, end);
+
+                using var headerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                headerCts.CancelAfter(TimeSpan.FromSeconds(ReadStallTimeoutSeconds));
+
+                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, headerCts.Token).ConfigureAwait(false);
+                if (resp.StatusCode != HttpStatusCode.PartialContent)
+                    throw new IOException($"Ожидался HTTP 206 Partial Content для сегмента, получено HTTP {(int)resp.StatusCode}.");
+
+                await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+                while (offset <= end)
+                {
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    readCts.CancelAfter(TimeSpan.FromSeconds(ReadStallTimeoutSeconds));
+
+                    int read;
+                    try
+                    {
+                        var remaining = (int)Math.Min(buffer.Length, end - offset + 1);
+                        read = await stream.ReadAsync(buffer.AsMemory(0, remaining), readCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        throw new TimeoutException($"Таймаут чтения сегмента ({ReadStallTimeoutSeconds} с).");
+                    }
+
+                    if (read == 0)
+                        break;
+
+                    await RandomAccess.WriteAsync(fileHandle, buffer.AsMemory(0, read), offset, ct).ConfigureAwait(false);
+                    offset += read;
+                    onBytesRead(read);
+                }
+
+                if (offset > end)
+                    return;
+
+                throw new IOException($"Неполный сегмент: получено {offset - start} из {end - start + 1} байт.");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch when (attempt < MaxRetries)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(400 * attempt * attempt), ct).ConfigureAwait(false);
+            }
+        }
     }
 
     private async Task<bool> IsExistingFileValidAsync(DownloadTaskItem task, bool verifyHashes, CancellationToken ct)
@@ -475,7 +730,7 @@ public sealed class DownloadManager : IDownloadManager
                 }
                 catch
                 {
-                    // Corrupted cache will regenerate cleanly on next verification
+                    // Corrupted cache will regenerate on next verification
                 }
             }
 
@@ -507,9 +762,16 @@ public sealed class DownloadManager : IDownloadManager
 
                 var snapshot = new Dictionary<string, VerifiedFileRecord>(_verifiedCache, StringComparer.OrdinalIgnoreCase);
                 var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
-                var json = JsonSerializer.Serialize(snapshot);
-                await File.WriteAllTextAsync(tmp, json).ConfigureAwait(false);
-                File.Move(tmp, path, overwrite: true);
+                try
+                {
+                    var json = JsonSerializer.Serialize(snapshot);
+                    await File.WriteAllTextAsync(tmp, json).ConfigureAwait(false);
+                    File.Move(tmp, path, overwrite: true);
+                }
+                finally
+                {
+                    TryDeleteFile(tmp);
+                }
             }
             catch
             {

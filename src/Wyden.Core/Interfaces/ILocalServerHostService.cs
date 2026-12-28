@@ -2,11 +2,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Core.Interfaces;
 
-/// <summary>
-/// Локальный хостинг серверов Minecraft на ПК пользователя:
-/// загрузка ядер (Paper, Purpur, Fabric, Vanilla, Forge, NeoForge), управление процессом JVM,
-/// потоковая консоль, live-метрики, редактор server.properties, плагины/моды, игроки и ZIP-бэкапы.
-/// </summary>
 public interface ILocalServerHostService
 {
     event EventHandler<LocalServerLogEventArgs>? LogReceived;

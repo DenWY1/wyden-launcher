@@ -9,18 +9,11 @@ public sealed record PooledAssetInfo(
     uint Murmur2,
     long SizeBytes);
 
-/// <summary>
-/// Связывание файлов из общего пула в папку сборки через NTFS hardlink (без прав администратора)
-/// с автоматическим fallback на копирование при разных томах/ФС. Symlink не используется.
-/// </summary>
 public interface IFileLinkService
 {
     bool LinkOrCopy(string sourcePoolPath, string destinationPath);
 }
 
-/// <summary>
-/// Общий content-addressed пул файлов (pool/&lt;sha512[..2]&gt;/&lt;sha512&gt;).
-/// </summary>
 public interface IAssetPoolService
 {
     Task<PooledAssetInfo> EnsureDownloadedToPoolAsync(
@@ -37,9 +30,6 @@ public interface IAssetPoolService
     string? TryGetPoolFilePath(string sha512);
 }
 
-/// <summary>
-/// Чтение и атомарная запись версионируемого манифеста instances/&lt;Folder&gt;/instance.json.
-/// </summary>
 public interface IInstanceManifestService
 {
     Task<InstanceManifest?> LoadAsync(Instance instance, CancellationToken ct = default);
@@ -59,9 +49,6 @@ public sealed record PresenceConnectionStatus(
     PresenceDiagnosticState State,
     string? Detail = null);
 
-/// <summary>
-/// Контракт сервиса статусов активности (Discord Rich Presence).
-/// </summary>
 public interface IPresenceService
 {
     Task UpdatePresenceAsync(PresenceState state, CancellationToken ct = default);

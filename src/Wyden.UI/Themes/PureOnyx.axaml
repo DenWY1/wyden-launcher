@@ -1,6 +1,5 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Тема: Тёмный оникс (глубокий строгий матовый чёрный, тихие границы) -->
     <Color x:Key="BgBaseColor">#0B0C0F</Color>
     <Color x:Key="BgSurfaceColor">#121418</Color>
     <Color x:Key="BgCardColor">#191C22</Color>

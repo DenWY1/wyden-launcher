@@ -8,9 +8,6 @@ using Wyden.UI.Services;
 
 namespace Wyden.UI.ViewModels;
 
-/// <summary>
-/// ViewModel for the crash diagnostics dialog (offline log analysis and optional OpenAI-compatible review).
-/// </summary>
 public sealed partial class CrashAnalyzerViewModel : ViewModelBase
 {
     private readonly ICrashAnalyzer _crashAnalyzer;

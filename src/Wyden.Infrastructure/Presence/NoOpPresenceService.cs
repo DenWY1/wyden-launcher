@@ -3,9 +3,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Presence;
 
-/// <summary>
-/// No-Op реализация IPresenceService — точка подключения будущих статусов активности без влияния на ядро.
-/// </summary>
 public sealed class NoOpPresenceService : IPresenceService
 {
     public Task UpdatePresenceAsync(PresenceState state, CancellationToken ct = default) =>

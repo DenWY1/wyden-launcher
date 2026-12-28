@@ -72,6 +72,7 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IModPlatformClient>(sp => sp.GetRequiredService<ModrinthCatalogProvider>());
         services.AddSingleton<IModPlatformClient>(sp => sp.GetRequiredService<CurseForgeCatalogProvider>());
         services.AddSingleton<IContentCatalogService, ContentCatalogService>();
+        services.AddSingleton<ISkinModService, SkinModService>();
 
         // Settings sync, external launcher importer, backups, instance snapshots, and local server hosting
         services.AddSingleton<ISettingsSyncService, SettingsSyncService>();

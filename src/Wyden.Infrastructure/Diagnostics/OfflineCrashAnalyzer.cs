@@ -7,11 +7,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Diagnostics;
 
-/// <summary>
-/// Rule-based offline crash analyzer for crash-reports/, hs_err_pid*.log, and latest.log.
-/// Cross-references stack traces, Mixin configs, and dependency errors against installed JAR metadata
-/// to pinpoint mod conflicts (such as Sodium/Iris/Indium), wrong-loader JARs, shader errors, and JVM/GPU failures.
-/// </summary>
 public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
 {
     private sealed record InstalledModInfo(
@@ -493,7 +488,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
         List<InstalledModInfo> installedMods,
         bool isEn)
     {
-        // 0. Minecraft 26.x ClientShutdownWatchdog (graceful exit via menu delayed by a mod's lingering background thread)
+        // Minecraft 26.x ClientShutdownWatchdog (delayed shutdown caused by a lingering non-daemon thread)
         if (ContainsAny(text, "ClientShutdownWatchdog", "Client shutdown from post-main"))
         {
             report.RuleId = "client_shutdown_watchdog";
@@ -510,7 +505,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 1. OutOfMemoryError (Heap / Metaspace / Direct Buffer)
+        // OutOfMemoryError (Heap / Metaspace / Direct Buffer)
         if (ContainsAny(text, "OutOfMemoryError", "Java heap space", "GC overhead limit exceeded", "Direct buffer memory", "OutOfMemoryError: Metaspace"))
         {
             var isDirect = text.Contains("Direct buffer memory", StringComparison.OrdinalIgnoreCase);
@@ -532,7 +527,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 2. Invalid JVM Arguments / Unable to Reserve Heap
+        // Invalid JVM Arguments / Unable to Reserve Heap
         if (ContainsAny(text, "Unrecognized VM option", "Could not create the Java Virtual Machine", "Invalid maximum heap size", "Could not reserve enough space for", "Improperly specified VM option"))
         {
             report.RuleId = "invalid_jvm_args";
@@ -547,7 +542,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 3. Java Version Mismatch
+        // Java Version Mismatch
         if (ContainsAny(text, "UnsupportedClassVersionError", "has been compiled by a more recent version of the Java Runtime") ||
             FabricJavaReqRegex.IsMatch(text))
         {
@@ -566,12 +561,12 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
                 ? $"Minecraft or one of its mods was compiled for Java {requiredJava}, but an older Java runtime was used to launch the game."
                 : $"Эта версия Minecraft или один из модов требует Java {requiredJava}, но сборка была запущена на более старой версии Java.";
             report.SuggestedActions = isEn
-                ? ["Open Instance Settings → Memory & Java and clear the custom javaw.exe path so Wyden auto-selects Eclipse Temurin.", "Verify Auto-Download Java is enabled in global Settings → Game & Java."]
-                : ["Откройте «Настройки сборки → Память и Java» и очистите ручной путь к javaw.exe, чтобы Wyden сам подобрал нужную Eclipse Temurin Java.", "Убедитесь, что в глобальных настройках включено автоскачивание Java."];
+                ? ["Open Instance Settings → Memory & Java and clear the custom javaw.exe path so Wyden auto-selects OpenJDK.", "Verify Auto-Download Java is enabled in global Settings → Game & Java."]
+                : ["Откройте «Настройки сборки → Память и Java» и очистите ручной путь к javaw.exe, чтобы Wyden сам подобрал нужную OpenJDK Java.", "Убедитесь, что в глобальных настройках включено автоскачивание Java."];
             return;
         }
 
-        // 4. OptiFine + Sodium / Iris / Embeddium Conflict
+        // OptiFine + Sodium / Iris / Embeddium Conflict
         // Guard carefully against false positives like "[Render thread/INFO]: OptiFine not detected."
         var hasOptiFineInstalled = installedMods.Any(m =>
             m.ModId.Equals("optifine", StringComparison.OrdinalIgnoreCase) ||
@@ -596,7 +591,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 5. Sodium <-> Iris Shaders / Indium / Embeddium <-> Oculus Version Conflict
+        // Sodium <-> Iris Shaders / Indium / Embeddium <-> Oculus Version Conflict
         var hasSodiumIrisPair =
             (ContainsAny(text, "sodium", "me.jellysquid.mods.sodium", "net.caffeinemc.mods.sodium") &&
              ContainsAny(text, "iris", "net.irisshaders.iris", "net.coderbot.iris", "indium", "link.infra.indium")) ||
@@ -654,10 +649,10 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 6. Wrong-Loader Mod Installed (e.g. Fabric JAR in Forge/NeoForge or Forge JAR in Fabric)
+        // Wrong-Loader Mod Installed (e.g. Fabric JAR in Forge/NeoForge or Forge JAR in Fabric)
         var wrongLoaderMods = DetectWrongLoaderMods(instance, installedMods);
 
-        // 7. Fabric Incompatible Mods / Missing Dependencies
+        // Fabric Incompatible Mods / Missing Dependencies
         if (ContainsAny(text, "Incompatible mods found!", "ModResolutionException", "Uncaught exception in thread \"main\" net.fabricmc.loader"))
         {
             var mods = ResolveFabricSuspects(text, installedMods);
@@ -714,7 +709,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 8. Forge / NeoForge Mod Loading & Dependency Errors
+        // Forge / NeoForge Mod Loading & Dependency Errors
         if (ContainsAny(text, "ModLoadingException", "MissingOrUnsupportedMandatoryDependencies", "Failed to load mod", "Mod Loading has failed", "Missing or unsupported mandatory dependencies"))
         {
             var mods = ExtractForgeMods(text, installedMods);
@@ -749,7 +744,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 9. Duplicate Mods
+        // Duplicate Mods
         if (ContainsAny(text, "DuplicateModsFoundException", "Found duplicate mods", "duplicate mod id", "Duplicate mod"))
         {
             var dups = ExtractUniqueMatches(DuplicateModRegex, text, 1, 5);
@@ -771,7 +766,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 10. Shader Pack Compilation Error (Iris / Oculus / OptiFine GLSL)
+        // Shader Pack Compilation Error (Iris / Oculus / OptiFine GLSL)
         if (ContainsAny(text, "Failed to compile shader", "Shader compilation failed", "Program compilation failed", "net.irisshaders.iris.gl.shader.ShaderCompileException", "ShaderCompileException") ||
             (ContainsAny(text, ".fsh", ".vsh", ".gsh") && ContainsAny(text, "GLSL", "Iris", "shader", "compile")))
         {
@@ -792,7 +787,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 11. Mixin Apply / Transformation Error
+        // Mixin Apply / Transformation Error
         if (ContainsAny(text, "MixinApplyError", "InvalidMixinException", "MixinTransformerError", "Critical injection failure"))
         {
             var mixins = ExtractMixinHints(text, installedMods);
@@ -816,7 +811,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 12. GPU / OpenGL / GLFW Driver Issue
+        // GPU / OpenGL / GLFW Driver Issue
         if (ContainsAny(text, "GLFW error 65542", "WGL: The driver does not appear to support OpenGL", "Pixel format not accelerated", "OpenGL context"))
         {
             report.RuleId = "opengl_glfw";
@@ -831,7 +826,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 13. Native JVM / GPU Access Violation (hs_err_pid)
+        // Native JVM / GPU Access Violation (hs_err_pid)
         if (ContainsAny(text, "EXCEPTION_ACCESS_VIOLATION", "atio6axx.dll", "nvoglv64.dll", "ig75icd64.dll", "igxelpicd64.dll", "A fatal error has been detected by the Java Runtime Environment"))
         {
             var gpuVendor = text.Contains("atio6axx", StringComparison.OrdinalIgnoreCase) ? "AMD (atio6axx.dll)"
@@ -853,7 +848,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 14. Disk Full
+        // Disk Full
         if (ContainsAny(text, "No space left on device", "There is not enough space on the disk", "ENOSPC"))
         {
             report.RuleId = "disk_full";
@@ -868,7 +863,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 15. World Session Lock
+        // World Session Lock
         if (ContainsAny(text, "SessionLock$ExceptionFailedLock", "already locked (possibly by other Minecraft instance?)", "session.lock"))
         {
             report.RuleId = "world_session_lock";
@@ -883,7 +878,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 16. Corrupted config (TOML / JSON)
+        // Corrupted config (TOML / JSON)
         if (ContainsAny(text, "TomlParsingException", "JsonSyntaxException", "MalformedJsonException", "ConfigLoadingException", "Not enough data available"))
         {
             var cfg = ConfigFileRegex.Match(text);
@@ -907,7 +902,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 17. Ticking Entity / Block Entity / World Corruption
+        // Ticking Entity / Block Entity / World Corruption
         if (ContainsAny(text, "Ticking entity", "Ticking block entity", "Ticking world", "Exception in server tick loop"))
         {
             var entityMatch = EntityTypeRegex.Match(text);
@@ -943,7 +938,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 18. API Mismatch (NoSuchMethodError / NoClassDefFoundError / AbstractMethodError)
+        // API Mismatch (NoSuchMethodError / NoClassDefFoundError / AbstractMethodError)
         if (ContainsAny(text, "NoClassDefFoundError", "NoSuchMethodError", "IncompatibleClassChangeError", "ClassNotFoundException", "AbstractMethodError", "LinkageError"))
         {
             foreach (var sm in ExtractModsFromStackTrace(text, installedMods))
@@ -967,7 +962,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             return;
         }
 
-        // 19. LWJGL / UnsatisfiedLinkError
+        // LWJGL / UnsatisfiedLinkError
         if (ContainsAny(text, "UnsatisfiedLinkError", "Failed to locate library"))
         {
             report.RuleId = "lwjgl_natives";
@@ -977,12 +972,12 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
                 ? "Minecraft could not load a native .dll library. This can happen if antivirus quarantined a DLL or if an x86 (32-bit) Java was selected."
                 : "Не удалось загрузить нативную библиотеку .dll — возможно, антивирус заблокировал файл или выбрана 32-битная Java.";
             report.SuggestedActions = isEn
-                ? ["Make sure you use 64-bit Java (let Wyden auto-manage Eclipse Temurin x64).", "Check Windows Security / antivirus quarantine and relaunch."]
-                : ["Убедитесь, что используется 64-битная Java (отключите ручной путь в настройках для автоподбора Temurin x64).", "Проверьте карантин антивируса / Защитника Windows и повторите запуск."];
+                ? ["Make sure you use 64-bit Java (let Wyden auto-manage OpenJDK x64).", "Check Windows Security / antivirus quarantine and relaunch."]
+                : ["Убедитесь, что используется 64-битная Java (отключите ручной путь в настройках для автоподбора OpenJDK x64).", "Проверьте карантин антивируса / Защитника Windows и повторите запуск."];
             return;
         }
 
-        // 20. Generic Fallback with Stack-Trace Mod Attribution + Wrong-Loader Check
+        // Generic Fallback with Stack-Trace Mod Attribution + Wrong-Loader Check
         foreach (var sm in ExtractModsFromStackTrace(text, installedMods))
             AddUnique(report.SuspectedMods, sm);
         foreach (var wl in wrongLoaderMods)
@@ -1126,7 +1121,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
             if (IgnoredStackPrefixes.Any(p => cls.StartsWith(p, StringComparison.OrdinalIgnoreCase)))
                 continue;
 
-            // 1. Check installed mods' entrypoint package prefixes
+            // Check installed mods' entrypoint package prefixes
             var matchedInstalled = installedMods.FirstOrDefault(im =>
                 im.PackagePrefixes.Any(prefix => cls.StartsWith(prefix + ".", StringComparison.OrdinalIgnoreCase) ||
                                                  cls.Equals(prefix, StringComparison.OrdinalIgnoreCase)));
@@ -1137,7 +1132,7 @@ public sealed class OfflineCrashAnalyzer : ICrashAnalyzer
                 continue;
             }
 
-            // 2. Check well-known mod packages
+            // Check well-known mod packages
             foreach (var (pkg, name) in WellKnownModPackages)
             {
                 if (cls.StartsWith(pkg, StringComparison.OrdinalIgnoreCase))

@@ -3,9 +3,6 @@ using Wyden.Core.Interfaces;
 
 namespace Wyden.Infrastructure.Auth;
 
-/// <summary>
-/// Контейнер чувствительных токенов аккаунта (сериализуется в JSON и шифруется Windows DPAPI).
-/// </summary>
 internal sealed class AccountTokenBundle
 {
     public string? MsaAccessToken { get; set; }

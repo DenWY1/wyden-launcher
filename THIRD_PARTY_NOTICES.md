@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-Wyden Launcher is licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE).
+Wyden Launcher is licensed under the **GNU General Public License v3.0 (GPL-3.0)**, see [LICENSE](LICENSE).
 
 This application incorporates or relies on the following third-party open-source software, fonts, icon sets, and external services. Each component remains subject to its respective license and copyright notice.
 
@@ -47,4 +47,4 @@ This application incorporates or relies on the following third-party open-source
 Wyden Launcher integrates with third-party public APIs and displays ecosystem marks strictly for identification purposes:
 
 - **Minecraft** is a trademark of Mojang Synergies AB. Wyden Launcher is an independent project and is not affiliated with, endorsed by, or associated with Mojang AB or Microsoft Corporation.
-- **Modrinth**, **CurseForge** (Overwolf), **Fabric**, **Quilt**, **Minecraft Forge**, **NeoForge**, **PaperMC**, **PurpurMC**, **Eclipse Temurin (Adoptium)**, **Ely.by**, and **Discord** are trademarks or projects of their respective owners.
+- **Modrinth**, **CurseForge** (Overwolf), **Fabric**, **Quilt**, **Minecraft Forge**, **NeoForge**, **PaperMC**, **PurpurMC**, **Spigot**, **Azul Zulu**, **Eclipse Temurin (Adoptium)**, **Ely.by**, and **Discord** are trademarks or projects of their respective owners.

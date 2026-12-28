@@ -38,7 +38,8 @@ public partial class DownloadsView : UserControl
 
     private void OnLogsAppended(object? sender, EventArgs e)
     {
-        ConsoleScrollViewer?.ScrollToEnd();
+        if (_boundVm is { FilteredLogs.Count: > 0 } && ConsoleListBox is not null)
+            ConsoleListBox.ScrollIntoView(_boundVm.FilteredLogs[^1]);
     }
 
     private async void OnCopyLogsClick(object? sender, RoutedEventArgs e)

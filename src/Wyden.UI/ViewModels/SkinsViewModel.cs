@@ -1,4 +1,7 @@
 using System.Collections.ObjectModel;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -18,7 +21,8 @@ public sealed partial class SkinEntryViewModel : ViewModelBase
         SkinModelVariant variant,
         PixelTexture texture,
         bool isBuiltIn,
-        string? filePath = null)
+        string? filePath = null,
+        Bitmap? cachedFullBodyPreview = null)
     {
         Id = id;
         _name = name;
@@ -27,8 +31,9 @@ public sealed partial class SkinEntryViewModel : ViewModelBase
         IsBuiltIn = isBuiltIn;
         _filePath = filePath;
 
-        _headPreview = texture.CreateHeadPreview(96);
-        _fullBodyPreview = MinecraftCharacterRenderer.RenderFullBodyThumbnail(texture, null, variant == SkinModelVariant.Slim);
+        _headPreview = texture.CreateHeadPreview(64);
+        _fullBodyPreview = cachedFullBodyPreview
+            ?? MinecraftCharacterRenderer.RenderFullBodyThumbnail(texture, null, variant == SkinModelVariant.Slim);
     }
 
     public string Id { get; }
@@ -39,7 +44,7 @@ public sealed partial class SkinEntryViewModel : ViewModelBase
     [ObservableProperty] private PixelTexture _texture;
     [ObservableProperty] private string? _filePath;
     [ObservableProperty] private WriteableBitmap _headPreview;
-    [ObservableProperty] private WriteableBitmap _fullBodyPreview;
+    [ObservableProperty] private Bitmap _fullBodyPreview;
     [ObservableProperty] private bool _isSelected;
 
     public string VariantLabel => Variant == SkinModelVariant.Slim
@@ -50,29 +55,43 @@ public sealed partial class SkinEntryViewModel : ViewModelBase
 
     public void UpdateTextureAndVariant(PixelTexture newTexture, SkinModelVariant newVariant, string? newFilePath, string newName)
     {
+        var oldHead = HeadPreview;
+        var oldBody = FullBodyPreview;
+
         Texture = newTexture;
         Variant = newVariant;
         FilePath = newFilePath;
         Name = newName;
-        HeadPreview = newTexture.CreateHeadPreview(96);
+        HeadPreview = newTexture.CreateHeadPreview(64);
         FullBodyPreview = MinecraftCharacterRenderer.RenderFullBodyThumbnail(newTexture, null, newVariant == SkinModelVariant.Slim);
         OnPropertyChanged(nameof(VariantLabel));
+
+        try { oldHead?.Dispose(); } catch { /* ignore */ }
+        try { oldBody?.Dispose(); } catch { /* ignore */ }
+    }
+
+    public void DisposePreviews()
+    {
+        try { HeadPreview?.Dispose(); } catch { /* ignore */ }
+        try { FullBodyPreview?.Dispose(); } catch { /* ignore */ }
     }
 }
 
 public sealed partial class CapeEntryViewModel : ViewModelBase
 {
-    public CapeEntryViewModel(string id, string name, PixelTexture? texture)
+    public CapeEntryViewModel(string id, string name, PixelTexture? texture, string? cachedFilePath = null)
     {
         Id = id;
         _name = name;
         Texture = texture;
+        CachedFilePath = cachedFilePath;
         Preview = texture?.CreateCapePreview(80, 128);
     }
 
     public string Id { get; }
     [ObservableProperty] private string _name;
     public PixelTexture? Texture { get; }
+    public string? CachedFilePath { get; }
     public WriteableBitmap? Preview { get; }
     public bool HasTexture => Texture is not null;
 
@@ -81,6 +100,11 @@ public sealed partial class CapeEntryViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _isDraftSelected;
+
+    public void DisposePreview()
+    {
+        try { Preview?.Dispose(); } catch { /* ignore */ }
+    }
 }
 
 public sealed partial class SkinsViewModel : ViewModelBase
@@ -96,6 +120,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
     private readonly IPlatformDialogService _dialogService;
     private readonly IMinecraftProfileService _profileService;
     private readonly Action<PixelTexture, PixelTexture?, SkinModelVariant, WriteableBitmap> _onAppearanceChanged;
+    private readonly Action? _onOpenAccounts;
 
     private Account? _activeAccount;
     private SkinEntryViewModel? _editingSkinEntry;
@@ -104,6 +129,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
     private string? _lastEquippedCapeId;
     private string? _syncedOnlineAccountKey;
     private Task? _inFlightSyncTask;
+    private string? _inFlightSyncAccountId;
 
     public SkinsViewModel(
         ISkinRepository skinRepository,
@@ -111,7 +137,8 @@ public sealed partial class SkinsViewModel : ViewModelBase
         IPathService pathService,
         IPlatformDialogService dialogService,
         IMinecraftProfileService profileService,
-        Action<PixelTexture, PixelTexture?, SkinModelVariant, WriteableBitmap> onAppearanceChanged)
+        Action<PixelTexture, PixelTexture?, SkinModelVariant, WriteableBitmap> onAppearanceChanged,
+        Action? onOpenAccounts = null)
     {
         _skinRepository = skinRepository;
         _accountRepository = accountRepository;
@@ -119,6 +146,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
         _dialogService = dialogService;
         _profileService = profileService;
         _onAppearanceChanged = onAppearanceChanged;
+        _onOpenAccounts = onOpenAccounts;
 
         if (Localization.LocalizationService.Current is { } loc)
             loc.LanguageChanged += (_, _) => RefreshLocalizedLabels();
@@ -169,23 +197,31 @@ public sealed partial class SkinsViewModel : ViewModelBase
     public string AccountBehaviorHint => _activeAccount?.AccountType switch
     {
         AccountType.Microsoft => L(
-            "Аккаунт Microsoft — выбранные скин и плащ синхронизируются напрямую с игрой.",
-            "Microsoft account — skins and capes sync directly to your game profile."),
+            "Аккаунт Microsoft: выбранные скин и плащ синхронизируются напрямую с игрой.",
+            "Microsoft account: skins and capes sync directly to your game profile."),
         AccountType.ElyBy => L(
-            "Профиль Ely.by — скин и плащ загружаются с ely.by/skins (в игре работает через authlib-injector).",
-            "Ely.by profile — skins and capes are managed on ely.by/skins (injected automatically via authlib-injector)."),
+            "Профиль Ely.by: скин и плащ загружаются с ely.by/skins (authlib-injector + CustomSkinLoader на сборках с модами).",
+            "Ely.by profile: skins and capes come from ely.by/skins (authlib-injector + CustomSkinLoader on modded instances)."),
         AccountType.CustomYggdrasil => L(
-            "Сторонний Yggdrasil — скин и плащ загружаются с вашего сервера авторизации.",
-            "Custom Yggdrasil — skins and capes are loaded from your auth server."),
+            "Сторонний Yggdrasil: скин и плащ загружаются с вашего сервера авторизации.",
+            "Custom Yggdrasil: skins and capes are loaded from your auth server."),
         _ => L(
-            "Оффлайн-профиль — выбор скина и плаща здесь только для 3D-превью. В игре скины отображаются через Microsoft или Ely.by.",
-            "Offline profile — skins and capes here are for local 3D preview only. Sign in with Microsoft or Ely.by for in-game skins.")
+            "Оффлайн-профиль: выбранный PNG-скин можно применить локально через CustomSkinLoader на сборках с модами (виден только вам).",
+            "Offline profile: selected PNG skins can be applied locally via CustomSkinLoader on modded instances (visible only to you).")
     };
+
+    [RelayCommand]
+    private void OpenAccounts()
+    {
+        _onOpenAccounts?.Invoke();
+    }
 
     partial void OnIsSlimModelChanged(bool value) => OnPropertyChanged(nameof(IsClassicModel));
 
-    // Modrinth-style "Настройка скина" modal draft state
-    [ObservableProperty] private bool _isEditorOpen;
+    // Skin editor modal draft state
+    [ObservableProperty] private bool _enableAnimations = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveEditorModal))] private bool _isEditorOpen;
+    public SkinsViewModel? ActiveEditorModal => IsEditorOpen ? this : null;
     [ObservableProperty] private bool _isEditingBuiltIn;
     [ObservableProperty] private string _draftSkinName = string.Empty;
     [ObservableProperty] private PixelTexture? _draftSkinTexture;
@@ -200,9 +236,6 @@ public sealed partial class SkinsViewModel : ViewModelBase
     partial void OnDraftIsSlimChanged(bool value) => OnPropertyChanged(nameof(DraftIsClassic));
     partial void OnDraftIsWalkingChanged(bool value) => OnPropertyChanged(nameof(DraftIsIdle));
 
-    /// <summary>
-    /// Быстрая инициализация внешнего вида активного аккаунта при старте лаунчера (без рендера миниатюр гардероба).
-    /// </summary>
     public async Task LoadActiveAppearanceFastAsync(Account? activeAccount)
     {
         _activeAccount = activeAccount;
@@ -247,7 +280,9 @@ public sealed partial class SkinsViewModel : ViewModelBase
             }
         }
 
-        PixelTexture? capeTex = null;
+        PixelTexture? capeTex = activeAccount is not null && activeAccount.AccountType != AccountType.Offline
+            ? TryLoadCachedActiveCape(activeAccount)
+            : null;
         if (activeAccount is not null && activeAccount.AccountType != AccountType.Offline && !string.IsNullOrWhiteSpace(activeAccount.ActiveCapeId))
             _lastEquippedCapeId = activeAccount.ActiveCapeId;
         var variant = activeAccount?.SkinVariant ?? defaultVariant;
@@ -283,25 +318,49 @@ public sealed partial class SkinsViewModel : ViewModelBase
         await LoadAsync(_activeAccount);
     }
 
+    public void TrimWardrobeMemory()
+    {
+        if (!_isWardrobeLoaded || IsEditorOpen)
+            return;
+
+        var oldDefaults = DefaultSkins.ToList();
+        var oldSaved = SavedSkins.ToList();
+        DefaultSkins.Clear();
+        SavedSkins.Clear();
+        _isWardrobeLoaded = false;
+
+        foreach (var d in oldDefaults) d.DisposePreviews();
+        foreach (var s in oldSaved) s.DisposePreviews();
+    }
+
     public async Task LoadAsync(Account? activeAccount)
     {
         _activeAccount = activeAccount;
         UpdateAccountModeFlags(activeAccount);
 
         if (activeAccount is null || activeAccount.AccountType == AccountType.Offline)
+        {
             InitializeOnlinePlaceholderCapes();
-        else if (Capes.Count == 0 || Capes.Any(c => c.Id.StartsWith("builtin:", StringComparison.Ordinal)))
-            InitializeOnlinePlaceholderCapes();
+        }
+        else if (Capes.Count <= 1 || Capes.Any(c => c.Id.StartsWith("builtin:", StringComparison.Ordinal)))
+        {
+            if (!TryRestoreCachedAccountCapes(activeAccount))
+                InitializeOnlinePlaceholderCapes();
+        }
 
         var savedFromDb = await _skinRepository.GetAllAsync();
+        var thumbCacheDir = Path.Combine(_pathService.CacheDirectory, "skin-thumbs");
 
-        // Рендерим тяжёлые 3D-миниатюры скинов в фоновом потоке, чтобы не тормозить UI
         var (defaultEntries, savedEntries) = await Task.Run(() =>
         {
+            Directory.CreateDirectory(thumbCacheDir);
+
+            var steveTex = BuiltInMinecraftTextures.CreateSteveSkin();
+            var alexTex = BuiltInMinecraftTextures.CreateAlexSkin();
             var defaults = new List<SkinEntryViewModel>
             {
-                new(BuiltInSteveId, "Steve", SkinModelVariant.Classic, BuiltInMinecraftTextures.CreateSteveSkin(), true),
-                new(BuiltInAlexId, "Alex", SkinModelVariant.Slim, BuiltInMinecraftTextures.CreateAlexSkin(), true)
+                new(BuiltInSteveId, "Steve", SkinModelVariant.Classic, steveTex, true, cachedFullBodyPreview: LoadOrRenderSkinThumb(thumbCacheDir, "builtin-steve", SkinModelVariant.Classic, steveTex)),
+                new(BuiltInAlexId, "Alex", SkinModelVariant.Slim, alexTex, true, cachedFullBodyPreview: LoadOrRenderSkinThumb(thumbCacheDir, "builtin-alex", SkinModelVariant.Slim, alexTex))
             };
 
             var saved = new List<SkinEntryViewModel>();
@@ -311,17 +370,25 @@ public sealed partial class SkinsViewModel : ViewModelBase
                 if (tex is null)
                     continue;
 
-                saved.Add(new SkinEntryViewModel(item.Id, item.Name, item.Variant, tex, false, item.FilePath));
+                var thumbKey = ComputeFileThumbKey(item.FilePath);
+                var thumb = LoadOrRenderSkinThumb(thumbCacheDir, thumbKey, item.Variant, tex);
+                saved.Add(new SkinEntryViewModel(item.Id, item.Name, item.Variant, tex, false, item.FilePath, thumb));
             }
 
             return (defaults, saved);
         });
+
+        var oldDefaults = DefaultSkins.ToList();
+        var oldSaved = SavedSkins.ToList();
 
         DefaultSkins.Clear();
         foreach (var d in defaultEntries) DefaultSkins.Add(d);
 
         SavedSkins.Clear();
         foreach (var s in savedEntries) SavedSkins.Add(s);
+
+        foreach (var d in oldDefaults) d.DisposePreviews();
+        foreach (var s in oldSaved) s.DisposePreviews();
 
         _isWardrobeLoaded = true;
 
@@ -389,12 +456,24 @@ public sealed partial class SkinsViewModel : ViewModelBase
 
     private Task SyncOnlineProfileInternalAsync(Account account, bool silent)
     {
-        if (_inFlightSyncTask is { IsCompleted: false } existing)
+        if (_inFlightSyncTask is { IsCompleted: false } existing &&
+            string.Equals(_inFlightSyncAccountId, account.Id, StringComparison.Ordinal))
+        {
             return existing;
+        }
 
+        _inFlightSyncAccountId = account.Id;
         var task = RunOnlineProfileSyncCoreAsync(account, silent);
         _inFlightSyncTask = task;
         return task;
+    }
+
+    private void ClearCapesAndDispose()
+    {
+        var prev = Capes.ToList();
+        Capes.Clear();
+        foreach (var c in prev)
+            c.DisposePreview();
     }
 
     private async Task RunOnlineProfileSyncCoreAsync(Account account, bool silent)
@@ -409,7 +488,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
 
             _syncedOnlineAccountKey = $"{account.Id}:{account.AccountType}";
 
-            // 1. Update Capes list with real owned capes (Microsoft) or active remote cape (Ely.by / Yggdrasil)
+            // Update Capes list with real owned capes (Microsoft) or active remote cape (Ely.by / Yggdrasil)
             if (account.AccountType == AccountType.Microsoft)
             {
                 var msCapes = new List<CapeEntryViewModel>
@@ -422,12 +501,12 @@ public sealed partial class SkinsViewModel : ViewModelBase
                     var capeTex = !string.IsNullOrWhiteSpace(c.LocalCachedPath)
                         ? PixelTexture.TryLoadCapeFromFile(c.LocalCachedPath)
                         : null;
-                    msCapes.Add(new CapeEntryViewModel(c.Id, c.Alias, capeTex) { IsSelected = c.IsActive });
+                    msCapes.Add(new CapeEntryViewModel(c.Id, c.Alias, capeTex, c.LocalCachedPath) { IsSelected = c.IsActive });
                 }
 
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    Capes.Clear();
+                    ClearCapesAndDispose();
                     foreach (var item in msCapes) Capes.Add(item);
                     var activeCapeEntry = Capes.FirstOrDefault(c => c.IsSelected) ?? Capes.First();
                     activeCapeEntry.IsSelected = true;
@@ -447,12 +526,12 @@ public sealed partial class SkinsViewModel : ViewModelBase
                     var capeTex = !string.IsNullOrWhiteSpace(c.LocalCachedPath)
                         ? PixelTexture.TryLoadCapeFromFile(c.LocalCachedPath)
                         : null;
-                    remoteCapes.Add(new CapeEntryViewModel(c.Id, c.Alias, capeTex) { IsSelected = c.IsActive });
+                    remoteCapes.Add(new CapeEntryViewModel(c.Id, c.Alias, capeTex, c.LocalCachedPath) { IsSelected = c.IsActive });
                 }
 
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    Capes.Clear();
+                    ClearCapesAndDispose();
                     foreach (var item in remoteCapes) Capes.Add(item);
                     var activeCapeEntry = Capes.FirstOrDefault(c => c.IsSelected) ?? Capes.First();
                     activeCapeEntry.IsSelected = true;
@@ -461,7 +540,10 @@ public sealed partial class SkinsViewModel : ViewModelBase
                 });
             }
 
-            // 2. Apply active online skin & cape to 3D showcase + persist deterministic per-account skin cache for Accounts modal
+            // Persist per-account capes metadata + active cape PNG for instant startup on next launch
+            PersistAccountCapesCache(account, profile.Capes);
+
+            // Apply active online skin & cape to 3D showcase + persist deterministic per-account skin cache for Accounts modal
             var activeOnlineSkin = profile.Skins.FirstOrDefault(s => s.IsActive) ?? profile.Skins.FirstOrDefault();
             if (!string.IsNullOrWhiteSpace(activeOnlineSkin?.LocalCachedPath) && File.Exists(activeOnlineSkin.LocalCachedPath))
             {
@@ -606,15 +688,17 @@ public sealed partial class SkinsViewModel : ViewModelBase
 
         var wasSelected = entry.IsSelected;
         SavedSkins.Remove(entry);
+        entry.DisposePreviews();
 
         if (wasSelected)
         {
-            var next = SavedSkins.FirstOrDefault() ?? DefaultSkins.First();
-            await SelectSkinAsync(next);
+            var next = SavedSkins.FirstOrDefault() ?? DefaultSkins.FirstOrDefault();
+            if (next is not null)
+                await SelectSkinAsync(next);
         }
     }
 
-    // --- Modrinth-style "Настройка скина" Modal ---
+    // Skin customization modal
 
     [RelayCommand]
     private void ToggleStageWalk() => StageIsWalking = !StageIsWalking;
@@ -664,7 +748,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
         }
 
         // Preserve currently active online synced skin instead of falling back to Steve
-        var preservedSkin = ActiveSkinTexture ?? DefaultSkins.First().Texture;
+        var preservedSkin = ActiveSkinTexture ?? DefaultSkins.FirstOrDefault()?.Texture ?? BuiltInMinecraftTextures.CreateSteveSkin();
         var preservedCape = activeCape?.Texture ?? ActiveCapeTexture;
         IsSlimModel = variant == SkinModelVariant.Slim;
         _onAppearanceChanged(preservedSkin, preservedCape, variant, preservedSkin.CreateHeadPreview(64));
@@ -677,14 +761,11 @@ public sealed partial class SkinsViewModel : ViewModelBase
             if (_activeAccount.AccountType == AccountType.Microsoft)
             {
                 var cachedPath = Path.Combine(_pathService.CacheDirectory, "account-skins", $"{_activeAccount.Id}.png");
-                var tempEntry = new SkinEntryViewModel(
-                    _activeAccount.ActiveSkinId ?? "online",
+                await UploadSkinTextureToMicrosoftAsync(
                     _activeAccount.Username,
-                    variant,
                     preservedSkin,
-                    isBuiltIn: false,
-                    filePath: File.Exists(cachedPath) ? cachedPath : null);
-                await UploadSkinToMicrosoftIfActiveAsync(tempEntry, variant);
+                    File.Exists(cachedPath) ? cachedPath : null,
+                    variant);
             }
         }
     }
@@ -703,7 +784,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
             return;
         }
 
-        // Keep the active online skin intact (never reset to Steve on cape toggle!)
+        // Keep the active online skin when toggling capes.
         foreach (var item in Capes)
             item.IsSelected = item.Id == cape.Id;
 
@@ -772,8 +853,9 @@ public sealed partial class SkinsViewModel : ViewModelBase
     private void OpenCustomizeActiveSkin()
     {
         var active = SavedSkins.Concat(DefaultSkins).FirstOrDefault(s => s.IsSelected)
-                     ?? DefaultSkins.First();
-        OpenCustomizeForSkin(active);
+                     ?? DefaultSkins.FirstOrDefault();
+        if (active is not null)
+            OpenCustomizeForSkin(active);
     }
 
     [RelayCommand]
@@ -875,7 +957,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
         }
         else if (!string.IsNullOrWhiteSpace(_draftPendingPngSourcePath) && File.Exists(_draftPendingPngSourcePath))
         {
-            // Replacing texture on a built-in skin creates a new saved custom skin cleanly
+            // Replacing texture on a built-in skin creates a new saved custom skin
             var newId = Guid.NewGuid().ToString("N");
             Directory.CreateDirectory(_pathService.SkinsDirectory);
             var destPath = Path.Combine(_pathService.SkinsDirectory, $"{newId}.png");
@@ -904,13 +986,20 @@ public sealed partial class SkinsViewModel : ViewModelBase
         await SyncCapeToMicrosoftIfActiveAsync(chosenCape);
     }
 
-    private async Task UploadSkinToMicrosoftIfActiveAsync(SkinEntryViewModel entry, SkinModelVariant variant)
+    private Task UploadSkinToMicrosoftIfActiveAsync(SkinEntryViewModel entry, SkinModelVariant variant) =>
+        UploadSkinTextureToMicrosoftAsync(entry.Name, entry.Texture, entry.FilePath, variant);
+
+    private async Task UploadSkinTextureToMicrosoftAsync(
+        string displayName,
+        PixelTexture texture,
+        string? existingFilePath,
+        SkinModelVariant variant)
     {
         if (_activeAccount is null || _activeAccount.AccountType == AccountType.Offline)
         {
             StatusMessage = L(
-                $"Скин «{entry.Name}» выбран для 3D-превью (в игре скины работают с Microsoft или Ely.by).",
-                $"Skin \"{entry.Name}\" selected for 3D preview (in-game skins require Microsoft or Ely.by).");
+                $"Скин «{displayName}» выбран для 3D-превью (в игре скины работают с Microsoft или Ely.by).",
+                $"Skin \"{displayName}\" selected for 3D preview (in-game skins require Microsoft or Ely.by).");
             return;
         }
 
@@ -930,28 +1019,39 @@ public sealed partial class SkinsViewModel : ViewModelBase
             return;
         }
 
+        var targetAccount = _activeAccount;
         IsSyncingProfile = true;
         try
         {
             string uploadPath;
             string? tempFile = null;
-            if (!string.IsNullOrWhiteSpace(entry.FilePath) && File.Exists(entry.FilePath))
+            if (!string.IsNullOrWhiteSpace(existingFilePath) && File.Exists(existingFilePath))
             {
-                uploadPath = entry.FilePath;
+                uploadPath = existingFilePath;
             }
             else
             {
                 var dir = Path.Combine(_pathService.CacheDirectory, "online-skins");
                 Directory.CreateDirectory(dir);
                 tempFile = Path.Combine(dir, $"upload-{Guid.NewGuid():N}.png");
-                entry.Texture.SaveAsPng(tempFile);
+                texture.SaveAsPng(tempFile);
                 uploadPath = tempFile;
             }
 
             try
             {
-                await _profileService.UploadSkinAsync(_activeAccount, uploadPath, variant);
-                StatusMessage = L($"Скин «{entry.Name}» синхронизирован с профилем Microsoft.", $"Skin \"{entry.Name}\" synced to your Microsoft profile.");
+                await _profileService.UploadSkinAsync(targetAccount, uploadPath, variant);
+                try
+                {
+                    var accSkinsDir = Path.Combine(_pathService.CacheDirectory, "account-skins");
+                    Directory.CreateDirectory(accSkinsDir);
+                    var cachedAccSkinPath = Path.Combine(accSkinsDir, $"{targetAccount.Id}.png");
+                    if (!string.Equals(Path.GetFullPath(uploadPath), Path.GetFullPath(cachedAccSkinPath), StringComparison.OrdinalIgnoreCase))
+                        File.Copy(uploadPath, cachedAccSkinPath, overwrite: true);
+                }
+                catch { /* non-fatal cache update */ }
+
+                StatusMessage = L($"Скин «{displayName}» синхронизирован с профилем Microsoft.", $"Skin \"{displayName}\" synced to your Microsoft profile.");
             }
             finally
             {
@@ -996,11 +1096,13 @@ public sealed partial class SkinsViewModel : ViewModelBase
             if (string.IsNullOrWhiteSpace(cape.Id))
             {
                 await _profileService.HideCapeAsync(_activeAccount);
+                PersistActiveCapeSelectionCache(_activeAccount, null);
                 StatusMessage = L("Плащ скрыт в профиле Microsoft.", "Cape hidden on your Microsoft profile.");
             }
             else
             {
                 await _profileService.SetActiveCapeAsync(_activeAccount, cape.Id);
+                PersistActiveCapeSelectionCache(_activeAccount, cape);
                 StatusMessage = L($"Плащ «{cape.Name}» применён в профиле Microsoft.", $"Cape \"{cape.Name}\" equipped on your Microsoft profile.");
             }
         }
@@ -1016,7 +1118,7 @@ public sealed partial class SkinsViewModel : ViewModelBase
 
     private void InitializeOnlinePlaceholderCapes()
     {
-        Capes.Clear();
+        ClearCapesAndDispose();
         Capes.Add(new CapeEntryViewModel(CapeNoneId, L("Без плаща", "No cape"), null));
         OnPropertyChanged(nameof(HasRealCapes));
     }
@@ -1039,7 +1141,154 @@ public sealed partial class SkinsViewModel : ViewModelBase
         ActiveCapeTexture = cape.Texture;
         IsSlimModel = variant == SkinModelVariant.Slim;
 
-        _onAppearanceChanged(skin.Texture, cape.Texture, variant, skin.HeadPreview);
+        _onAppearanceChanged(skin.Texture, cape.Texture, variant, skin.Texture.CreateHeadPreview(64));
+    }
+
+    private sealed record CachedAccountCapeItem(string Id, string Alias, bool IsActive, string? LocalCachedPath);
+
+    private string GetAccountCapesCacheDir() => Path.Combine(_pathService.CacheDirectory, "account-capes");
+
+    private PixelTexture? TryLoadCachedActiveCape(Account account)
+    {
+        try
+        {
+            var pngPath = Path.Combine(GetAccountCapesCacheDir(), $"{account.Id}.png");
+            if (File.Exists(pngPath) && new FileInfo(pngPath).Length > 0)
+                return PixelTexture.TryLoadCapeFromFile(pngPath);
+        }
+        catch { /* non-fatal */ }
+        return null;
+    }
+
+    private bool TryRestoreCachedAccountCapes(Account account)
+    {
+        try
+        {
+            var jsonPath = Path.Combine(GetAccountCapesCacheDir(), $"{account.Id}.json");
+            if (!File.Exists(jsonPath))
+                return false;
+
+            var items = JsonSerializer.Deserialize<List<CachedAccountCapeItem>>(File.ReadAllText(jsonPath, Encoding.UTF8));
+            if (items is null || items.Count == 0)
+                return false;
+
+            ClearCapesAndDispose();
+            Capes.Add(new CapeEntryViewModel(CapeNoneId, L("Без плаща", "No cape"), null));
+            foreach (var item in items)
+            {
+                if (string.IsNullOrWhiteSpace(item.Id)) continue;
+                var tex = !string.IsNullOrWhiteSpace(item.LocalCachedPath) && File.Exists(item.LocalCachedPath)
+                    ? PixelTexture.TryLoadCapeFromFile(item.LocalCachedPath)
+                    : null;
+                Capes.Add(new CapeEntryViewModel(item.Id, item.Alias, tex, item.LocalCachedPath) { IsSelected = item.IsActive });
+            }
+
+            var active = Capes.FirstOrDefault(c => c.IsSelected) ?? Capes.First();
+            active.IsSelected = true;
+            if (ActiveCapeTexture is null && active.Texture is not null)
+                ActiveCapeTexture = active.Texture;
+            OnPropertyChanged(nameof(HasRealCapes));
+            return Capes.Count > 1;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void PersistAccountCapesCache(Account account, IReadOnlyList<MinecraftOnlineCape> capes)
+    {
+        try
+        {
+            var dir = GetAccountCapesCacheDir();
+            Directory.CreateDirectory(dir);
+
+            var serialized = capes
+                .Select(c => new CachedAccountCapeItem(c.Id, c.Alias, c.IsActive, c.LocalCachedPath))
+                .ToList();
+            var jsonPath = Path.Combine(dir, $"{account.Id}.json");
+            File.WriteAllText(jsonPath, JsonSerializer.Serialize(serialized), Encoding.UTF8);
+
+            var activePngPath = Path.Combine(dir, $"{account.Id}.png");
+            var activeCape = capes.FirstOrDefault(c => c.IsActive);
+            if (!string.IsNullOrWhiteSpace(activeCape?.LocalCachedPath) && File.Exists(activeCape.LocalCachedPath))
+            {
+                File.Copy(activeCape.LocalCachedPath, activePngPath, overwrite: true);
+            }
+            else if (File.Exists(activePngPath))
+            {
+                File.Delete(activePngPath);
+            }
+        }
+        catch { /* non-fatal cache error */ }
+    }
+
+    private void PersistActiveCapeSelectionCache(Account account, CapeEntryViewModel? equippedCape)
+    {
+        try
+        {
+            var dir = GetAccountCapesCacheDir();
+            Directory.CreateDirectory(dir);
+            var activePngPath = Path.Combine(dir, $"{account.Id}.png");
+
+            if (equippedCape is not null && !string.IsNullOrWhiteSpace(equippedCape.CachedFilePath) && File.Exists(equippedCape.CachedFilePath))
+                File.Copy(equippedCape.CachedFilePath, activePngPath, overwrite: true);
+            else if (equippedCape is null && File.Exists(activePngPath))
+                File.Delete(activePngPath);
+
+            var jsonPath = Path.Combine(dir, $"{account.Id}.json");
+            if (File.Exists(jsonPath))
+            {
+                var items = JsonSerializer.Deserialize<List<CachedAccountCapeItem>>(File.ReadAllText(jsonPath, Encoding.UTF8));
+                if (items is not null)
+                {
+                    var updated = items
+                        .Select(i => i with { IsActive = equippedCape is not null && string.Equals(i.Id, equippedCape.Id, StringComparison.Ordinal) })
+                        .ToList();
+                    File.WriteAllText(jsonPath, JsonSerializer.Serialize(updated), Encoding.UTF8);
+                }
+            }
+        }
+        catch { /* non-fatal cache error */ }
+    }
+
+    private static string ComputeFileThumbKey(string filePath)
+    {
+        try
+        {
+            var fi = new FileInfo(filePath);
+            var raw = $"{filePath}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant()[..20];
+        }
+        catch
+        {
+            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(filePath))).ToLowerInvariant()[..20];
+        }
+    }
+
+    private static Bitmap LoadOrRenderSkinThumb(string cacheDir, string key, SkinModelVariant variant, PixelTexture texture)
+    {
+        // Bump suffix (v2) when 3D shadow/renderer changes so stale thumbnails regenerate automatically
+        var path = Path.Combine(cacheDir, $"{key}-{(variant == SkinModelVariant.Slim ? "slim" : "classic")}-v2.png");
+        try
+        {
+            if (File.Exists(path) && new FileInfo(path).Length > 0)
+            {
+                using var fs = File.OpenRead(path);
+                return new Bitmap(fs);
+            }
+        }
+        catch { /* fall through to re-render */ }
+
+        var rendered = MinecraftCharacterRenderer.RenderFullBodyThumbnail(texture, null, variant == SkinModelVariant.Slim);
+        try
+        {
+            var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+            rendered.Save(tmp, new PngBitmapEncoderOptions());
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { /* non-fatal */ }
+        return rendered;
     }
 
     private async Task SaveActiveAccountAppearanceAsync(string skinId, string capeId, SkinModelVariant variant)

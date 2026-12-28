@@ -6,20 +6,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Wyden.Core.Helpers;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
 using Wyden.Infrastructure.Storage;
 
 namespace Wyden.Infrastructure.ServerHost;
 
-/// <summary>
-/// Реальный менеджер локальных Minecraft-серверов:
-/// - Автозагрузка официальных ядер Vanilla, Paper, Purpur, Spigot, Folia, Fabric, Quilt, Forge, NeoForge
-///   и гибридных ядер с поддержкой плагинов + модов (Mohist, Youer, Banner, Arclight Forge/NeoForge/Fabric).
-/// - Автоподбор Eclipse Temurin Java через IJavaManager (25 / 21 / 17 / 16 / 11 / 8).
-/// - Потоковый stdout/stderr, отправка команд в stdin, graceful stop, автоперезапуск с защитой от crash-loop.
-/// - Живые метрики CPU/RAM/Disk, безопасное редактирование server.properties, ZIP-бэкапы и список игроков.
-/// </summary>
 public sealed class LocalServerHostService : ILocalServerHostService, IDisposable
 {
     private const string ServerMetaFileName = ".wyden-server.json";
@@ -57,25 +50,33 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
     private readonly IMinecraftVersionCatalog _versionCatalog;
     private readonly IModLoaderService _modLoaderService;
     private readonly IJavaManager _javaManager;
+    private readonly IDownloadManager? _downloadManager;
 
     private readonly ConcurrentDictionary<string, RunningServerHandle> _running = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, LocalHostedServerConfig> _configs = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Queue<DateTime>> _crashHistoryByServerId = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<LocalServerCoreType, (DateTimeOffset FetchedAt, IReadOnlyList<string> Versions)> _coreVersionsCache = new();
     private readonly ConcurrentDictionary<string, (DateTimeOffset FetchedAt, Dictionary<string, ResolvedServerCoreBuild> Builds)> _resolvedBuildsCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (long Bytes, DateTime LastScanUtc)> _diskSizeCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, byte> _diskScanInProgress = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _autoRestartCts = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CancellationTokenSource _serviceCts = new();
+    private volatile bool _disposed;
 
     public LocalServerHostService(
         IPathService pathService,
         IHttpClientFactoryService httpFactory,
         IMinecraftVersionCatalog versionCatalog,
         IModLoaderService modLoaderService,
-        IJavaManager javaManager)
+        IJavaManager javaManager,
+        IDownloadManager? downloadManager = null)
     {
         _pathService = pathService;
         _httpFactory = httpFactory;
         _versionCatalog = versionCatalog;
         _modLoaderService = modLoaderService;
         _javaManager = javaManager;
+        _downloadManager = downloadManager;
     }
 
     public event EventHandler<LocalServerLogEventArgs>? LogReceived;
@@ -83,8 +84,35 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
     private string ServersRootDir => Path.Combine(_pathService.RootDirectory, "servers");
 
-    public string GetServerDirectory(LocalHostedServerConfig config) =>
-        Path.Combine(ServersRootDir, string.IsNullOrWhiteSpace(config.FolderName) ? config.Id : config.FolderName);
+    public string GetServerDirectory(LocalHostedServerConfig config)
+    {
+        var raw = string.IsNullOrWhiteSpace(config.FolderName) ? config.Id : config.FolderName;
+        return ZipSlipGuard.GetSafeExtractPath(ServersRootDir, raw);
+    }
+
+    private static string ResolveSafeWorldFolderName(string? rawLevelName)
+    {
+        var candidate = (rawLevelName ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(candidate) ||
+            candidate is "." or ".." ||
+            candidate.Contains('/') ||
+            candidate.Contains('\\') ||
+            candidate.Contains("..", StringComparison.Ordinal) ||
+            Path.IsPathRooted(candidate))
+        {
+            return "world";
+        }
+        return candidate;
+    }
+
+    private void CancelPendingAutoRestart(string serverId)
+    {
+        if (_autoRestartCts.TryRemove(serverId, out var cts))
+        {
+            try { cts.Cancel(); } catch { /* ignore */ }
+            cts.Dispose();
+        }
+    }
 
     public async Task<IReadOnlyList<LocalHostedServerConfig>> ListServersAsync(CancellationToken ct = default)
     {
@@ -259,7 +287,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         using var client = _httpFactory.CreateClient("WyDen-ServerHost");
         client.Timeout = TimeSpan.FromSeconds(15);
 
-        // 1. Primary: MCJars v2 API (covers 70+ Spigot versions from 1.8 up to latest 26.x)
+        // Primary: MCJars v2 API (covers 70+ Spigot versions from 1.8 up to latest 26.x)
         try
         {
             using var resp = await client.GetAsync("https://mcjars.app/api/v2/builds/SPIGOT", ct).ConfigureAwait(false);
@@ -271,7 +299,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         }
         catch { /* fall through to GetBukkit */ }
 
-        // 2. Fallback: GetBukkit API (includes verified SHA-256 checksums)
+        // Fallback: GetBukkit API (includes verified SHA-256 checksums)
         if (builds.Count == 0)
             builds = await FetchSpigotGetBukkitMapAsync(ct).ConfigureAwait(false);
 
@@ -721,7 +749,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             FolderName = folderName,
             Core = core,
             MinecraftVersion = minecraftVersion.Trim(),
-            RamMb = Math.Clamp(ramMb, 1024, 32768),
+            RamMb = SystemMemoryHelper.ClampRamMb(ramMb),
             Port = Math.Clamp(port, 1024, 65535),
             EulaAccepted = acceptEula,
             CreatedAt = DateTimeOffset.UtcNow
@@ -823,7 +851,13 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         if (config.EulaAccepted)
             await WriteEulaAsync(serverDir, true, ct).ConfigureAwait(false);
 
-        if (!config.UseArgFileLaunch)
+        if (config.UseArgFileLaunch)
+        {
+            var argFull = string.IsNullOrWhiteSpace(config.ArgFilePath) ? null : Path.Combine(serverDir, config.ArgFilePath);
+            if (string.IsNullOrWhiteSpace(argFull) || !File.Exists(argFull))
+                await DownloadAndInstallCoreAsync(config, serverDir, statusProgress, ct).ConfigureAwait(false);
+        }
+        else
         {
             var jarPath = Path.Combine(serverDir, config.ServerJarFileName);
             if (!File.Exists(jarPath))
@@ -848,9 +882,10 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             StandardErrorEncoding = Encoding.UTF8
         };
 
-        var minRam = Math.Min(1024, config.RamMb);
+        var safeRamMb = SystemMemoryHelper.ClampRamMb(config.RamMb);
+        var minRam = Math.Min(1024, safeRamMb);
         psi.ArgumentList.Add($"-Xms{minRam}M");
-        psi.ArgumentList.Add($"-Xmx{config.RamMb}M");
+        psi.ArgumentList.Add($"-Xmx{safeRamMb}M");
         psi.ArgumentList.Add($"-Dwyden.serverId={config.Id}");
         foreach (var token in SplitArgs(config.JvmArgs))
             psi.ArgumentList.Add(token);
@@ -875,6 +910,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             LastDiskScanUtc = DateTime.UtcNow
         };
 
+        CancelPendingAutoRestart(serverId);
         if (!_running.TryAdd(serverId, handle))
             throw new InvalidOperationException("Сервер уже запускается.");
 
@@ -906,11 +942,13 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             config.LastStartedAt = DateTimeOffset.UtcNow;
             await SaveServerConfigAsync(config, ct).ConfigureAwait(false);
 
-            StateChanged?.Invoke(this, new LocalServerStateChangedEventArgs(serverId, isRunning: true, statusMessage: "Запущен"));
+            var stillRunning = _running.TryGetValue(serverId, out var cur) && ReferenceEquals(cur, handle);
+            if (stillRunning)
+                StateChanged?.Invoke(this, new LocalServerStateChangedEventArgs(serverId, isRunning: true, statusMessage: "Запущен"));
         }
         catch
         {
-            _running.TryRemove(serverId, out _);
+            _running.TryRemove(new KeyValuePair<string, RunningServerHandle>(serverId, handle));
             try { process.Dispose(); } catch { /* ignore */ }
             throw;
         }
@@ -918,6 +956,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
     public async Task StopServerAsync(string serverId, bool forceKill = false, CancellationToken ct = default)
     {
+        CancelPendingAutoRestart(serverId);
         if (!_running.TryGetValue(serverId, out var handle))
             return;
 
@@ -926,7 +965,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
         try
         {
-            if (!forceKill && !handle.Process.HasExited)
+            if (!forceKill && !SafeHasExited(handle.Process))
             {
                 try
                 {
@@ -947,15 +986,25 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 }
             }
 
-            if (!handle.Process.HasExited)
+            if (!SafeHasExited(handle.Process))
+            {
                 handle.Process.Kill(entireProcessTree: true);
+                using var killWaitCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                killWaitCts.CancelAfter(TimeSpan.FromSeconds(3));
+                try
+                {
+                    await handle.Process.WaitForExitAsync(killWaitCts.Token).ConfigureAwait(false);
+                }
+                catch { /* ignore timeout or dispose */ }
+            }
         }
         catch
         {
-            // Ignore already exited
+            // Ignore already exited or disposed
         }
         finally
         {
+            _running.TryRemove(new KeyValuePair<string, RunningServerHandle>(serverId, handle));
             TryDeletePidFile(GetServerDirectory(handle.Config));
         }
     }
@@ -974,25 +1023,45 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         if (string.IsNullOrWhiteSpace(command))
             return;
 
-        if (!_running.TryGetValue(serverId, out var handle) || handle.Process.HasExited)
+        if (!_running.TryGetValue(serverId, out var handle) || SafeHasExited(handle.Process))
             throw new InvalidOperationException("Сервер не запущен.");
 
-        await handle.Process.StandardInput.WriteLineAsync(command.Trim()).ConfigureAwait(false);
-        await handle.Process.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await handle.Process.StandardInput.WriteLineAsync(command.Trim()).ConfigureAwait(false);
+            await handle.Process.StandardInput.FlushAsync(ct).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            throw new InvalidOperationException("Сервер уже остановлен.");
+        }
     }
 
     public bool IsRunning(string serverId) =>
-        _running.TryGetValue(serverId, out var h) && !h.Process.HasExited;
+        _running.TryGetValue(serverId, out var h) && !SafeHasExited(h.Process);
+
+    private static bool SafeHasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return true;
+        }
+    }
 
     public LocalServerMetrics GetMetrics(string serverId)
     {
-        if (!_running.TryGetValue(serverId, out var handle) || handle.Process.HasExited)
-        {
-            long disk = 0;
-            if (_configs.TryGetValue(serverId, out var cfg))
-                disk = CalculateDirectorySizeSafe(GetServerDirectory(cfg));
-            return new LocalServerMetrics(0, 0, disk, IsRunning: false, IsReady: false);
-        }
+        var diskBytes = GetCachedDiskBytesNonBlocking(serverId);
+
+        if (!_running.TryGetValue(serverId, out var handle) || SafeHasExited(handle.Process))
+            return new LocalServerMetrics(0, 0, diskBytes, IsRunning: false, IsReady: false);
 
         try
         {
@@ -1009,19 +1078,40 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 handle.LastCpuSampleUtc = now;
             }
 
-            if ((now - handle.LastDiskScanUtc).TotalSeconds >= 20)
-            {
-                handle.CachedDiskBytes = CalculateDirectorySizeSafe(GetServerDirectory(handle.Config));
-                handle.LastDiskScanUtc = now;
-            }
-
+            handle.CachedDiskBytes = diskBytes;
             var mem = handle.Process.WorkingSet64;
-            return new LocalServerMetrics(handle.LastCpuPercent, mem, handle.CachedDiskBytes, IsRunning: true, IsReady: handle.IsReady);
+            return new LocalServerMetrics(handle.LastCpuPercent, mem, diskBytes, IsRunning: true, IsReady: handle.IsReady);
         }
         catch
         {
-            return new LocalServerMetrics(0, 0, handle.CachedDiskBytes, IsRunning: false, IsReady: false);
+            return new LocalServerMetrics(0, 0, diskBytes, IsRunning: false, IsReady: false);
         }
+    }
+
+    private long GetCachedDiskBytesNonBlocking(string serverId)
+    {
+        var now = DateTime.UtcNow;
+        var hasCached = _diskSizeCache.TryGetValue(serverId, out var entry);
+        var stale = !hasCached || (now - entry.LastScanUtc).TotalSeconds >= 30;
+
+        if (stale && _configs.TryGetValue(serverId, out var cfg) && _diskScanInProgress.TryAdd(serverId, 0))
+        {
+            var dir = GetServerDirectory(cfg);
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var bytes = CalculateDirectorySizeSafe(dir);
+                    _diskSizeCache[serverId] = (bytes, DateTime.UtcNow);
+                }
+                finally
+                {
+                    _diskScanInProgress.TryRemove(serverId, out _);
+                }
+            });
+        }
+
+        return hasCached ? entry.Bytes : 0;
     }
 
     public async Task<Dictionary<string, string>> ReadServerPropertiesAsync(LocalHostedServerConfig config, CancellationToken ct = default)
@@ -1043,12 +1133,50 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 continue;
 
             var key = line[..eq].Trim();
-            var val = line[(eq + 1)..].Trim();
+            var val = UnescapeJavaPropertyValue(line[(eq + 1)..].Trim());
             dict[key] = val;
         }
 
         return dict;
     }
+
+    private static string UnescapeJavaPropertyValue(string raw)
+    {
+        if (!raw.Contains('\\'))
+            return raw;
+
+        var sb = new StringBuilder(raw.Length);
+        for (var i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+            if (ch == '\\' && i + 1 < raw.Length)
+            {
+                var next = raw[++i];
+                switch (next)
+                {
+                    case 'n': sb.Append('\n'); break;
+                    case 'r': sb.Append('\r'); break;
+                    case 't': sb.Append('\t'); break;
+                    case 'u' when i + 4 < raw.Length &&
+                                  int.TryParse(raw.AsSpan(i + 1, 4), System.Globalization.NumberStyles.HexNumber, null, out var code):
+                        sb.Append((char)code);
+                        i += 4;
+                        break;
+                    default:
+                        sb.Append(next);
+                        break;
+                }
+            }
+            else
+            {
+                sb.Append(ch);
+            }
+        }
+        return sb.ToString();
+    }
+
+    private static string SanitizePropertyValueForWrite(string value) =>
+        (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
 
     public async Task WriteServerPropertiesAsync(
         LocalHostedServerConfig config,
@@ -1076,7 +1204,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                         var key = trimmed[..eq].Trim();
                         if (remaining.TryGetValue(key, out var newVal))
                         {
-                            output.Add($"{key}={newVal}");
+                            output.Add($"{key}={SanitizePropertyValueForWrite(newVal)}");
                             remaining.Remove(key);
                             continue;
                         }
@@ -1091,7 +1219,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         }
 
         foreach (var (k, v) in remaining)
-            output.Add($"{k}={v}");
+            output.Add($"{k}={SanitizePropertyValueForWrite(v)}");
 
         var tmp = $"{path}.{Guid.NewGuid():N}.tmp";
         await File.WriteAllLinesAsync(tmp, output, new UTF8Encoding(false), ct).ConfigureAwait(false);
@@ -1431,6 +1559,8 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                         if (Directory.Exists(full))
                         {
                             var dirRelPrefix = Path.GetRelativePath(parentDir, full).Replace('\\', '/');
+                            if (dirRelPrefix.StartsWith("..", StringComparison.Ordinal))
+                                dirRelPrefix = Path.GetFileName(full);
                             var hasFiles = false;
                             foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
                             {
@@ -1438,7 +1568,9 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                                 if (Path.GetFileName(file).Equals("session.lock", StringComparison.OrdinalIgnoreCase))
                                     continue;
                                 var entryName = Path.GetRelativePath(parentDir, file).Replace('\\', '/');
-                                zip.CreateEntryFromFile(file, entryName, CompressionLevel.Optimal);
+                                if (entryName.StartsWith("..", StringComparison.Ordinal))
+                                    entryName = $"{dirRelPrefix}/{Path.GetRelativePath(full, file).Replace('\\', '/')}";
+                                AddFileToZipShared(zip, file, entryName, ct);
                                 hasFiles = true;
                             }
 
@@ -1450,7 +1582,9 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                             if (Path.GetFileName(full).Equals("session.lock", StringComparison.OrdinalIgnoreCase))
                                 continue;
                             var entryName = Path.GetRelativePath(parentDir, full).Replace('\\', '/');
-                            zip.CreateEntryFromFile(full, entryName, CompressionLevel.Optimal);
+                            if (entryName.StartsWith("..", StringComparison.Ordinal))
+                                entryName = Path.GetFileName(full);
+                            AddFileToZipShared(zip, full, entryName, ct);
                         }
                     }
                 }
@@ -1680,44 +1814,167 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         var tmpPath = $"{zipPath}.{Guid.NewGuid():N}.tmp";
 
         var props = await ReadServerPropertiesAsync(config, ct).ConfigureAwait(false);
-        var levelName = props.TryGetValue("level-name", out var ln) && !string.IsNullOrWhiteSpace(ln) ? ln : "world";
+        var levelName = ResolveSafeWorldFolderName(props.TryGetValue("level-name", out var ln) ? ln : null);
         string[] worldDirs = [levelName, $"{levelName}_nether", $"{levelName}_the_end"];
 
-        await Task.Run(() =>
+        var pausedAutoSave = false;
+        if (GetMetrics(config.Id).IsReady)
         {
-            var foundAny = false;
-            using (var zip = ZipFile.Open(tmpPath, ZipArchiveMode.Create))
+            try
             {
-                foreach (var w in worldDirs)
+                await SendCommandAsync(config.Id, "save-off", ct).ConfigureAwait(false);
+                pausedAutoSave = true;
+                await SendCommandAsync(config.Id, "save-all", ct).ConfigureAwait(false);
+                await Task.Delay(800, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (pausedAutoSave && IsRunning(config.Id))
                 {
-                    var full = Path.Combine(serverDir, w);
-                    if (!Directory.Exists(full)) continue;
-                    foundAny = true;
+                    try { await SendCommandAsync(config.Id, "save-on", CancellationToken.None).ConfigureAwait(false); } catch { /* ignore */ }
+                }
+                throw;
+            }
+            catch
+            {
+                // Server may have stopped concurrently; proceed with shared-read snapshot
+            }
+        }
 
-                    foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+        try
+        {
+            await Task.Run(() =>
+            {
+                var foundAny = false;
+                using (var zip = ZipFile.Open(tmpPath, ZipArchiveMode.Create))
+                {
+                    foreach (var w in worldDirs)
                     {
-                        ct.ThrowIfCancellationRequested();
-                        if (Path.GetFileName(file).Equals("session.lock", StringComparison.OrdinalIgnoreCase))
-                            continue;
+                        var full = ZipSlipGuard.GetSafeExtractPath(serverDir, w);
+                        if (!Directory.Exists(full)) continue;
+                        foundAny = true;
 
-                        var rel = Path.GetRelativePath(serverDir, file).Replace('\\', '/');
-                        zip.CreateEntryFromFile(file, rel, CompressionLevel.Optimal);
+                        foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            var name = Path.GetFileName(file);
+                            if (name.Equals("session.lock", StringComparison.OrdinalIgnoreCase)
+                                || name.Equals("level.dat_new", StringComparison.OrdinalIgnoreCase)
+                                || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                                continue;
+
+                            var rel = Path.GetRelativePath(serverDir, file).Replace('\\', '/');
+                            AddFileToZipShared(zip, file, rel, ct);
+                        }
                     }
+
+                    if (!foundAny)
+                        throw new DirectoryNotFoundException($"Папка мира «{levelName}» ещё не создана — сначала запустите сервер хотя бы один раз.");
                 }
 
-                if (!foundAny)
-                    throw new DirectoryNotFoundException($"Папка мира «{levelName}» ещё не создана — сначала запустите сервер хотя бы один раз.");
+                File.Move(tmpPath, zipPath, overwrite: true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (pausedAutoSave && IsRunning(config.Id))
+            {
+                try { await SendCommandAsync(config.Id, "save-on", CancellationToken.None).ConfigureAwait(false); }
+                catch { /* ignore */ }
             }
 
-            File.Move(tmpPath, zipPath, overwrite: true);
-        }, ct).ConfigureAwait(false);
+            if (File.Exists(tmpPath))
+            {
+                try { File.Delete(tmpPath); } catch { /* ignore */ }
+            }
+        }
 
         var fi = new FileInfo(zipPath);
         return new LocalServerBackupInfo(fi.Name, fi.FullName, fi.Length, DateTimeOffset.UtcNow);
     }
 
+    private static void AddFileToZipShared(ZipArchive zip, string sourcePath, string entryName, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            string? stagedCopy = null;
+            try
+            {
+                DateTime mtime;
+                try { mtime = File.GetLastWriteTimeUtc(sourcePath); } catch { mtime = DateTime.UtcNow; }
+
+                // Stage file bytes before creating the ZIP entry so a mid-read IO retry never leaves a truncated duplicate entry
+                using var src = new FileStream(
+                    sourcePath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete,
+                    bufferSize: 65536,
+                    FileOptions.SequentialScan);
+
+                MemoryStream? memBuf = null;
+                if (src.Length <= 8 * 1024 * 1024)
+                {
+                    memBuf = new MemoryStream((int)Math.Max(0, src.Length));
+                    src.CopyTo(memBuf);
+                    memBuf.Position = 0;
+                }
+                else
+                {
+                    stagedCopy = Path.Combine(Path.GetTempPath(), $"wyden-bak-{Guid.NewGuid():N}.tmp");
+                    using var tmpOut = new FileStream(stagedCopy, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
+                    src.CopyTo(tmpOut);
+                }
+
+                try
+                {
+                    var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+                    if (mtime.Year is >= 1980 and <= 2107)
+                        entry.LastWriteTime = new DateTimeOffset(mtime, TimeSpan.Zero);
+
+                    using var dst = entry.Open();
+                    if (memBuf is not null)
+                    {
+                        memBuf.CopyTo(dst);
+                    }
+                    else if (stagedCopy is not null)
+                    {
+                        using var tmpIn = new FileStream(stagedCopy, FileMode.Open, FileAccess.Read, FileShare.Read, 65536);
+                        tmpIn.CopyTo(dst);
+                    }
+                    return;
+                }
+                finally
+                {
+                    memBuf?.Dispose();
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                Thread.Sleep(80 * (attempt + 1));
+            }
+            finally
+            {
+                if (stagedCopy is not null && File.Exists(stagedCopy))
+                {
+                    try { File.Delete(stagedCopy); } catch { /* ignore */ }
+                }
+            }
+        }
+    }
+
     public async Task RestoreWorldBackupAsync(LocalHostedServerConfig config, string backupZipPath, CancellationToken ct = default)
     {
+        CancelPendingAutoRestart(config.Id);
         if (IsRunning(config.Id))
             throw new InvalidOperationException("Остановите сервер перед восстановлением бэкапа.");
         if (!File.Exists(backupZipPath))
@@ -1727,6 +1984,33 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         await Task.Run(() =>
         {
             using var zip = ZipFile.OpenRead(backupZipPath);
+
+            // Validate all entries first (ZipSlip + protected metadata guard) and collect top-level world folders to replace cleanly
+            var topDirsToClear = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in zip.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                var normalized = entry.FullName.Replace('\\', '/').TrimStart('/');
+                if (string.IsNullOrWhiteSpace(normalized)) continue;
+                var dest = ZipSlipGuard.GetSafeExtractPath(serverDir, entry.FullName);
+                EnsureNotProtectedSystemEntry(serverDir, dest);
+
+                var slash = normalized.IndexOf('/');
+                if (slash > 0)
+                {
+                    var top = normalized[..slash];
+                    if (!top.Equals(BackupsFolderName, StringComparison.OrdinalIgnoreCase))
+                        topDirsToClear.Add(top);
+                }
+            }
+
+            foreach (var top in topDirsToClear)
+            {
+                var existingDir = ZipSlipGuard.GetSafeExtractPath(serverDir, top);
+                if (Directory.Exists(existingDir))
+                    Directory.Delete(existingDir, recursive: true);
+            }
+
             foreach (var entry in zip.Entries)
             {
                 ct.ThrowIfCancellationRequested();
@@ -1734,6 +2018,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                     continue;
 
                 var dest = ZipSlipGuard.GetSafeExtractPath(serverDir, entry.FullName);
+                EnsureNotProtectedSystemEntry(serverDir, dest);
                 var parent = Path.GetDirectoryName(dest);
                 if (!string.IsNullOrWhiteSpace(parent))
                     Directory.CreateDirectory(parent);
@@ -1845,7 +2130,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 logText.Contains("UnsupportedClassVersionError", StringComparison.OrdinalIgnoreCase) ||
                 logText.Contains("compiled by a more recent version of the Java Runtime", StringComparison.OrdinalIgnoreCase);
 
-            // 1. World downgrade / core mismatch / broken world check
+            // World downgrade / core mismatch / broken world check
             var worldDirs = new[] { levelName, $"{levelName}_nether", $"{levelName}_the_end" }
                 .Select(n => Path.Combine(serverDir, n))
                 .Where(Directory.Exists)
@@ -1889,7 +2174,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 }
             }
 
-            // 2. Leftover runtime caches/libraries from previous core
+            // Leftover runtime caches/libraries from previous core
             var runtimeItems = new List<string>();
             foreach (var d in new[] { "cache", "versions", "libraries", ".arclight", ".fabric", ".quilt" })
             {
@@ -1914,7 +2199,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                     AffectedSummary: string.Join(", ", runtimeItems)));
             }
 
-            // 3. Incompatible mods/
+            // Incompatible mods/
             var modsDir = Path.Combine(serverDir, "mods");
             if (Directory.Exists(modsDir))
             {
@@ -1944,7 +2229,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 }
             }
 
-            // 4. Incompatible plugins/
+            // Incompatible plugins/
             var pluginsDir = Path.Combine(serverDir, "plugins");
             if (Directory.Exists(pluginsDir))
             {
@@ -1968,7 +2253,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 }
             }
 
-            // 5. Datapacks inside world/datapacks
+            // Datapacks inside world/datapacks
             var dpDir = Path.Combine(serverDir, levelName, "datapacks");
             if (Directory.Exists(dpDir))
             {
@@ -1987,7 +2272,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 }
             }
 
-            // 6. Java profile compatibility check
+            // Java profile compatibility check
             var requiredJava = ResolveRequiredJavaMajor("auto", cleanTargetVer, targetCore);
             var currentJava = ResolveRequiredJavaMajor(config.JavaProfile, cleanTargetVer, targetCore);
             if ((!string.Equals(config.JavaProfile, "auto", StringComparison.OrdinalIgnoreCase) && currentJava != requiredJava) || hasJavaVersionCrash)
@@ -1997,13 +2282,13 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                     Severity: ServerCoreConflictSeverity.Critical,
                     TitleRu: $"Переключить Java на «Авто» (рекомендуется Java {requiredJava})",
                     TitleEn: $"Switch Java runtime to Auto (recommended: Java {requiredJava})",
-                    DescriptionRu: $"Для Minecraft {cleanTargetVer} требуется Java {requiredJava}. Автоподбор Eclipse Temurin исключит ошибки UnsupportedClassVersionError.",
-                    DescriptionEn: $"Minecraft {cleanTargetVer} requires Java {requiredJava}. Auto-selecting Eclipse Temurin prevents UnsupportedClassVersionError.",
+                    DescriptionRu: $"Для Minecraft {cleanTargetVer} требуется Java {requiredJava}. Автоподбор OpenJDK исключит ошибки UnsupportedClassVersionError.",
+                    DescriptionEn: $"Minecraft {cleanTargetVer} requires Java {requiredJava}. Auto-selecting OpenJDK prevents UnsupportedClassVersionError.",
                     RecommendedByDefault: true,
                     AffectedSummary: $"Java {requiredJava}"));
             }
 
-            // 7. Optional cleanup of old core configs
+            // Optional cleanup of old core configs
             var coreConfigEntries = new List<string>();
             foreach (var cd in new[] { "config", "paper-config", "defaultconfigs", "mohist-config", "youer-config", "banner-config" })
             {
@@ -2046,23 +2331,26 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         await EnsureNoOrphanedServerLocksAsync(config, serverDir, ct).ConfigureAwait(false);
 
         var props = await ReadServerPropertiesAsync(config, ct).ConfigureAwait(false);
-        var levelName = props.TryGetValue("level-name", out var ln) && !string.IsNullOrWhiteSpace(ln) ? ln.Trim() : "world";
+        var levelName = ResolveSafeWorldFolderName(props.TryGetValue("level-name", out var ln) ? ln : null);
 
         if (options.BackupAndResetWorld)
         {
             var worldDirs = new[] { levelName, $"{levelName}_nether", $"{levelName}_the_end" }
-                .Select(n => Path.Combine(serverDir, n))
+                .Select(n => ZipSlipGuard.GetSafeExtractPath(serverDir, n))
                 .Where(Directory.Exists)
                 .ToList();
 
             if (worldDirs.Count > 0)
             {
-                statusProgress?.Report("Создание резервной копии мира перед сбросом...");
-                try
+                var hasAnyWorldFiles = worldDirs.Any(wd =>
+                    Directory.EnumerateFiles(wd, "*", SearchOption.AllDirectories)
+                        .Any(f => !Path.GetFileName(f).Equals("session.lock", StringComparison.OrdinalIgnoreCase)));
+
+                if (hasAnyWorldFiles)
                 {
+                    statusProgress?.Report("Создание резервной копии мира перед сбросом...");
                     await CreateWorldBackupAsync(config, ct).ConfigureAwait(false);
                 }
-                catch { /* best effort backup if world is partially empty */ }
 
                 statusProgress?.Report("Сброс несовместимых папок мира...");
                 await Task.Run(() =>
@@ -2079,25 +2367,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         if (options.CleanOldCoreRuntime)
         {
             statusProgress?.Report("Очистка кэша и библиотек старого ядра...");
-            await Task.Run(() =>
-            {
-                foreach (var d in new[] { "cache", "versions", "libraries", ".arclight", ".fabric", ".quilt" })
-                {
-                    var full = Path.Combine(serverDir, d);
-                    if (Directory.Exists(full))
-                    {
-                        try { Directory.Delete(full, recursive: true); } catch { /* ignore */ }
-                    }
-                }
-                foreach (var f in new[] { "quilt-server-launch.jar", "run.bat", "run.sh", "user_jvm_args.txt" })
-                {
-                    var full = Path.Combine(serverDir, f);
-                    if (File.Exists(full))
-                    {
-                        try { File.Delete(full); } catch { /* ignore */ }
-                    }
-                }
-            }, ct).ConfigureAwait(false);
+            await CleanOldCoreRuntimeAsync(serverDir, ct).ConfigureAwait(false);
         }
 
         if (options.DisableIncompatibleMods)
@@ -2115,7 +2385,8 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         if (options.DisableDatapacks)
         {
             statusProgress?.Report("Отключение датапаков...");
-            await DisableFilesInDirectoryAsync(Path.Combine(serverDir, levelName, "datapacks"), ".zip", ct).ConfigureAwait(false);
+            var dpDir = ZipSlipGuard.GetSafeExtractPath(serverDir, Path.Combine(levelName, "datapacks"));
+            await DisableFilesInDirectoryAsync(dpDir, ".zip", ct).ConfigureAwait(false);
         }
 
         if (options.CleanOldCoreConfigs)
@@ -2168,6 +2439,36 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         }, ct);
     }
 
+    private static Task CleanOldCoreRuntimeAsync(string serverDir, CancellationToken ct)
+    {
+        return Task.Run(() =>
+        {
+            foreach (var d in new[] { "cache", "versions", "libraries", ".arclight", ".fabric", ".quilt" })
+            {
+                var full = Path.Combine(serverDir, d);
+                if (Directory.Exists(full))
+                {
+                    try { Directory.Delete(full, recursive: true); } catch { /* ignore */ }
+                }
+            }
+            foreach (var f in new[] { "quilt-server-launch.jar", "run.bat", "run.sh", "user_jvm_args.txt" })
+            {
+                var full = Path.Combine(serverDir, f);
+                if (File.Exists(full))
+                {
+                    try { File.Delete(full); } catch { /* ignore */ }
+                }
+            }
+            foreach (var forgeJar in Directory.EnumerateFiles(serverDir, "*forge*.jar"))
+            {
+                var name = Path.GetFileName(forgeJar);
+                if (name.StartsWith(".wyden-", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                try { File.Delete(forgeJar); } catch { /* ignore */ }
+            }
+        }, ct);
+    }
+
     public async Task UpdateCoreVersionAsync(
         LocalHostedServerConfig config,
         LocalServerCoreType newCore,
@@ -2176,6 +2477,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         ServerCoreSwitchOptions? switchOptions = null,
         CancellationToken ct = default)
     {
+        CancelPendingAutoRestart(config.Id);
         if (IsRunning(config.Id))
             throw new InvalidOperationException("Остановите сервер перед сменой ядра или версии.");
 
@@ -2185,10 +2487,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         // If an orphaned Java server process from a previous launcher session is still locking server.jar, stop it first
         await EnsureNoOrphanedServerLocksAsync(config, serverDir, ct).ConfigureAwait(false);
 
-        if (switchOptions is not null)
-            await ApplyConflictFixesAsync(config, switchOptions, statusProgress, ct).ConfigureAwait(false);
-
-        // Stage changes on a copy so a failed download/install never corrupts the saved server metadata
+        // Stage changes on a copy so a failed download/install never corrupts the saved server metadata or wipes worlds/mods prematurely
         var staged = new LocalHostedServerConfig
         {
             Id = config.Id,
@@ -2210,7 +2509,23 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             LastStartedAt = config.LastStartedAt
         };
 
-        await DownloadAndInstallCoreAsync(staged, serverDir, statusProgress, ct).ConfigureAwait(false);
+        var cleanRuntimeBeforeInstaller = switchOptions?.CleanOldCoreRuntime == true &&
+                                          newCore is LocalServerCoreType.Quilt or LocalServerCoreType.Forge or LocalServerCoreType.NeoForge;
+
+        await DownloadAndInstallCoreAsync(
+            staged,
+            serverDir,
+            statusProgress,
+            ct,
+            cleanRuntimeBeforeInstaller ? () => CleanOldCoreRuntimeAsync(serverDir, ct) : null).ConfigureAwait(false);
+
+        if (switchOptions is not null)
+        {
+            var postOptions = cleanRuntimeBeforeInstaller
+                ? switchOptions with { CleanOldCoreRuntime = false }
+                : switchOptions;
+            await ApplyConflictFixesAsync(config, postOptions, statusProgress, ct).ConfigureAwait(false);
+        }
 
         config.Core = staged.Core;
         config.MinecraftVersion = staged.MinecraftVersion;
@@ -2234,6 +2549,11 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
     public void Dispose()
     {
+        _disposed = true;
+        try { _serviceCts.Cancel(); } catch { /* ignore */ }
+        foreach (var id in _autoRestartCts.Keys.ToList())
+            CancelPendingAutoRestart(id);
+
         var handles = _running.Values.ToList();
         if (handles.Count == 0)
             return;
@@ -2243,7 +2563,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             handle.UserRequestedStop = true;
             try
             {
-                if (!handle.Process.HasExited)
+                if (!SafeHasExited(handle.Process))
                 {
                     handle.Process.StandardInput.WriteLine("stop");
                     handle.Process.StandardInput.Flush();
@@ -2258,9 +2578,9 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             try
             {
                 var remainingMs = Math.Max(0, (int)(deadline - DateTime.UtcNow).TotalMilliseconds);
-                if (!handle.Process.HasExited && remainingMs > 0)
+                if (!SafeHasExited(handle.Process) && remainingMs > 0)
                     handle.Process.WaitForExit(remainingMs);
-                if (!handle.Process.HasExited)
+                if (!SafeHasExited(handle.Process))
                     handle.Process.Kill(entireProcessTree: true);
             }
             catch { /* ignore */ }
@@ -2275,7 +2595,8 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         LocalHostedServerConfig config,
         string serverDir,
         IProgress<string>? statusProgress,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<Task>? beforeInstallerRunAsync = null)
     {
         var targetJar = Path.Combine(serverDir, "server.jar");
         using var client = _httpFactory.CreateClient("WyDen-ServerHost");
@@ -2319,7 +2640,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                     await DownloadFileAsync(client, chosen.DownloadUrl, targetJar, expectedSha256: chosen.Sha256, ct: ct).ConfigureAwait(false);
                     config.CoreBuild = chosen.BuildLabel;
                 }
-                catch (HttpRequestException)
+                catch (Exception ex) when (ex is HttpRequestException or IOException)
                 {
                     // Automatic CDN fallback to GetBukkit (verified SHA-256) if primary MCJars mirror fails
                     var fallbackMap = await FetchSpigotGetBukkitMapAsync(ct).ConfigureAwait(false);
@@ -2456,43 +2777,67 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
                 try
                 {
-                    var javaMajor = ResolveRequiredJavaMajor(config.JavaProfile, config.MinecraftVersion);
-                    var java = await _javaManager.EnsureJavaMajorVersionAsync(javaMajor, null, ct).ConfigureAwait(false);
-                    statusProgress?.Report($"Установка серверных библиотек Quilt {loaderVer}...");
+                    // Quilt Installer 0.15+ requires Java 17+ even when installing older MC 1.14.4-1.17.1 servers.
+                    var installerJavaMajor = Math.Max(17, ResolveRequiredJavaMajor(config.JavaProfile, config.MinecraftVersion));
+                    var java = await _javaManager.EnsureJavaMajorVersionAsync(installerJavaMajor, null, ct).ConfigureAwait(false);
+                    if (beforeInstallerRunAsync is not null)
+                        await beforeInstallerRunAsync().ConfigureAwait(false);
+                    var consoleJava = ResolveConsoleJavaExe(java.ExecutablePath);
+                    string? launchJar = null;
+                    string lastDiagnostic = string.Empty;
 
-                    var psi = new ProcessStartInfo
+                    for (var attempt = 1; attempt <= 2; attempt++)
                     {
-                        FileName = ResolveConsoleJavaExe(java.ExecutablePath),
-                        WorkingDirectory = serverDir,
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        RedirectStandardOutput = true,
-                        RedirectStandardError = true
-                    };
-                    psi.ArgumentList.Add("-jar");
-                    psi.ArgumentList.Add(installerPath);
-                    psi.ArgumentList.Add("install");
-                    psi.ArgumentList.Add("server");
-                    psi.ArgumentList.Add(config.MinecraftVersion);
-                    psi.ArgumentList.Add(loaderVer);
-                    psi.ArgumentList.Add("--download-server");
-                    psi.ArgumentList.Add($"--install-dir={serverDir}");
+                        statusProgress?.Report(attempt == 1
+                            ? $"Установка серверных библиотек Quilt {loaderVer}..."
+                            : $"Повторная установка библиотек Quilt {loaderVer} (попытка 2/2)...");
 
-                    using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Не удалось запустить установщик Quilt Server.");
-                    var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
-                    var stderrTask = proc.StandardError.ReadToEndAsync(ct);
-                    await proc.WaitForExitAsync(ct).ConfigureAwait(false);
-                    await stdoutTask.ConfigureAwait(false);
-                    var stderr = await stderrTask.ConfigureAwait(false);
-                    if (proc.ExitCode != 0)
-                        throw new InvalidOperationException($"Установщик Quilt завершился с кодом {proc.ExitCode}: {stderr.Trim()}");
+                        var psi = new ProcessStartInfo
+                        {
+                            FileName = consoleJava,
+                            WorkingDirectory = serverDir,
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                            RedirectStandardOutput = true,
+                            RedirectStandardError = true
+                        };
+                        psi.ArgumentList.Add("-Djava.net.preferIPv4Stack=true");
+                        psi.ArgumentList.Add("-jar");
+                        psi.ArgumentList.Add(installerPath);
+                        psi.ArgumentList.Add("install");
+                        psi.ArgumentList.Add("server");
+                        psi.ArgumentList.Add(config.MinecraftVersion);
+                        psi.ArgumentList.Add(loaderVer);
+                        psi.ArgumentList.Add("--download-server");
+                        psi.ArgumentList.Add($"--install-dir={serverDir}");
 
-                    var launchJar = File.Exists(Path.Combine(serverDir, "quilt-server-launch.jar"))
-                        ? "quilt-server-launch.jar"
-                        : Directory.EnumerateFiles(serverDir, "*quilt*launch*.jar").Select(Path.GetFileName).FirstOrDefault();
+                        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Не удалось запустить установщик Quilt Server.");
+                        using var cancelKill = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ } });
+                        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+                        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+                        await proc.WaitForExitAsync(ct).ConfigureAwait(false);
+                        var stdout = await stdoutTask.ConfigureAwait(false);
+                        var stderr = await stderrTask.ConfigureAwait(false);
+
+                        // Quilt Installer can print CompletionException to stderr yet still exit with code 0;
+                        // always verify the actual launch JAR exists and capture real error diagnostics.
+                        launchJar = File.Exists(Path.Combine(serverDir, "quilt-server-launch.jar"))
+                            ? "quilt-server-launch.jar"
+                            : Directory.EnumerateFiles(serverDir, "*quilt*launch*.jar").Select(Path.GetFileName).FirstOrDefault();
+
+                        if (proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(launchJar))
+                            break;
+
+                        lastDiagnostic = ExtractInstallerErrorSummary(stderr, stdout, proc.ExitCode);
+                        if (attempt < 2)
+                            await Task.Delay(1500, ct).ConfigureAwait(false);
+                    }
 
                     if (string.IsNullOrWhiteSpace(launchJar))
-                        throw new InvalidOperationException("После установки Quilt Server не найден файл quilt-server-launch.jar.");
+                    {
+                        var suffix = string.IsNullOrWhiteSpace(lastDiagnostic) ? string.Empty : $" ({lastDiagnostic})";
+                        throw new InvalidOperationException($"Не удалось установить Quilt Server {loaderVer}: файл quilt-server-launch.jar не создан{suffix}");
+                    }
 
                     config.CoreBuild = loaderVer;
                     config.ServerJarFileName = launchJar;
@@ -2540,18 +2885,45 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                 var chosen = versions.FirstOrDefault(v => v.IsStable) ?? versions.FirstOrDefault()
                     ?? throw new InvalidOperationException($"Нет доступных сборок {config.Core} для Minecraft {config.MinecraftVersion}.");
 
-                var installerUrl = config.Core == LocalServerCoreType.NeoForge
-                    ? $"https://maven.neoforged.net/releases/net/neoforged/neoforge/{chosen.Version}/neoforge-{chosen.Version}-installer.jar"
-                    : $"https://maven.minecraftforge.net/net/minecraftforge/forge/{config.MinecraftVersion}-{chosen.Version}/forge-{config.MinecraftVersion}-{chosen.Version}-installer.jar";
+                string installerUrl;
+                string? fallbackInstallerUrl = null;
+                if (config.Core == LocalServerCoreType.NeoForge)
+                {
+                    if (string.Equals(config.MinecraftVersion, "1.20.1", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var nfCoord = chosen.Version.StartsWith("1.20.1-", StringComparison.OrdinalIgnoreCase)
+                            ? chosen.Version
+                            : $"1.20.1-{chosen.Version}";
+                        installerUrl = $"https://maven.neoforged.net/releases/net/neoforged/forge/{nfCoord}/forge-{nfCoord}-installer.jar";
+                    }
+                    else
+                    {
+                        installerUrl = $"https://maven.neoforged.net/releases/net/neoforged/neoforge/{chosen.Version}/neoforge-{chosen.Version}-installer.jar";
+                    }
+                }
+                else
+                {
+                    installerUrl = $"https://maven.minecraftforge.net/net/minecraftforge/forge/{config.MinecraftVersion}-{chosen.Version}/forge-{config.MinecraftVersion}-{chosen.Version}-installer.jar";
+                    fallbackInstallerUrl = $"https://maven.minecraftforge.net/net/minecraftforge/forge/{config.MinecraftVersion}-{chosen.Version}-{config.MinecraftVersion}/forge-{config.MinecraftVersion}-{chosen.Version}-{config.MinecraftVersion}-installer.jar";
+                }
 
                 var installerPath = Path.Combine(serverDir, ".wyden-installer.jar");
                 statusProgress?.Report($"Скачивание установщика {config.Core} {chosen.Version}...");
-                await DownloadFileAsync(client, installerUrl, installerPath, ct: ct).ConfigureAwait(false);
+                try
+                {
+                    await DownloadFileAsync(client, installerUrl, installerPath, ct: ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (fallbackInstallerUrl is not null && ex is HttpRequestException or IOException)
+                {
+                    await DownloadFileAsync(client, fallbackInstallerUrl, installerPath, ct: ct).ConfigureAwait(false);
+                }
 
                 try
                 {
                     var javaMajor = ResolveRequiredJavaMajor(config.JavaProfile, config.MinecraftVersion);
                     var java = await _javaManager.EnsureJavaMajorVersionAsync(javaMajor, null, ct).ConfigureAwait(false);
+                    if (beforeInstallerRunAsync is not null)
+                        await beforeInstallerRunAsync().ConfigureAwait(false);
                     statusProgress?.Report($"Установка серверных библиотек {config.Core}...");
 
                     var psi = new ProcessStartInfo
@@ -2563,11 +2935,13 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                         RedirectStandardOutput = true,
                         RedirectStandardError = true
                     };
+                    psi.ArgumentList.Add("-Djava.net.preferIPv4Stack=true");
                     psi.ArgumentList.Add("-jar");
                     psi.ArgumentList.Add(installerPath);
                     psi.ArgumentList.Add("--installServer");
 
                     using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Не удалось запустить установщик сервера.");
+                    using var cancelKill = ct.Register(() => { try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ } });
                     var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
                     var stderrTask = proc.StandardError.ReadToEndAsync(ct);
                     await proc.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -2576,7 +2950,11 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                     if (proc.ExitCode != 0)
                         throw new InvalidOperationException($"Установщик {config.Core} завершился с кодом {proc.ExitCode}: {stderr.Trim()}");
 
-                    var winArgs = Directory.EnumerateFiles(serverDir, "win_args.txt", SearchOption.AllDirectories).FirstOrDefault();
+                    var allWinArgs = Directory.EnumerateFiles(serverDir, "win_args.txt", SearchOption.AllDirectories)
+                        .OrderByDescending(f => f.Contains(chosen.Version, StringComparison.OrdinalIgnoreCase))
+                        .ThenByDescending(File.GetLastWriteTimeUtc)
+                        .ToList();
+                    var winArgs = allWinArgs.FirstOrDefault();
                     if (winArgs is not null)
                     {
                         config.UseArgFileLaunch = true;
@@ -2585,7 +2963,10 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
                     else
                     {
                         var forgeJar = Directory.EnumerateFiles(serverDir, "*forge*.jar")
-                            .FirstOrDefault(f => !f.EndsWith("installer.jar", StringComparison.OrdinalIgnoreCase));
+                            .Where(f => !f.EndsWith("installer.jar", StringComparison.OrdinalIgnoreCase))
+                            .OrderByDescending(f => Path.GetFileName(f).Contains(chosen.Version, StringComparison.OrdinalIgnoreCase))
+                            .ThenByDescending(File.GetLastWriteTimeUtc)
+                            .FirstOrDefault();
                         if (forgeJar is null)
                             throw new InvalidOperationException($"После установки {config.Core} не найден файл запуска сервера.");
                         config.UseArgFileLaunch = false;
@@ -2611,7 +2992,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         var exitCode = 0;
         try { exitCode = handle.Process.ExitCode; } catch { /* ignore */ }
 
-        _running.TryRemove(serverId, out _);
+        _running.TryRemove(new KeyValuePair<string, RunningServerHandle>(serverId, handle));
         try { handle.Process.Dispose(); } catch { /* ignore */ }
         TryDeletePidFile(GetServerDirectory(handle.Config));
 
@@ -2626,7 +3007,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
         StateChanged?.Invoke(this, new LocalServerStateChangedEventArgs(serverId, isRunning: false, exitCode: exitCode));
 
-        if (unexpectedCrash && handle.Config.AutoRestartOnCrash)
+        if (!_disposed && unexpectedCrash && handle.Config.AutoRestartOnCrash)
         {
             var history = _crashHistoryByServerId.GetOrAdd(serverId, _ => new Queue<DateTime>());
             bool shouldRestart;
@@ -2643,10 +3024,23 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
             if (shouldRestart)
             {
+                CancelPendingAutoRestart(serverId);
+                var restartCts = CancellationTokenSource.CreateLinkedTokenSource(_serviceCts.Token);
+                _autoRestartCts[serverId] = restartCts;
                 _ = Task.Run(async () =>
                 {
-                    await Task.Delay(2500).ConfigureAwait(false);
-                    try { await StartServerAsync(serverId).ConfigureAwait(false); } catch { /* ignore */ }
+                    try
+                    {
+                        await Task.Delay(2500, restartCts.Token).ConfigureAwait(false);
+                        if (_disposed || restartCts.IsCancellationRequested) return;
+                        await StartServerAsync(serverId, null, restartCts.Token).ConfigureAwait(false);
+                    }
+                    catch { /* ignore cancellation or restart failure */ }
+                    finally
+                    {
+                        _autoRestartCts.TryRemove(new KeyValuePair<string, CancellationTokenSource>(serverId, restartCts));
+                        restartCts.Dispose();
+                    }
                 });
             }
             else
@@ -2675,6 +3069,13 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         return Path.Combine(GetServerDirectory(config), sub);
     }
 
+    private static readonly HashSet<string> WindowsReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
+
     private string ResolveUniqueFolderName(string rawName)
     {
         var invalid = Path.GetInvalidFileNameChars();
@@ -2682,7 +3083,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         foreach (var ch in rawName.Trim())
             sb.Append(invalid.Contains(ch) ? '_' : ch);
         var baseName = sb.ToString().Trim().Trim('.');
-        if (string.IsNullOrWhiteSpace(baseName))
+        if (string.IsNullOrWhiteSpace(baseName) || WindowsReservedNames.Contains(baseName))
             baseName = "LocalServer";
 
         var candidate = baseName;
@@ -2695,7 +3096,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         return candidate;
     }
 
-    private static async Task DownloadFileAsync(
+    private async Task DownloadFileAsync(
         HttpClient client,
         string url,
         string destinationPath,
@@ -2703,13 +3104,40 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         string? expectedSha1 = null,
         CancellationToken ct = default)
     {
+        // Route through DownloadManager when available so server cores benefit from 4-6 parallel HTTP Range streams, stall timeouts, and retries
+        if (_downloadManager is not null)
+        {
+            var dlTmp = $"{destinationPath}.{Guid.NewGuid():N}.dl";
+            try
+            {
+                await _downloadManager.DownloadFileAsync(new DownloadTaskItem
+                {
+                    Title = Path.GetFileName(destinationPath),
+                    Url = url,
+                    DestinationPath = dlTmp,
+                    ExpectedSha256 = expectedSha256,
+                    ExpectedSha1 = expectedSha1
+                }, null, ct).ConfigureAwait(false);
+
+                await ReplaceFileWithRetryAsync(dlTmp, destinationPath, ct).ConfigureAwait(false);
+                return;
+            }
+            finally
+            {
+                if (File.Exists(dlTmp))
+                {
+                    try { File.Delete(dlTmp); } catch { /* ignore */ }
+                }
+            }
+        }
+
         var tmp = $"{destinationPath}.{Guid.NewGuid():N}.tmp";
         try
         {
             using var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
             resp.EnsureSuccessStatusCode();
             await using (var net = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false))
-            await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true))
+            await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 131072, true))
             {
                 await net.CopyToAsync(fs, ct).ConfigureAwait(false);
             }
@@ -2803,7 +3231,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
     private static async Task EnsureNoOrphanedServerLocksAsync(LocalHostedServerConfig config, string serverDir, CancellationToken ct)
     {
-        // 1. Check persisted .wyden-server.pid from a previous launcher session
+        // Check persisted .wyden-server.pid from a previous launcher session
         var pidPath = Path.Combine(serverDir, ServerPidFileName);
         if (File.Exists(pidPath))
         {
@@ -2832,7 +3260,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
             }
         }
 
-        // 2. Also detect legacy/untracked orphaned java.exe holding a lock specifically on this server's JAR
+        // Also detect legacy/untracked orphaned java.exe holding a lock specifically on this server's JAR
         var candidateJars = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             Path.Combine(serverDir, "server.jar")
@@ -3050,7 +3478,7 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
         }
 
         // Auto-select by Minecraft version:
-        // MC 26.x+ -> Java 25; 1.20.5..1.21.x -> Java 21; 1.18..1.20.4 -> Java 17; 1.17..1.17.1 -> Java 16; <=1.16.5 -> Java 8
+        // MC 26.x+ -> Java 25; 1.20.5.1.21.x -> Java 21; 1.18.1.20.4 -> Java 17; 1.17.1.17.1 -> Java 16; <=1.16.5 -> Java 8
         if (SemanticVersionComparer.Compare(mcVersion, "26.0") >= 0) return 25;
         if (SemanticVersionComparer.Compare(mcVersion, "1.20.5") >= 0) return 21;
         if (SemanticVersionComparer.Compare(mcVersion, "1.18") >= 0) return 17;
@@ -3098,6 +3526,32 @@ public sealed class LocalServerHostService : ILocalServerHostService, IDisposabl
 
         if (current.Length > 0)
             yield return current.ToString();
+    }
+
+    private static string ExtractInstallerErrorSummary(string? stderr, string? stdout, int exitCode)
+    {
+        var combined = string.IsNullOrWhiteSpace(stderr) ? stdout : stderr;
+        if (!string.IsNullOrWhiteSpace(combined))
+        {
+            var lines = combined
+                .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var causedBy = lines.LastOrDefault(l => l.StartsWith("Caused by:", StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(causedBy))
+                return causedBy.Length > 180 ? causedBy[..180] : causedBy;
+
+            var errorLine = lines.LastOrDefault(l =>
+                l.Contains("Exception", StringComparison.OrdinalIgnoreCase) ||
+                l.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
+                l.Contains("requires Java", StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(errorLine))
+                return errorLine.Length > 180 ? errorLine[..180] : errorLine;
+
+            var last = lines.LastOrDefault();
+            if (!string.IsNullOrWhiteSpace(last))
+                return last.Length > 180 ? last[..180] : last;
+        }
+
+        return exitCode != 0 ? $"код выхода {exitCode}" : string.Empty;
     }
 
     private static long CalculateDirectorySizeSafe(string dir)

@@ -10,11 +10,6 @@ public enum WydenLogoVariant
     Monogram
 }
 
-/// <summary>
-/// Чистый векторный логотип Wyden Launcher в двух фирменных вариантах:
-/// Cube (изометрический куб W·D·N) и Monogram (плоская монограмма WD).
-/// Автоматически подстраивается под активную тему и выбранный акцент.
-/// </summary>
 public sealed class WydenLogoMark : Control
 {
     private static readonly Geometry CubeW = StreamGeometry.Parse(

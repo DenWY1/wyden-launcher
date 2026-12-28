@@ -6,11 +6,6 @@ using Wyden.Core.Interfaces;
 
 namespace Wyden.Infrastructure.Mods;
 
-/// <summary>
-/// Читает метаданные и обязательные зависимости непосредственно из локальных .jar / .jar.disabled модов:
-/// Fabric (fabric.mod.json + вложенные META-INF/jars), Quilt (quilt.mod.json),
-/// NeoForge (META-INF/neoforge.mods.toml), Forge (META-INF/mods.toml) и Legacy Forge (mcmod.info).
-/// </summary>
 internal static class ModJarInspector
 {
     private static readonly HashSet<string> BuiltInRuntimeIds = new(StringComparer.OrdinalIgnoreCase)
@@ -62,7 +57,7 @@ internal static class ModJarInspector
         }
         catch
         {
-            // Non-standard or corrupted archive — gracefully fall back to filename
+            // Non-standard or corrupt archive; fall back to filename.
         }
 
         return new ParsedModMetadata(null, null, null, null, [], []);
@@ -295,26 +290,28 @@ internal static class ModJarInspector
             if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#'))
                 continue;
 
-            if (line.StartsWith("[[") && line.EndsWith("]]"))
+            var cleanLine = StripTomlInlineComment(line).Trim();
+            if (string.IsNullOrWhiteSpace(cleanLine))
+                continue;
+
+            if (cleanLine.StartsWith("[[") && cleanLine.EndsWith("]]"))
             {
                 if (currentSection.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
                     FlushDependency();
 
-                currentSection = line[2..^2].Trim().Trim('"', '\'');
+                currentSection = cleanLine[2..^2].Trim().Trim('"', '\'');
                 continue;
             }
 
-            if (line.StartsWith('[') && line.EndsWith(']'))
+            if (cleanLine.StartsWith('[') && cleanLine.EndsWith(']'))
             {
                 if (currentSection.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
                     FlushDependency();
 
-                currentSection = line[1..^1].Trim().Trim('"', '\'');
+                currentSection = cleanLine[1..^1].Trim().Trim('"', '\'');
                 continue;
             }
 
-            // Strip inline comments outside quotes
-            var cleanLine = StripTomlInlineComment(line);
             var match = TomlKeyValueRegex.Match(cleanLine);
             if (!match.Success)
                 continue;

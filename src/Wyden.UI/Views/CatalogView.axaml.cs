@@ -14,6 +14,7 @@ public partial class CatalogView : UserControl
         DataContextChanged += OnDataContextChanged;
         AttachedToVisualTree += (_, _) => SubscribeVm();
         DetachedFromVisualTree += (_, _) => UnsubscribeVm();
+        CatalogResultsListBox.AddHandler(ScrollViewer.ScrollChangedEvent, OnCatalogScrollChanged);
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -40,7 +41,8 @@ public partial class CatalogView : UserControl
 
     private void OnScrollToTopRequested(object? sender, EventArgs e)
     {
-        CatalogScrollViewer?.ScrollToHome();
+        if (_boundVm is { SearchResults.Count: > 0 } && CatalogResultsListBox is not null)
+            CatalogResultsListBox.ScrollIntoView(_boundVm.SearchResults[0]);
     }
 
     private void OnSearchBoxKeyDown(object? sender, KeyEventArgs e)
@@ -54,7 +56,7 @@ public partial class CatalogView : UserControl
 
     private void OnCatalogScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (sender is not ScrollViewer sv || DataContext is not CatalogViewModel vm)
+        if (e.Source is not ScrollViewer sv || DataContext is not CatalogViewModel vm)
             return;
 
         if (!vm.IsInfiniteMode || !vm.CanLoadMore || vm.IsLoadingMore || vm.IsSearching)

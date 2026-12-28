@@ -8,10 +8,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Auth;
 
-/// <summary>
-/// Синхронизация профиля, скинов и плащей через Minecraft Services API (Microsoft)
-/// и чтение онлайн-текстур для аккаунтов Ely.by / custom Yggdrasil.
-/// </summary>
 public sealed class MinecraftProfileService : IMinecraftProfileService
 {
     private const string McProfileUrl = "https://api.minecraftservices.com/minecraft/profile";
@@ -143,22 +139,43 @@ public sealed class MinecraftProfileService : IMinecraftProfileService
         if (File.Exists(filePath) && new FileInfo(filePath).Length > 0)
             return filePath;
 
-        try
+        for (var attempt = 1; attempt <= 2; attempt++)
         {
-            using var client = _httpFactory.CreateClient("Wyden-Textures");
-            client.Timeout = TimeSpan.FromSeconds(15);
+            var tmpPath = $"{filePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using var client = _httpFactory.CreateClient("Wyden-Textures");
+                client.Timeout = TimeSpan.FromSeconds(15);
 
-            var bytes = await client.GetByteArrayAsync(url, ct).ConfigureAwait(false);
-            if (bytes.Length == 0)
-                return null;
+                var bytes = await client.GetByteArrayAsync(url, ct).ConfigureAwait(false);
+                if (bytes.Length == 0)
+                    return null;
 
-            await File.WriteAllBytesAsync(filePath, bytes, ct).ConfigureAwait(false);
-            return filePath;
+                await File.WriteAllBytesAsync(tmpPath, bytes, ct).ConfigureAwait(false);
+                File.Move(tmpPath, filePath, overwrite: true);
+                return filePath;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                if (attempt < 2)
+                {
+                    try { await Task.Delay(350, ct).ConfigureAwait(false); } catch { break; }
+                }
+            }
+            finally
+            {
+                if (File.Exists(tmpPath))
+                {
+                    try { File.Delete(tmpPath); } catch { /* ignore */ }
+                }
+            }
         }
-        catch
-        {
-            return null;
-        }
+
+        return null;
     }
 
     private async Task<MinecraftOnlineProfile?> FetchMicrosoftProfileAsync(Account account, CancellationToken ct)
@@ -183,7 +200,7 @@ public sealed class MinecraftProfileService : IMinecraftProfileService
         var uuid = root.TryGetProperty("id", out var idP) ? idP.GetString() ?? account.Uuid : account.Uuid;
         var username = root.TryGetProperty("name", out var nameP) ? nameP.GetString() ?? account.Username : account.Username;
 
-        var skins = new List<MinecraftOnlineSkin>();
+        var rawSkins = new List<(string Id, string Url, SkinModelVariant Variant, bool IsActive)>();
         if (root.TryGetProperty("skins", out var skinsEl) && skinsEl.ValueKind == JsonValueKind.Array)
         {
             foreach (var s in skinsEl.EnumerateArray())
@@ -196,15 +213,11 @@ public sealed class MinecraftProfileService : IMinecraftProfileService
                     ? SkinModelVariant.Slim
                     : SkinModelVariant.Classic;
 
-                var cached = !string.IsNullOrWhiteSpace(url)
-                    ? await DownloadTextureCachedAsync(url, "online-skins", sid, ct).ConfigureAwait(false)
-                    : null;
-
-                skins.Add(new MinecraftOnlineSkin(sid, url, variant, string.Equals(state, "ACTIVE", StringComparison.OrdinalIgnoreCase), cached));
+                rawSkins.Add((sid, url, variant, string.Equals(state, "ACTIVE", StringComparison.OrdinalIgnoreCase)));
             }
         }
 
-        var capes = new List<MinecraftOnlineCape>();
+        var rawCapes = new List<(string Id, string Alias, string Url, bool IsActive)>();
         if (root.TryGetProperty("capes", out var capesEl) && capesEl.ValueKind == JsonValueKind.Array)
         {
             foreach (var c in capesEl.EnumerateArray())
@@ -215,13 +228,40 @@ public sealed class MinecraftProfileService : IMinecraftProfileService
                 var state = c.TryGetProperty("state", out var st) ? st.GetString() : null;
                 if (string.IsNullOrWhiteSpace(cid)) continue;
 
-                var cached = !string.IsNullOrWhiteSpace(url)
-                    ? await DownloadTextureCachedAsync(url, "online-capes", cid, ct).ConfigureAwait(false)
-                    : null;
-
-                capes.Add(new MinecraftOnlineCape(cid, alias, url, string.Equals(state, "ACTIVE", StringComparison.OrdinalIgnoreCase), cached));
+                rawCapes.Add((cid, alias, url, string.Equals(state, "ACTIVE", StringComparison.OrdinalIgnoreCase)));
             }
         }
+
+        // Download all skin & cape textures concurrently (capped to 6) instead of sequentially
+        using var gate = new SemaphoreSlim(6);
+        var skinTasks = rawSkins.Select(async s =>
+        {
+            string? cached = null;
+            if (!string.IsNullOrWhiteSpace(s.Url))
+            {
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                try { cached = await DownloadTextureCachedAsync(s.Url, "online-skins", s.Id, ct).ConfigureAwait(false); }
+                finally { gate.Release(); }
+            }
+            return new MinecraftOnlineSkin(s.Id, s.Url, s.Variant, s.IsActive, cached);
+        }).ToArray();
+
+        var capeTasks = rawCapes.Select(async c =>
+        {
+            string? cached = null;
+            if (!string.IsNullOrWhiteSpace(c.Url))
+            {
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                try { cached = await DownloadTextureCachedAsync(c.Url, "online-capes", c.Id, ct).ConfigureAwait(false); }
+                finally { gate.Release(); }
+            }
+            return new MinecraftOnlineCape(c.Id, c.Alias, c.Url, c.IsActive, cached);
+        }).ToArray();
+
+        await Task.WhenAll(skinTasks.Cast<Task>().Concat(capeTasks)).ConfigureAwait(false);
+
+        var skins = skinTasks.Select(t => t.Result).ToList();
+        var capes = capeTasks.Select(t => t.Result).ToList();
 
         return new MinecraftOnlineProfile(MicrosoftAuthService.FormatUuid(uuid), username, skins, capes);
     }
@@ -264,33 +304,45 @@ public sealed class MinecraftProfileService : IMinecraftProfileService
             if (!texDoc.RootElement.TryGetProperty("textures", out var texRoot))
                 return null;
 
-            var skins = new List<MinecraftOnlineSkin>();
+            string? skinUrl = null;
+            var skinVariant = SkinModelVariant.Classic;
             if (texRoot.TryGetProperty("SKIN", out var skinEl) &&
                 skinEl.TryGetProperty("url", out var skinUrlProp) &&
                 !string.IsNullOrWhiteSpace(skinUrlProp.GetString()))
             {
-                var skinUrl = skinUrlProp.GetString()!;
-                var variant = SkinModelVariant.Classic;
+                skinUrl = skinUrlProp.GetString()!;
                 if (skinEl.TryGetProperty("metadata", out var metaEl) &&
                     metaEl.TryGetProperty("model", out var modelEl) &&
                     string.Equals(modelEl.GetString(), "slim", StringComparison.OrdinalIgnoreCase))
                 {
-                    variant = SkinModelVariant.Slim;
+                    skinVariant = SkinModelVariant.Slim;
                 }
-
-                var cached = await DownloadTextureCachedAsync(skinUrl, "online-skins", uuidNoDash, ct).ConfigureAwait(false);
-                skins.Add(new MinecraftOnlineSkin($"ygg-{uuidNoDash}", skinUrl, variant, true, cached));
             }
 
-            var capes = new List<MinecraftOnlineCape>();
+            string? capeUrl = null;
             if (texRoot.TryGetProperty("CAPE", out var capeEl) &&
                 capeEl.TryGetProperty("url", out var capeUrlProp) &&
                 !string.IsNullOrWhiteSpace(capeUrlProp.GetString()))
             {
-                var capeUrl = capeUrlProp.GetString()!;
-                var cached = await DownloadTextureCachedAsync(capeUrl, "online-capes", $"ygg-{uuidNoDash}", ct).ConfigureAwait(false);
-                capes.Add(new MinecraftOnlineCape($"ygg-cape-{uuidNoDash}", "Ely.by Cape", capeUrl, true, cached));
+                capeUrl = capeUrlProp.GetString()!;
             }
+
+            var skinTask = skinUrl is not null
+                ? DownloadTextureCachedAsync(skinUrl, "online-skins", uuidNoDash, ct)
+                : Task.FromResult<string?>(null);
+            var capeTask = capeUrl is not null
+                ? DownloadTextureCachedAsync(capeUrl, "online-capes", $"ygg-{uuidNoDash}", ct)
+                : Task.FromResult<string?>(null);
+
+            await Task.WhenAll(skinTask, capeTask).ConfigureAwait(false);
+
+            var skins = new List<MinecraftOnlineSkin>();
+            if (skinUrl is not null)
+                skins.Add(new MinecraftOnlineSkin($"ygg-{uuidNoDash}", skinUrl, skinVariant, true, skinTask.Result));
+
+            var capes = new List<MinecraftOnlineCape>();
+            if (capeUrl is not null)
+                capes.Add(new MinecraftOnlineCape($"ygg-cape-{uuidNoDash}", "Ely.by Cape", capeUrl, true, capeTask.Result));
 
             return new MinecraftOnlineProfile(account.Uuid, account.Username, skins, capes);
         }

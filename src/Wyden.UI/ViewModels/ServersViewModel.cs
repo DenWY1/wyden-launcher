@@ -31,6 +31,7 @@ public sealed partial class ServerCardViewModel : ViewModelBase
     public int Port => Model.Port;
     public string DisplayAddress => Model.Port == 25565 ? Model.Address : $"{Model.Address}:{Model.Port}";
 
+    private long _lastLatencyMs;
     [ObservableProperty] private bool _isPinging = true;
     [ObservableProperty] private bool _isOnline;
     [ObservableProperty] private string _playersLabel = "—";
@@ -46,15 +47,16 @@ public sealed partial class ServerCardViewModel : ViewModelBase
     partial void OnVersionLabelChanged(string value) => OnPropertyChanged(nameof(HasVersion));
     partial void OnMotdChanged(string value) => OnPropertyChanged(nameof(HasMotd));
 
-    public void ApplyPingResult(ServerPingResult result)
+    public void ApplyPingResult(ServerPingResult result, bool isEnglish = false)
     {
         IsPinging = false;
         IsOnline = result.IsOnline;
 
         if (result.IsOnline)
         {
+            _lastLatencyMs = result.LatencyMs;
             PlayersLabel = $"{result.OnlinePlayers:N0} / {result.MaxPlayers:N0}";
-            PingLabel = $"{result.LatencyMs} мс";
+            PingLabel = isEnglish ? $"{result.LatencyMs} ms" : $"{result.LatencyMs} мс";
             VersionLabel = result.VersionName ?? string.Empty;
             if (!string.IsNullOrWhiteSpace(result.MotdPlain))
                 Motd = result.MotdPlain;
@@ -63,11 +65,22 @@ public sealed partial class ServerCardViewModel : ViewModelBase
         }
         else
         {
-            PlayersLabel = "Оффлайн";
+            PlayersLabel = isEnglish ? "Offline" : "Оффлайн";
             PingLabel = "—";
             if (string.IsNullOrWhiteSpace(Motd) && !string.IsNullOrWhiteSpace(result.ErrorMessage))
                 Motd = result.ErrorMessage;
         }
+    }
+
+    public void RefreshLocalizedLabels(bool isEnglish)
+    {
+        if (IsPinging)
+            return;
+
+        if (IsOnline)
+            PingLabel = isEnglish ? $"{_lastLatencyMs} ms" : $"{_lastLatencyMs} мс";
+        else
+            PlayersLabel = isEnglish ? "Offline" : "Оффлайн";
     }
 
     private static Bitmap? DecodeBase64Icon(string base64OrDataUri)
@@ -88,10 +101,6 @@ public sealed partial class ServerCardViewModel : ViewModelBase
     }
 }
 
-/// <summary>
-/// Полноценная вкладка «Серверы»: живой Minecraft Server List Ping (статус, онлайн, пинг, версия, MOTD, иконка),
-/// привязка сервера к конкретной сборке и прямой запуск (--quickPlayMultiplayer / --server --port).
-/// </summary>
 public sealed partial class ServersViewModel : ViewModelBase
 {
     private readonly IServerRepository _serverRepository;
@@ -120,6 +129,18 @@ public sealed partial class ServersViewModel : ViewModelBase
         _localization = localization;
         _onJoinServerRequested = onJoinServerRequested;
         _onServersChanged = onServersChanged;
+        _localization.LanguageChanged += (_, _) => Dispatcher.UIThread.Post(RefreshCardLocalizations);
+    }
+
+    private void RefreshCardLocalizations()
+    {
+        var isEn = string.Equals(_localization.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase);
+        RebuildLinkedInstanceOptions();
+        foreach (var card in _allCards)
+        {
+            card.RefreshLocalizedLabels(isEn);
+            card.LinkedInstanceName = ResolveLinkedInstanceName(card.Model.LinkedInstanceId);
+        }
     }
 
     public ObservableCollection<ServerCardViewModel> FilteredServers { get; } = [];
@@ -231,7 +252,8 @@ public sealed partial class ServersViewModel : ViewModelBase
                         await _serverRepository.UpsertAsync(card.Model);
                 }
 
-                await Dispatcher.UIThread.InvokeAsync(() => card.ApplyPingResult(res));
+                var isEn = string.Equals(_localization.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase);
+                await Dispatcher.UIThread.InvokeAsync(() => card.ApplyPingResult(res, isEn));
             }
             finally
             {
@@ -281,7 +303,8 @@ public sealed partial class ServersViewModel : ViewModelBase
                             await _serverRepository.UpsertAsync(card.Model);
                     }
 
-                    await Dispatcher.UIThread.InvokeAsync(() => card.ApplyPingResult(res));
+                    var isEn = string.Equals(_localization.CurrentLanguage, "en", StringComparison.OrdinalIgnoreCase);
+                await Dispatcher.UIThread.InvokeAsync(() => card.ApplyPingResult(res, isEn));
                 }
                 finally
                 {
@@ -395,9 +418,6 @@ public sealed partial class ServersViewModel : ViewModelBase
         _onJoinServerRequested(card);
     }
 
-    /// <summary>
-    /// Перемещает карточку сервера в реальном времени во время перетаскивания (для плавной FLIP-анимации).
-    /// </summary>
     public bool MoveServerLive(string draggedId, string targetId)
     {
         if (string.IsNullOrWhiteSpace(draggedId) ||
@@ -422,9 +442,6 @@ public sealed partial class ServersViewModel : ViewModelBase
         return true;
     }
 
-    /// <summary>
-    /// Сохраняет финальный порядок серверов в SQLite и синхронизирует список на Главной.
-    /// </summary>
     public async Task CommitServerReorderAsync()
     {
         var visibleSet = new HashSet<string>(FilteredServers.Select(c => c.Id), StringComparer.Ordinal);

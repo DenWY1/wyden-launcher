@@ -9,11 +9,6 @@ using Wyden.Infrastructure.Storage;
 
 namespace Wyden.Infrastructure.Backup;
 
-/// <summary>
-/// Лёгкие снапшоты состояния сборки:
-/// каждый мод индексируется в content-addressed пуле (SHA-512), поэтому хранение снапшотов почти не занимает места,
-/// а откат восстанавливает точный состав модов, статусы вкл/откл, версию MC/загрузчика и опционально папку config/.
-/// </summary>
 public sealed class InstanceSnapshotService : IInstanceSnapshotService
 {
     private const string SnapshotsFolderName = ".wyden-snapshots";
@@ -287,9 +282,13 @@ public sealed class InstanceSnapshotService : IInstanceSnapshotService
         var modsDir = _pathService.GetInstanceModsDirectory(instance.EffectiveFolderKey);
         Directory.CreateDirectory(modsDir);
 
-        var desiredByBase = snapshot.Mods
-            .GroupBy(m => NormalizeBaseFileName(m.FileName), StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var desiredByBase = new Dictionary<string, InstanceSnapshotModEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var modEntry in snapshot.Mods)
+        {
+            var safeName = SanitizeSnapshotModFileName(modEntry.FileName);
+            var baseName = NormalizeBaseFileName(safeName);
+            desiredByBase.TryAdd(baseName, modEntry);
+        }
 
         var removedExtraCount = 0;
         var restoredCount = 0;
@@ -298,14 +297,14 @@ public sealed class InstanceSnapshotService : IInstanceSnapshotService
 
         await Task.Run(() =>
         {
+            var extraFiles = new List<string>();
             foreach (var fullPath in Directory.EnumerateFiles(modsDir).Where(IsModFilePath))
             {
                 ct.ThrowIfCancellationRequested();
                 var baseName = NormalizeBaseFileName(Path.GetFileName(fullPath));
                 if (!desiredByBase.ContainsKey(baseName))
                 {
-                    File.Delete(fullPath);
-                    removedExtraCount++;
+                    extraFiles.Add(fullPath);
                 }
                 else
                 {
@@ -318,16 +317,17 @@ public sealed class InstanceSnapshotService : IInstanceSnapshotService
                 }
             }
 
+            // Pre-resolve every desired mod before deleting anything from disk so missing pool files never wipe mods.
+            var restorePlan = new List<(string BaseName, InstanceSnapshotModEntry Entry, string TargetPath, string? MatchingExisting, string? PoolPath, List<string> ExistingPaths)>();
             foreach (var (baseName, entry) in desiredByBase)
             {
                 ct.ThrowIfCancellationRequested();
                 var targetFileName = entry.IsEnabled ? baseName : baseName + ".disabled";
-                var targetPath = Path.Combine(modsDir, targetFileName);
+                var targetPath = ZipSlipGuard.GetSafeExtractPath(modsDir, targetFileName);
 
                 existingByBase.TryGetValue(baseName, out var existingPaths);
                 existingPaths ??= [];
 
-                // Fast path: reuse an existing file on disk if its SHA-512 matches the snapshot entry
                 string? matchingExistingPath = null;
                 foreach (var p in existingPaths)
                 {
@@ -343,66 +343,111 @@ public sealed class InstanceSnapshotService : IInstanceSnapshotService
                     }
                 }
 
-                if (matchingExistingPath is not null)
-                {
-                    foreach (var other in existingPaths)
-                    {
-                        if (!string.Equals(other, matchingExistingPath, StringComparison.OrdinalIgnoreCase) && File.Exists(other))
-                            File.Delete(other);
-                    }
+                var poolPath = matchingExistingPath is null
+                    ? _assetPool.TryGetPoolFilePath(entry.Sha512)
+                    : null;
 
-                    if (!string.Equals(matchingExistingPath, targetPath, StringComparison.OrdinalIgnoreCase))
-                        File.Move(matchingExistingPath, targetPath, overwrite: true);
-
-                    restoredCount++;
-                    continue;
-                }
-
-                // Otherwise materialize from content-addressed SHA-512 asset pool via NTFS hardlink
-                var poolPath = _assetPool.TryGetPoolFilePath(entry.Sha512);
-                if (poolPath is null)
+                if (matchingExistingPath is null && poolPath is null)
                 {
                     missingPoolFiles.Add(baseName);
                     continue;
                 }
 
-                foreach (var old in existingPaths)
+                restorePlan.Add((baseName, entry, targetPath, matchingExistingPath, poolPath, existingPaths));
+            }
+
+            if (desiredByBase.Count > 0 && restorePlan.Count == 0 && missingPoolFiles.Count == desiredByBase.Count)
+            {
+                throw new InvalidOperationException(
+                    "Ни один из модов снапшота не найден в локальном кэше. Восстановление отменено, текущие моды не изменены.");
+            }
+
+            foreach (var extra in extraFiles)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (File.Exists(extra))
+                {
+                    File.Delete(extra);
+                    removedExtraCount++;
+                }
+            }
+
+            foreach (var item in restorePlan)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (item.MatchingExisting is not null)
+                {
+                    foreach (var other in item.ExistingPaths)
+                    {
+                        if (!string.Equals(other, item.MatchingExisting, StringComparison.OrdinalIgnoreCase) && File.Exists(other))
+                            File.Delete(other);
+                    }
+
+                    if (!string.Equals(item.MatchingExisting, item.TargetPath, StringComparison.OrdinalIgnoreCase))
+                        File.Move(item.MatchingExisting, item.TargetPath, overwrite: true);
+
+                    restoredCount++;
+                    continue;
+                }
+
+                foreach (var old in item.ExistingPaths)
                 {
                     if (File.Exists(old))
                         File.Delete(old);
                 }
 
-                _fileLink.LinkOrCopy(poolPath, targetPath);
+                _fileLink.LinkOrCopy(item.PoolPath!, item.TargetPath);
                 restoredCount++;
             }
         }, ct).ConfigureAwait(false);
 
-        // Synchronize SQLite installed_mods rows for ModContentType.Mod
+        // Synchronize SQLite installed_mods rows for ModContentType.Mod without duplicating IDs
         var existingDb = await _modRepository.GetByInstanceAsync(instance.Id, ct).ConfigureAwait(false);
-        var desiredFileNames = new HashSet<string>(
-            desiredByBase.Values
-                .Where(e => !missingPoolFiles.Contains(NormalizeBaseFileName(e.FileName), StringComparer.OrdinalIgnoreCase))
-                .Select(e => e.IsEnabled ? NormalizeBaseFileName(e.FileName) : NormalizeBaseFileName(e.FileName) + ".disabled"),
-            StringComparer.OrdinalIgnoreCase);
-
+        var existingDbByBase = new Dictionary<string, ModItem>(StringComparer.OrdinalIgnoreCase);
         foreach (var row in existingDb)
         {
             if (row.ContentType != ModContentType.Mod)
                 continue;
 
-            if (!desiredFileNames.Contains(row.FileName))
+            var rowBase = NormalizeBaseFileName(row.FileName);
+            if (!existingDbByBase.ContainsKey(rowBase) || row.Platform != ModPlatform.Local)
+                existingDbByBase[rowBase] = row;
+        }
+
+        var missingSet = new HashSet<string>(missingPoolFiles, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in existingDb)
+        {
+            if (row.ContentType != ModContentType.Mod)
+                continue;
+
+            var rowBase = NormalizeBaseFileName(row.FileName);
+            if (!desiredByBase.TryGetValue(rowBase, out var targetEntry) || missingSet.Contains(rowBase))
+            {
+                await _modRepository.DeleteByFileNameAsync(instance.Id, row.FileName, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            var targetName = targetEntry.IsEnabled ? rowBase : rowBase + ".disabled";
+            if (!string.Equals(row.FileName, targetName, StringComparison.OrdinalIgnoreCase))
                 await _modRepository.DeleteByFileNameAsync(instance.Id, row.FileName, ct).ConfigureAwait(false);
         }
 
         foreach (var (baseName, entry) in desiredByBase)
         {
-            if (missingPoolFiles.Contains(baseName, StringComparer.OrdinalIgnoreCase))
+            if (missingSet.Contains(baseName))
                 continue;
 
             var actualFileName = entry.IsEnabled ? baseName : baseName + ".disabled";
+            existingDbByBase.TryGetValue(baseName, out var prevRow);
+            var reuseDeps = prevRow is not null &&
+                            !string.IsNullOrWhiteSpace(entry.Sha512) &&
+                            string.Equals(prevRow.Sha512, entry.Sha512, StringComparison.OrdinalIgnoreCase)
+                ? prevRow.Dependencies.ToList()
+                : [];
+
             await _modRepository.UpsertAsync(new ModItem
             {
-                Id = $"{instance.Id}:{baseName.ToLowerInvariant()}",
+                Id = prevRow?.Id ?? $"{instance.Id}:{baseName.ToLowerInvariant()}",
                 InstanceId = instance.Id,
                 FileName = actualFileName,
                 IsEnabled = entry.IsEnabled,
@@ -416,7 +461,8 @@ public sealed class InstanceSnapshotService : IInstanceSnapshotService
                 Sha1 = entry.Sha1,
                 Sha512 = entry.Sha512,
                 Murmur2 = entry.Murmur2,
-                InstalledAt = DateTimeOffset.UtcNow
+                Dependencies = reuseDeps,
+                InstalledAt = prevRow?.InstalledAt ?? DateTimeOffset.UtcNow
             }, ct).ConfigureAwait(false);
         }
 
@@ -624,6 +670,15 @@ public sealed class InstanceSnapshotService : IInstanceSnapshotService
                 dict[key] = item;
         }
         return dict;
+    }
+
+    private static string SanitizeSnapshotModFileName(string? fileName)
+    {
+        var normalized = (fileName ?? string.Empty).Replace('\\', '/');
+        var name = Path.GetFileName(normalized).Trim();
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || !IsModFilePath(name))
+            throw new InvalidDataException($"Недопустимое имя файла мода в снапшоте: '{fileName}'.");
+        return name;
     }
 
     private static bool IsModFilePath(string fullPath) =>

@@ -6,13 +6,6 @@ using Wyden.Infrastructure.Mods;
 
 namespace Wyden.Infrastructure.Diagnostics;
 
-/// <summary>
-/// Движок пошагового бинарного поиска конфликтного мода (Mod Bisect):
-/// 1) Перед стартом создаёт автоматический базовый снапшот сборки.
-/// 2) Автоматически оставляет базовые библиотеки (Fabric API, Cloth Config, YACL, Architectury и т.д.) включёнными.
-/// 3) На каждом шаге делит подозреваемые моды пополам, переключая .jar / .jar.disabled и обновляя SQLite.
-/// 4) По завершении восстанавливает исходное состояние сборки и применяет выбранное действие к найденному моду.
-/// </summary>
 public sealed class ModBisectService : IModBisectService
 {
     private const string SessionFileName = ".wyden-bisect.json";
@@ -69,8 +62,7 @@ public sealed class ModBisectService : IModBisectService
         "framework",
         "octolib",
         "fzzy_config",
-        "cicada",
-        "modmenu"
+        "cicada"
     };
 
     private static readonly string[] CoreLibraryFilePrefixes =
@@ -148,8 +140,8 @@ public sealed class ModBisectService : IModBisectService
         CancellationToken ct = default)
     {
         var existing = await GetActiveSessionAsync(instance, ct).ConfigureAwait(false);
-        if (existing is not null && existing.State == ModBisectState.Running)
-            throw new InvalidOperationException("Сессия Mod Bisect для этой сборки уже активна.");
+        if (existing is not null)
+            throw new InvalidOperationException("Завершите или отмените текущую сессию Mod Bisect перед запуском новой.");
 
         var modsDir = _pathService.GetInstanceModsDirectory(instance.EffectiveFolderKey);
         if (!Directory.Exists(modsDir))
@@ -218,8 +210,8 @@ public sealed class ModBisectService : IModBisectService
             History = []
         };
 
-        await ApplyStepModStatesAsync(instance, session, ct).ConfigureAwait(false);
         await SaveSessionAtomicAsync(instance, session, ct).ConfigureAwait(false);
+        await ApplyStepModStatesAsync(instance, session, ct).ConfigureAwait(false);
         return session;
     }
 
@@ -248,18 +240,18 @@ public sealed class ModBisectService : IModBisectService
 
         if (nextSuspects.Count == 1)
         {
-            // If the issue has never reproduced on any step yet (user always answered "Works fine"),
-            // run one final verification step with ONLY this last candidate enabled so a healthy modpack
-            // never gets a false-positive culprit.
-            if (!issueReproduced && session.History.All(h => !h.IssueReproduced))
+            // If this single candidate came from the inactive half (never tested on its own yet),
+            // run one final verification step with ONLY this candidate enabled so a healthy pack
+            // or a 2-mod conflict does not blame an innocent single mod.
+            if (!issueReproduced)
             {
                 session.SuspectFiles = nextSuspects;
                 session.ActiveHalfFiles = nextSuspects;
                 session.InactiveHalfFiles = [];
                 session.StepNumber++;
 
-                await ApplyStepModStatesAsync(instance, session, ct).ConfigureAwait(false);
                 await SaveSessionAtomicAsync(instance, session, ct).ConfigureAwait(false);
+                await ApplyStepModStatesAsync(instance, session, ct).ConfigureAwait(false);
                 return session;
             }
 
@@ -292,8 +284,8 @@ public sealed class ModBisectService : IModBisectService
         session.InactiveHalfFiles = nextSuspects.Skip(mid).ToList();
         session.StepNumber++;
 
-        await ApplyStepModStatesAsync(instance, session, ct).ConfigureAwait(false);
         await SaveSessionAtomicAsync(instance, session, ct).ConfigureAwait(false);
+        await ApplyStepModStatesAsync(instance, session, ct).ConfigureAwait(false);
         return session;
     }
 
@@ -313,15 +305,36 @@ public sealed class ModBisectService : IModBisectService
         }
 
         var restoredBaseline = false;
+        var modsDir = _pathService.GetInstanceModsDirectory(instance.EffectiveFolderKey);
         if (!string.IsNullOrWhiteSpace(session.BaselineSnapshotId))
         {
-            await _snapshotService.RestoreSnapshotAsync(instance, session.BaselineSnapshotId, ct).ConfigureAwait(false);
-            restoredBaseline = true;
+            try
+            {
+                await _snapshotService.RestoreSnapshotAsync(instance, session.BaselineSnapshotId, ct).ConfigureAwait(false);
+                restoredBaseline = true;
+            }
+            catch (FileNotFoundException)
+            {
+                // Baseline snapshot was manually deleted: re-enable all tracked mods so the session can still finish cleanly.
+                var allTracked = session.PinnedLibraryFiles
+                    .Concat(session.AllInitialSuspectFiles)
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
+                foreach (var baseName in allTracked)
+                {
+                    var enabledPath = Path.Combine(modsDir, baseName);
+                    var disabledPath = Path.Combine(modsDir, baseName + ".disabled");
+                    if (!File.Exists(enabledPath) && File.Exists(disabledPath))
+                    {
+                        File.Move(disabledPath, enabledPath, overwrite: true);
+                        await _modRepository.UpdateFileAndEnabledAsync(instance.Id, baseName + ".disabled", baseName, true, ct).ConfigureAwait(false);
+                    }
+                }
+                await _manifestService.SaveAsync(instance, null, ct).ConfigureAwait(false);
+            }
         }
 
         var culpritFile = session.CulpritFileName;
         var culpritLabel = session.CulpritDisplayName ?? culpritFile;
-        var modsDir = _pathService.GetInstanceModsDirectory(instance.EffectiveFolderKey);
 
         if (!string.IsNullOrWhiteSpace(culpritFile))
         {

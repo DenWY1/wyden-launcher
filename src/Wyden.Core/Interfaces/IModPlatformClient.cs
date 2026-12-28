@@ -191,10 +191,6 @@ public interface IModPlatformClient
         IReadOnlyList<string>? pluginLoaders = null);
 }
 
-/// <summary>
-/// Единый каталог контента (Modrinth + CurseForge), автоподгрузка зависимостей,
-/// пул+hardlink установка, распознавание по хешам и обновление в один клик.
-/// </summary>
 public interface IContentCatalogService
 {
     bool IsCurseForgeConfigured { get; }

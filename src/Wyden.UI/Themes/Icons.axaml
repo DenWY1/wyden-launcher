@@ -1,6 +1,5 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Единый линейный набор иконок в стиле Lucide (координатная сетка 24x24, StrokeThickness 1.75-2) -->
     <StreamGeometry x:Key="IconHome">M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z</StreamGeometry>
     <StreamGeometry x:Key="IconLayers">M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12 M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17</StreamGeometry>
     <StreamGeometry x:Key="IconCompass">M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z M16.24 7.76l-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z</StreamGeometry>
@@ -40,7 +39,6 @@
     <StreamGeometry x:Key="IconList">M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01</StreamGeometry>
     <StreamGeometry x:Key="IconImage">M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M9 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21</StreamGeometry>
     <StreamGeometry x:Key="IconFolderPlus">M12 10v6 M9 13h6 M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z</StreamGeometry>
-    <!-- Отчётливо разные иконки: 3D-орбита (автовращение) и Прицел (сброс камеры) -->
     <StreamGeometry x:Key="IconOrbit">M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M19 5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M5 23a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M20.34 17.52a10 10 0 0 1-9.82 4.35 M3.66 6.48a10 10 0 0 1 9.82-4.35</StreamGeometry>
     <StreamGeometry x:Key="IconCrosshair">M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z</StreamGeometry>
     <StreamGeometry x:Key="IconEdit">M12 20h9 M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z</StreamGeometry>

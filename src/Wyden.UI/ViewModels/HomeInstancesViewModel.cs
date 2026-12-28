@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wyden.Core.Helpers;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
 using Wyden.UI.Rendering;
@@ -192,7 +193,8 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     public ObservableCollection<DetectedExternalInstance> DetectedExternalInstances { get; } = [];
 
     // Import Wizard modal state
-    [ObservableProperty] private bool _isImportModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveImportModal))] private bool _isImportModalOpen;
+    public HomeInstancesViewModel? ActiveImportModal => IsImportModalOpen ? this : null;
     [ObservableProperty] private bool _isScanningLaunchers;
     [ObservableProperty] private bool _isImportingInstance;
     [ObservableProperty] private double _importProgressPercent;
@@ -237,7 +239,8 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     [ObservableProperty] private bool _isFilterEmpty;
 
     // Create instance modal state
-    [ObservableProperty] private bool _isCreateModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveCreateModal))] private bool _isCreateModalOpen;
+    public HomeInstancesViewModel? ActiveCreateModal => IsCreateModalOpen ? this : null;
     [ObservableProperty] private string _newInstanceName = string.Empty;
     [ObservableProperty] private string _versionSearchQuery = string.Empty;
     [ObservableProperty] private int _versionChannelIndex; // 0=Release, 1=Snapshot, 2=Old
@@ -249,7 +252,10 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     [ObservableProperty] private bool _isLoadingLoaderVersions;
     [ObservableProperty] private string _resolvedLoaderVersionBadge = string.Empty;
     [ObservableProperty] private bool _hasNoLoaderVersionsForMc;
-    [ObservableProperty] private int _newInstanceRamMb = 4096;
+    public int MaxAllocatableRamMb => SystemMemoryHelper.MaxAllocatableRamMb;
+    private bool _isResettingCreateRam;
+
+    [ObservableProperty] private int _newInstanceRamMb = SystemMemoryHelper.RecommendedDefaultRamMb;
     [ObservableProperty] private bool _useCustomRamOnCreate;
     [ObservableProperty] private bool _newInstanceSyncEnabled = true;
     [ObservableProperty] private InstanceGroup? _newInstanceGroup;
@@ -262,19 +268,27 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     [ObservableProperty] private string? _createError;
 
     // Delete Confirmation Modal
-    [ObservableProperty] private bool _isDeleteConfirmOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveDeleteConfirmModal))] private bool _isDeleteConfirmOpen;
+    public HomeInstancesViewModel? ActiveDeleteConfirmModal => IsDeleteConfirmOpen ? this : null;
     [ObservableProperty] private InstanceCardViewModel? _pendingDeleteInstance;
-    [ObservableProperty] private bool _deleteMoveFolderToRecycleBin = true;
+    [ObservableProperty] private bool _deleteMoveFolderToRecycleBin;
     [ObservableProperty] private string? _deleteInstanceError;
 
     // Group Manager Modal
-    [ObservableProperty] private bool _isGroupManagerOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveGroupManagerModal))] private bool _isGroupManagerOpen;
+    public HomeInstancesViewModel? ActiveGroupManagerModal => IsGroupManagerOpen ? this : null;
     [ObservableProperty] private string _newGroupName = string.Empty;
     [ObservableProperty] private string? _groupError;
+
+    private static readonly IReadOnlyList<InstanceCardViewModel> EmptyInstanceList = [];
 
     public bool IsGridMode => ViewMode == InstanceViewMode.Grid;
     public bool IsCompactGridMode => ViewMode == InstanceViewMode.CompactGrid;
     public bool IsListMode => ViewMode == InstanceViewMode.List;
+
+    public IEnumerable<InstanceCardViewModel> CompactGridInstances => IsCompactGridMode ? FilteredInstances : EmptyInstanceList;
+    public IEnumerable<InstanceCardViewModel> LargeGridInstances => IsGridMode ? FilteredInstances : EmptyInstanceList;
+    public IEnumerable<InstanceCardViewModel> ListInstances => IsListMode ? FilteredInstances : EmptyInstanceList;
 
     public bool IsNewVanilla => NewInstanceLoader == ModLoaderType.Vanilla;
     public bool IsNewFabric => NewInstanceLoader == ModLoaderType.Fabric;
@@ -356,6 +370,9 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsGridMode));
         OnPropertyChanged(nameof(IsCompactGridMode));
         OnPropertyChanged(nameof(IsListMode));
+        OnPropertyChanged(nameof(CompactGridInstances));
+        OnPropertyChanged(nameof(LargeGridInstances));
+        OnPropertyChanged(nameof(ListInstances));
 
         if (!_isInitializingViewOptions)
         {
@@ -447,7 +464,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
 
     partial void OnNewInstanceRamMbChanged(int value)
     {
-        if (value != _settingsStore.Current.DefaultRamMb)
+        if (!_isResettingCreateRam && value != SystemMemoryHelper.ClampRamMb(_settingsStore.Current.DefaultRamMb))
             UseCustomRamOnCreate = true;
 
         OnPropertyChanged(nameof(NewInstanceRamDisplay));
@@ -562,7 +579,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     private void DeleteInstance(InstanceCardViewModel card)
     {
         PendingDeleteInstance = card;
-        DeleteMoveFolderToRecycleBin = true;
+        DeleteMoveFolderToRecycleBin = false;
         DeleteInstanceError = null;
         IsDeleteConfirmOpen = true;
     }
@@ -584,12 +601,9 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
 
         try
         {
-            if (DeleteMoveFolderToRecycleBin)
-            {
-                var instanceDir = _pathService.GetInstanceDirectory(target.Model.EffectiveFolderKey);
-                if (Directory.Exists(instanceDir))
-                    await _modManagementService.DeletePathAsync(instanceDir, moveToRecycleBin: true);
-            }
+            var instanceDir = _pathService.GetInstanceDirectory(target.Model.EffectiveFolderKey);
+            if (Directory.Exists(instanceDir))
+                await _modManagementService.DeletePathAsync(instanceDir, moveToRecycleBin: DeleteMoveFolderToRecycleBin);
 
             await _instanceRepository.DeleteInstanceAsync(target.Id);
             IsDeleteConfirmOpen = false;
@@ -602,8 +616,6 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         }
     }
 
-    // --- Create Instance Modal ---
-
     [RelayCommand]
     private void OpenCreateModal()
     {
@@ -612,9 +624,16 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         VersionSearchQuery = string.Empty;
         CustomLoaderVersion = string.Empty;
         NewInstanceGroup = null;
-        UseCustomRamOnCreate = false;
-        NewInstanceRamMb = Math.Clamp(_settingsStore.Current.DefaultRamMb, 1024, 16384);
-        UseCustomRamOnCreate = false;
+        _isResettingCreateRam = true;
+        try
+        {
+            UseCustomRamOnCreate = false;
+            NewInstanceRamMb = SystemMemoryHelper.ClampRamMb(_settingsStore.Current.DefaultRamMb);
+        }
+        finally
+        {
+            _isResettingCreateRam = false;
+        }
         OnPropertyChanged(nameof(NewInstanceRamDisplay));
         OnPropertyChanged(nameof(NewInstanceLiveSummary));
         NewInstanceSyncEnabled = _settingsStore.Current.SyncNewInstancesByDefault;
@@ -780,7 +799,7 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         }
         catch
         {
-            // Keep built-in offline fallback list gracefully
+            // Keep built-in offline fallback list
         }
     }
 
@@ -867,8 +886,18 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
     [RelayCommand]
     private void ResetNewRamToDefault()
     {
-        NewInstanceRamMb = Math.Clamp(_settingsStore.Current.DefaultRamMb, 1024, 16384);
-        UseCustomRamOnCreate = false;
+        _isResettingCreateRam = true;
+        try
+        {
+            NewInstanceRamMb = SystemMemoryHelper.ClampRamMb(_settingsStore.Current.DefaultRamMb);
+            UseCustomRamOnCreate = false;
+        }
+        finally
+        {
+            _isResettingCreateRam = false;
+        }
+        OnPropertyChanged(nameof(NewInstanceRamDisplay));
+        OnPropertyChanged(nameof(NewInstanceLiveSummary));
     }
 
     [RelayCommand]
@@ -1028,8 +1057,6 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         await _onLibraryChanged();
     }
 
-    // --- Group Manager Modal ---
-
     [RelayCommand]
     private void OpenGroupManager()
     {
@@ -1126,9 +1153,6 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanCreateInstance));
     }
 
-    /// <summary>
-    /// Перемещает карточку в реальном времени прямо в FilteredInstances во время перетаскивания (для FLIP-анимации).
-    /// </summary>
     public bool MoveInstanceLive(string draggedId, string targetId)
     {
         if (string.IsNullOrWhiteSpace(draggedId) ||
@@ -1153,9 +1177,6 @@ public sealed partial class HomeInstancesViewModel : ViewModelBase
         return true;
     }
 
-    /// <summary>
-    /// Сохраняет финальный порядок карточек в SQLite после отпускания мыши.
-    /// </summary>
     public async Task CommitLiveReorderAsync()
     {
         var visibleSet = new HashSet<string>(FilteredInstances.Select(c => c.Id));

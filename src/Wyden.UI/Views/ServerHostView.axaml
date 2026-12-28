@@ -6,10 +6,8 @@
              x:DataType="vm:ServerHostViewModel">
 
     <Grid>
-        <!-- Local server host layout -->
-        <Grid ColumnDefinitions="216,*">
+        <Grid ColumnDefinitions="200,*">
 
-            <!-- Left section navigation -->
             <Border Grid.Column="0"
                     Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -17,7 +15,6 @@
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12,16" Spacing="16">
 
-                        <!-- ОБЩЕЕ -->
                         <StackPanel Spacing="3">
                             <TextBlock Text="{DynamicResource Loc.ServerHost.GroupGeneral}"
                                        FontSize="11"
@@ -41,7 +38,6 @@
                             </Button>
                         </StackPanel>
 
-                        <!-- УПРАВЛЕНИЕ -->
                         <StackPanel Spacing="3">
                             <TextBlock Text="{DynamicResource Loc.ServerHost.GroupManagement}"
                                        FontSize="11"
@@ -79,7 +75,6 @@
                             </Button>
                         </StackPanel>
 
-                        <!-- КОНФИГУРАЦИЯ -->
                         <StackPanel Spacing="3">
                             <TextBlock Text="{DynamicResource Loc.ServerHost.GroupConfig}"
                                        FontSize="11"
@@ -114,14 +109,15 @@
                 </ScrollViewer>
             </Border>
 
-            <!-- Main local host workspace -->
-            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="24,16,24,20">
+            <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" Margin="20,16,20,20" ClipToBounds="True">
 
-                <!-- Верхняя строка: выбор локального сервера + кнопка создания -->
-                <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,12">
-                    <ComboBox Grid.Column="0"
-                              MinWidth="248"
+                <WrapPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,8">
+                    <ComboBox MinWidth="210"
+                              MaxWidth="280"
                               MinHeight="40"
+                              FontSize="14"
+                              Padding="12,8"
+                              Margin="0,0,8,6"
                               ItemsSource="{Binding LocalServers}"
                               SelectedItem="{Binding SelectedServer}"
                               PlaceholderText="{DynamicResource Loc.ServerHost.NoServerSelected}">
@@ -136,10 +132,10 @@
                         </ComboBox.ItemTemplate>
                     </ComboBox>
 
-                    <Button Grid.Column="1"
-                            Classes="primary"
+                    <Button Classes="primary"
                             MinHeight="40"
-                            Padding="16,0"
+                            Padding="14,0"
+                            Margin="0,0,8,6"
                             IsEnabled="{Binding !IsBusy}"
                             Command="{Binding OpenCreateServerStubCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
@@ -148,26 +144,26 @@
                         </StackPanel>
                     </Button>
 
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <Button Classes="ghost"
-                                MinHeight="36"
-                                Padding="11,0"
-                                IsVisible="{Binding HasSelectedServer}"
-                                Command="{Binding OpenSelectedServerFolderCommand}">
-                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="14" />
-                                <TextBlock Text="{DynamicResource Loc.ServerHost.OpenServerFolderBtn}" FontSize="13" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                        <TextBlock Text="{DynamicResource Loc.ServerHost.StubBadge}"
-                                   FontSize="12"
-                                   Foreground="{DynamicResource TextSecondary}"
-                                   Opacity="0.72"
-                                   VerticalAlignment="Center" />
-                    </StackPanel>
-                </Grid>
+                    <Button Classes="ghost"
+                            MinHeight="40"
+                            Padding="11,0"
+                            Margin="0,0,8,6"
+                            IsVisible="{Binding HasSelectedServer}"
+                            Command="{Binding OpenSelectedServerFolderCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ctrl:LucideIcon Data="{StaticResource IconFolder}" Size="14" />
+                            <TextBlock Text="{DynamicResource Loc.ServerHost.OpenServerFolderBtn}" FontSize="13" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
 
-                <!-- Баннер статуса операции + автопредложение исправить конфликты запуска -->
+                    <TextBlock Text="{DynamicResource Loc.ServerHost.StubBadge}"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSecondary}"
+                               Opacity="0.72"
+                               Margin="2,0,0,6"
+                               VerticalAlignment="Center" />
+                </WrapPanel>
+
                 <StackPanel Grid.Row="1" Spacing="8" Margin="0,0,0,10">
                     <StackPanel IsVisible="{Binding PanelNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Text="{Binding PanelNotice}" IsVisible="{Binding !PanelNoticeIsError}" FontSize="13" Foreground="{DynamicResource StatusSuccess}" TextWrapping="Wrap" />
@@ -198,13 +194,11 @@
                     </Border>
                 </StackPanel>
 
-                <!-- Console section -->
                 <Grid Grid.Row="2"
                       IsVisible="{Binding IsNavConsole}"
                       RowDefinitions="Auto,Auto,*"
                       RowSpacing="14">
 
-                    <!-- 1. Карточка заголовка сервера и кнопок управления питанием (без наложений на любых ширинах) -->
                     <Border Grid.Row="0"
                             Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -223,7 +217,7 @@
                                                VerticalAlignment="Center" />
 
                                     <Border Grid.Column="1"
-                                            IsVisible="{Binding IsSelectedOnline}"
+                                            IsVisible="{Binding IsSelectedReady}"
                                             Background="{DynamicResource StatusSuccess}"
                                             CornerRadius="5"
                                             Padding="9,3"
@@ -232,6 +226,23 @@
                                                    FontSize="11.5"
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource AccentForeground}" />
+                                    </Border>
+
+                                    <Border Grid.Column="1"
+                                            IsVisible="{Binding IsSelectedStarting}"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="5"
+                                            Padding="8,2"
+                                            VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource StatusWarning}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{DynamicResource Loc.ServerHost.StatusStarting}"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
                                     </Border>
 
                                     <Border Grid.Column="1"
@@ -249,14 +260,35 @@
                                 </Grid>
 
                                 <WrapPanel Orientation="Horizontal">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,16,0" VerticalAlignment="Center">
-                                        <ctrl:LucideIcon Data="{StaticResource IconGlobe}" Size="13" Foreground="{DynamicResource TextSecondary}" />
-                                        <TextBlock Text="{Binding HeaderAddress}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <Button Classes="ghost"
+                                            MinHeight="28"
+                                            Height="28"
+                                            Padding="6,0"
+                                            Margin="-6,0,10,0"
+                                            IsEnabled="{Binding HasSelectedServer}"
+                                            Command="{Binding CopySelectedServerAddressCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.ServerHost.CopyAddressTooltip}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconGlobe}" Size="13" Foreground="{DynamicResource TextSecondary}" />
+                                            <TextBlock Text="{Binding HeaderAddress}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                            <ctrl:LucideIcon Data="{StaticResource IconCopy}" Size="12" Foreground="{DynamicResource TextSecondary}" Opacity="0.7" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,12,0" VerticalAlignment="Center">
                                         <ctrl:LucideIcon Data="{StaticResource IconBox}" Size="13" Foreground="{DynamicResource TextSecondary}" />
                                         <TextBlock Text="{Binding HeaderCoreVersion}" Classes="mono" FontSize="12.5" Foreground="{DynamicResource TextSecondary}" />
                                     </StackPanel>
+
+                                    <Button MinHeight="28"
+                                            Height="28"
+                                            Padding="10,0"
+                                            FontSize="12"
+                                            VerticalAlignment="Center"
+                                            IsVisible="{Binding HasSelectedServer}"
+                                            Command="{Binding AddSelectedServerToSavedCommand}"
+                                            ToolTip.Tip="{DynamicResource Loc.ServerHost.AddToServersTooltip}"
+                                            Content="{DynamicResource Loc.ServerHost.AddToServersBtn}" />
                                 </WrapPanel>
                             </StackPanel>
 
@@ -296,7 +328,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- 2. Ряд из 3 карточек метрик: Процессор / Память / Диск -->
                     <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="14">
                         <Border Grid.Column="0"
                                 Background="{DynamicResource BgSurface}"
@@ -350,7 +381,6 @@
                         </Border>
                     </Grid>
 
-                    <!-- 3. Полноразмерное окно терминальной консоли и ввод команд -->
                     <Border Grid.Row="2"
                             Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -358,7 +388,6 @@
                             CornerRadius="10"
                             ClipToBounds="True">
                         <Grid RowDefinitions="Auto,*,Auto">
-                            <!-- Тулбар консоли -->
                             <Border Grid.Row="0"
                                     BorderBrush="{DynamicResource BorderDefault}"
                                     BorderThickness="0,0,0,1"
@@ -378,41 +407,62 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Терминал логов -->
-                            <ScrollViewer Grid.Row="1"
-                                          x:Name="HostConsoleScroller"
-                                          Background="{DynamicResource BgBase}"
-                                          Padding="16,12"
-                                          HorizontalScrollBarVisibility="Auto"
-                                          VerticalScrollBarVisibility="Auto">
-                                <StackPanel>
-                                    <StackPanel IsVisible="{Binding !HasLocalServers}" Spacing="8" Margin="0,48,0,0" HorizontalAlignment="Center">
-                                        <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextAlignment="Center" />
-                                        <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyConsoleHint}" Classes="secondary" FontSize="13.5" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
-                                    </StackPanel>
-
-                                    <ItemsControl ItemsSource="{Binding FilteredConsoleLogs}" IsVisible="{Binding HasConsoleLogs}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:LocalHostLogEntry">
-                                                <Panel Margin="0,1">
-                                                    <SelectableTextBlock Text="{Binding FormattedLine}"
-                                                                         IsVisible="{Binding !IsWarn}"
-                                                                         FontFamily="{StaticResource MonoFontFamily}"
-                                                                         FontSize="12.5"
-                                                                         Foreground="{DynamicResource TextPrimary}" />
-                                                    <SelectableTextBlock Text="{Binding FormattedLine}"
-                                                                         IsVisible="{Binding IsWarn}"
-                                                                         FontFamily="{StaticResource MonoFontFamily}"
-                                                                         FontSize="12.5"
-                                                                         Foreground="{DynamicResource StatusWarning}" />
-                                                </Panel>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
+                            <Grid Grid.Row="1" Background="{DynamicResource BgBase}">
+                                <StackPanel IsVisible="{Binding !HasLocalServers}" Spacing="8" Margin="16,48,16,0" HorizontalAlignment="Center" VerticalAlignment="Top">
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextAlignment="Center" />
+                                    <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyConsoleHint}" Classes="secondary" FontSize="13.5" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="460" />
                                 </StackPanel>
-                            </ScrollViewer>
 
-                            <!-- Строка ввода команды сервера -->
+                                <ListBox x:Name="HostConsoleListBox"
+                                         ItemsSource="{Binding FilteredConsoleLogs}"
+                                         IsVisible="{Binding HasConsoleLogs}"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         Padding="16,12"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                    <ListBox.Styles>
+                                        <Style Selector="ListBoxItem">
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Margin" Value="0" />
+                                            <Setter Property="MinHeight" Value="0" />
+                                            <Setter Property="Background" Value="Transparent" />
+                                        </Style>
+                                        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                                            <Setter Property="Background" Value="Transparent" />
+                                        </Style>
+                                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                                            <Setter Property="Background" Value="Transparent" />
+                                        </Style>
+                                        <Style Selector="SelectableTextBlock.host-log">
+                                            <Setter Property="FontSize" Value="12.5" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                                        </Style>
+                                        <Style Selector="SelectableTextBlock.host-log.warn">
+                                            <Setter Property="Foreground" Value="{DynamicResource StatusWarning}" />
+                                        </Style>
+                                        <Style Selector="SelectableTextBlock.host-log.error">
+                                            <Setter Property="Foreground" Value="{DynamicResource StatusError}" />
+                                        </Style>
+                                    </ListBox.Styles>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:LocalHostLogEntry">
+                                            <SelectableTextBlock Text="{Binding FormattedLine}"
+                                                                 Margin="0,1"
+                                                                 FontFamily="{StaticResource MonoFontFamily}"
+                                                                 Classes="host-log"
+                                                                 Classes.warn="{Binding IsWarn}"
+                                                                 Classes.error="{Binding IsError}" />
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
+
                             <Border Grid.Row="2"
                                     Background="{DynamicResource BgSurface}"
                                     BorderBrush="{DynamicResource BorderDefault}"
@@ -441,7 +491,6 @@
                     </Border>
                 </Grid>
 
-                <!-- Server settings section -->
                 <ScrollViewer Grid.Row="2" IsVisible="{Binding IsNavSettings}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <Border Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -470,13 +519,9 @@
                     </Border>
                 </ScrollViewer>
 
-                <!-- Files section (clean unified table file manager + full inline multi-format editor) -->
                 <Grid Grid.Row="2" IsVisible="{Binding IsNavFiles}">
-                    <!-- Browser mode -->
                     <Grid IsVisible="{Binding !IsFileEditorOpen}" RowDefinitions="Auto,Auto,*" RowSpacing="10">
-                    <!-- Single-row path & compact icon toolbar -->
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsEnabled="{Binding HasSelectedServer}">
-                        <!-- Up + Breadcrumbs path bar -->
                         <Border Grid.Column="0"
                                 Background="{DynamicResource BgSurface}"
                                 BorderBrush="{DynamicResource BorderDefault}"
@@ -544,7 +589,6 @@
                                  Text="{Binding FileSearchQuery}"
                                  PlaceholderText="{DynamicResource Loc.ServerHost.FmSearchPlaceholder}" />
 
-                        <!-- Compact icon-only action buttons (tooltips on hover, no text clutter) -->
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4">
                             <Button Width="38" Height="38" MinHeight="38" Padding="0"
                                     Command="{Binding OpenCreateFolderModalCommand}"
@@ -574,7 +618,6 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Contextual bulk-selection bar (only when checkboxes checked) -->
                     <Border Grid.Row="1"
                             IsVisible="{Binding HasSelectedFiles}"
                             Background="{DynamicResource BgSurface}"
@@ -609,7 +652,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Single unified flat file table -->
                     <Border Grid.Row="2"
                             Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -617,7 +659,6 @@
                             CornerRadius="10"
                             ClipToBounds="True">
                         <Grid RowDefinitions="Auto,*">
-                            <!-- Fixed column headers (strictly aligned with every row) -->
                             <Border Grid.Row="0"
                                     Background="{DynamicResource BgCard}"
                                     BorderBrush="{DynamicResource BorderDefault}"
@@ -635,17 +676,25 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Scrollable flat rows -->
-                            <ScrollViewer Grid.Row="1">
-                                <StackPanel>
-                                    <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyFiles}"
-                                               Classes="secondary"
-                                               IsVisible="{Binding !FilteredServerFiles.Count}"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,32" />
+                            <Grid Grid.Row="1">
+                                <TextBlock Text="{DynamicResource Loc.ServerHost.EmptyFiles}"
+                                           Classes="secondary"
+                                           IsVisible="{Binding !FilteredServerFiles.Count}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Top"
+                                           Margin="0,32" />
 
-                                    <ItemsControl ItemsSource="{Binding FilteredServerFiles}">
-                                        <ItemsControl.ItemTemplate>
+                                <ListBox Classes="flat-virtual"
+                                         ItemsSource="{Binding FilteredServerFiles}"
+                                         IsVisible="{Binding FilteredServerFiles.Count}"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                    <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="vm:LocalServerFileRowViewModel">
                                                 <Border Classes="fm-row" Classes.selected="{Binding IsSelected}">
                                                     <Border.ContextMenu>
@@ -773,15 +822,13 @@
                                                     </Grid>
                                                 </Border>
                                             </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </ScrollViewer>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
                         </Grid>
                     </Border>
                     </Grid>
 
-                    <!-- Full inline multi-format file editor (YAML / JSON / server.properties / TOML / LOG / TXT) -->
                     <Border IsVisible="{Binding IsFileEditorOpen}"
                             Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -789,7 +836,6 @@
                             CornerRadius="10"
                             ClipToBounds="True">
                         <Grid RowDefinitions="Auto,Auto,*,Auto">
-                            <!-- Top bar: Back, file path, format badge, view mode switcher, Save -->
                             <Border Grid.Row="0"
                                     Background="{DynamicResource BgCard}"
                                     BorderBrush="{DynamicResource BorderDefault}"
@@ -832,7 +878,6 @@
                                         <TextBlock Text="{Binding EditingFileLineSummary}" Classes="secondary" FontSize="11.5" />
                                     </StackPanel>
 
-                                    <!-- Toggle Table / Highlighted code for .properties files -->
                                     <Button Grid.Column="2"
                                             Classes="ghost"
                                             IsVisible="{Binding CanShowPropertyTableMode}"
@@ -864,7 +909,6 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Secondary editor tools bar (search/filter, word wrap, log filter) -->
                             <Border Grid.Row="1"
                                     BorderBrush="{DynamicResource BorderDefault}"
                                     BorderThickness="0,0,0,1"
@@ -891,9 +935,7 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Editor body: Default Syntax-Highlighted Editable Code + Default Table for .properties -->
                             <Grid Grid.Row="2">
-                                <!-- Live editable syntax-highlighted code view (default for all non-properties files) -->
                                 <ScrollViewer IsVisible="{Binding IsEditorLiveCodeView}"
                                               Background="{DynamicResource BgBase}"
                                               HorizontalScrollBarVisibility="Auto"
@@ -934,38 +976,42 @@
                                     </Grid>
                                 </ScrollViewer>
 
-                                <!-- Filtered syntax-highlighted view (active while searching lines or filtering WARN/ERROR) -->
-                                <ScrollViewer IsVisible="{Binding IsEditorFilteredSyntaxView}"
-                                              Background="{DynamicResource BgBase}"
-                                              HorizontalScrollBarVisibility="Auto"
-                                              VerticalScrollBarVisibility="Auto">
-                                    <ItemsControl ItemsSource="{Binding ParsedEditorLines}" Margin="0,8">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:CodeEditorLineViewModel">
-                                                <Grid ColumnDefinitions="52,*" Margin="0,1">
-                                                    <TextBlock Grid.Column="0"
-                                                               Text="{Binding LineNumberText}"
-                                                               Classes="mono"
-                                                               FontSize="12"
-                                                               Foreground="{DynamicResource TextSecondary}"
-                                                               Opacity="0.55"
-                                                               HorizontalAlignment="Right"
-                                                               Margin="0,0,12,0"
-                                                               VerticalAlignment="Top" />
-                                                    <ctrl:SyntaxTextLine Grid.Column="1"
-                                                                         LineText="{Binding Text}"
-                                                                         SyntaxKind="{Binding SyntaxKind}"
-                                                                         FontFamily="{StaticResource MonoFontFamily}"
-                                                                         FontSize="13"
-                                                                         TextWrapping="{Binding $parent[UserControl].((vm:ServerHostViewModel)DataContext).EditorTextWrapping}"
-                                                                         Margin="0,0,14,0" />
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </ScrollViewer>
+                                <ListBox Classes="flat-virtual"
+                                         IsVisible="{Binding IsEditorFilteredSyntaxView}"
+                                         Background="{DynamicResource BgBase}"
+                                         Padding="0,8"
+                                         ItemsSource="{Binding ParsedEditorLines}"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <VirtualizingStackPanel />
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:CodeEditorLineViewModel">
+                                            <Grid ColumnDefinitions="52,*" Margin="0,1">
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding LineNumberText}"
+                                                           Classes="mono"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           Opacity="0.55"
+                                                           HorizontalAlignment="Right"
+                                                           Margin="0,0,12,0"
+                                                           VerticalAlignment="Top" />
+                                                <ctrl:SyntaxTextLine Grid.Column="1"
+                                                                     LineText="{Binding Text}"
+                                                                     SyntaxKind="{Binding SyntaxKind}"
+                                                                     FontFamily="{StaticResource MonoFontFamily}"
+                                                                     FontSize="13"
+                                                                     TextWrapping="{Binding $parent[UserControl].((vm:ServerHostViewModel)DataContext).EditorTextWrapping}"
+                                                                     Margin="0,0,14,0" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
 
-                                <!-- Mode 2: Clean Key-Value Table for .properties / .ini / .cfg / .env -->
                                 <Grid IsVisible="{Binding IsEditorModeTable}" RowDefinitions="*,Auto">
                                     <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                         <ItemsControl ItemsSource="{Binding FilteredPropertyRows}">
@@ -1016,7 +1062,6 @@
                                 </Grid>
                             </Grid>
 
-                            <!-- Error bar -->
                             <Border Grid.Row="3"
                                     IsVisible="{Binding FileEditorError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                     Background="{DynamicResource DangerTint}"
@@ -1029,7 +1074,6 @@
                     </Border>
                 </Grid>
 
-                <!-- Backups section -->
                 <Grid Grid.Row="2" IsVisible="{Binding IsNavBackups}" RowDefinitions="Auto,*" RowSpacing="12">
                     <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8" IsEnabled="{Binding HasSelectedServer}">
                         <Button Classes="primary" MinHeight="38" Padding="14,0" IsEnabled="{Binding !IsBusy}" Command="{Binding CreateServerBackupCommand}" Content="{DynamicResource Loc.ServerHost.CreateBackupBtn}" />
@@ -1061,9 +1105,7 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- Plugins / Mods / Datapacks section -->
                 <Grid Grid.Row="2" IsVisible="{Binding IsNavPlugins}" RowDefinitions="Auto,*" RowSpacing="12" IsEnabled="{Binding HasSelectedServer}">
-                    <!-- Section header -->
                     <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="0,0,0,2">
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="20" VerticalAlignment="Bottom">
@@ -1102,7 +1144,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Sub-tab 0: Installed plugins / mods / datapacks -->
                     <Grid Grid.Row="1" IsVisible="{Binding IsServerContentInstalled}" RowDefinitions="Auto,*" RowSpacing="10">
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="8">
                             <Button Classes="primary" MinHeight="36" Padding="14,0" Command="{Binding ImportServerPluginsCommand}" Content="{DynamicResource Loc.ServerHost.ImportContentBtn}" />
@@ -1137,7 +1178,6 @@
                         </ScrollViewer>
                     </Grid>
 
-                    <!-- Sub-tab 1: Core-aware Server Catalog (clean single-row search + platform dropdown) -->
                     <Grid Grid.Row="1" IsVisible="{Binding IsServerContentCatalog}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto,168" ColumnSpacing="8">
                             <TextBox Grid.Column="0"
@@ -1174,7 +1214,6 @@
                             </ComboBox>
                         </Grid>
 
-                        <!-- Warning / loading bar -->
                         <StackPanel Grid.Row="1" Spacing="6">
                             <ProgressBar IsVisible="{Binding IsSearchingServerCatalog}" IsIndeterminate="True" Height="3" />
                             <Border IsVisible="{Binding ServerCatalogWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -1187,15 +1226,22 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- Catalog results -->
-                        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="8">
-                                <Border Classes="surface-card" Padding="24" IsVisible="{Binding ShowServerCatalogEmpty}">
-                                    <TextBlock Classes="secondary" Text="{DynamicResource Loc.ServerHost.CatalogEmpty}" HorizontalAlignment="Center" />
-                                </Border>
+                        <Grid Grid.Row="2">
+                            <Border Classes="surface-card" Padding="24" VerticalAlignment="Top" IsVisible="{Binding ShowServerCatalogEmpty}">
+                                <TextBlock Classes="secondary" Text="{DynamicResource Loc.ServerHost.CatalogEmpty}" HorizontalAlignment="Center" />
+                            </Border>
 
-                                <ItemsControl ItemsSource="{Binding ServerCatalogHits}">
-                                    <ItemsControl.ItemTemplate>
+                            <ListBox Classes="flat-virtual"
+                                     ItemsSource="{Binding ServerCatalogHits}"
+                                     IsVisible="{Binding !ShowServerCatalogEmpty}"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel />
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="vm:ServerCatalogHitRowViewModel">
                                             <Border Classes="item-card" Padding="14,12" Margin="0,0,0,8">
                                                 <Grid ColumnDefinitions="48,*,Auto" ColumnSpacing="14">
@@ -1215,7 +1261,7 @@
                                                                              IsVisible="{Binding IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
                                                             <Image Source="{Binding IconBitmap}"
                                                                    Stretch="UniformToFill"
-                                                                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                                   RenderOptions.BitmapInterpolationMode="MediumQuality" />
                                                         </Panel>
                                                     </Border>
 
@@ -1290,12 +1336,10 @@
                                                 </Grid>
                                             </Border>
                                         </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </StackPanel>
-                        </ScrollViewer>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
 
-                        <!-- Pagination footer -->
                         <Grid Grid.Row="3" ColumnDefinitions="*,Auto" IsVisible="{Binding ServerCatalogHits.Count}">
                             <TextBlock Grid.Column="0" Text="{Binding ServerCatalogPageSummary}" Classes="secondary" FontSize="12.5" VerticalAlignment="Center" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
@@ -1306,7 +1350,6 @@
                     </Grid>
                 </Grid>
 
-                <!-- Server core and versions section -->
                 <ScrollViewer Grid.Row="2" IsVisible="{Binding IsNavVersions}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <Border Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -1319,11 +1362,11 @@
                             <Grid ColumnDefinitions="*,200" ColumnSpacing="12">
                                 <StackPanel Grid.Column="0" Spacing="6">
                                     <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.ServerHost.CoreLabel}" />
-                                    <ComboBox ItemsSource="{Binding AvailableServerCores}" SelectedItem="{Binding SelectedServer.Core}" HorizontalAlignment="Stretch" />
+                                    <ComboBox ItemsSource="{Binding AvailableServerCores}" SelectedItem="{Binding EditTargetCore}" HorizontalAlignment="Stretch" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Spacing="6">
                                     <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Instances.VersionLabel}" />
-                                    <ComboBox ItemsSource="{Binding EditCoreAvailableVersions}" SelectedItem="{Binding SelectedServer.MinecraftVersion}" IsEnabled="{Binding !IsLoadingEditVersions}" HorizontalAlignment="Stretch" />
+                                    <ComboBox ItemsSource="{Binding EditCoreAvailableVersions}" SelectedItem="{Binding EditTargetMinecraftVersion}" IsEnabled="{Binding !IsLoadingEditVersions}" HorizontalAlignment="Stretch" />
                                 </StackPanel>
                             </Grid>
                             <StackPanel Orientation="Horizontal" Spacing="10">
@@ -1334,7 +1377,6 @@
                     </Border>
                 </ScrollViewer>
 
-                <!-- Players & OP section -->
                 <Grid Grid.Row="2" IsVisible="{Binding IsNavPlayers}" RowDefinitions="Auto,*" RowSpacing="12">
                     <Border Grid.Row="0" Classes="surface-card" Padding="14,12" IsEnabled="{Binding HasSelectedServer}">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -1377,7 +1419,6 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- Startup (Java, RAM, JVM) section -->
                 <ScrollViewer Grid.Row="2" IsVisible="{Binding IsNavStartup}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <Border Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -1392,7 +1433,14 @@
                                     <TextBlock Grid.Column="0" Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.DefaultRam}" />
                                     <TextBlock Grid.Column="1" Text="{Binding SelectedServer.RamLimitDisplay, FallbackValue='4 GB'}" Classes="mono" FontSize="13" Foreground="{DynamicResource TextPrimary}" />
                                 </Grid>
-                                <Slider Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding SelectedServer.RamMb}" />
+                                <StackPanel Spacing="0">
+                                    <Slider Minimum="1024" Maximum="{Binding MaxAllocatableRamMb}" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding SelectedServer.RamMb}" />
+                                    <ctrl:RamTickRuler Margin="0,-6,0,0"
+                                                       Minimum="1024"
+                                                       Maximum="{Binding MaxAllocatableRamMb}"
+                                                       Value="{Binding SelectedServer.RamMb, Mode=TwoWay}"
+                                                       UnitLabel="{DynamicResource Loc.Common.GbUnit}" />
+                                </StackPanel>
                             </StackPanel>
                             <StackPanel Spacing="6">
                                 <TextBlock Classes="secondary" FontSize="13" Text="Java Runtime" />
@@ -1414,10 +1462,8 @@
                     </Border>
                 </ScrollViewer>
 
-                <!-- server.properties comprehensive version-aware editor section -->
                 <ScrollViewer Grid.Row="2" IsVisible="{Binding IsNavProperties}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                     <StackPanel Spacing="14" Margin="0,0,0,20" IsEnabled="{Binding HasSelectedServer}">
-                        <!-- Header & Save -->
                         <Border Background="{DynamicResource BgSurface}"
                                 BorderBrush="{DynamicResource BorderDefault}"
                                 BorderThickness="1"
@@ -1432,7 +1478,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- 1. General -->
                         <Border Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="20">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="{DynamicResource Loc.ServerHost.PropSecGeneral}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -1481,7 +1526,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 2. World & Generation -->
                         <Border Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="20">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="{DynamicResource Loc.ServerHost.PropSecWorld}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -1524,7 +1568,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 3. Performance & Network (version-gated: simulation-distance 1.18+, sync-chunk-writes 1.16+, pause-when-empty 1.21.2+, accepts-transfers 1.20.5+) -->
                         <Border Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="20">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="{DynamicResource Loc.ServerHost.PropSecPerf}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -1559,7 +1602,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 4. Security & Players -->
                         <Border Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="20">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="{DynamicResource Loc.ServerHost.PropSecSecurity}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -1587,7 +1629,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 5. Server Resource Pack -->
                         <Border Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="20">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="{DynamicResource Loc.ServerHost.PropSecResourcePack}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -1607,7 +1648,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- 6. RCON & Query -->
                         <Border Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="10" Padding="20">
                             <StackPanel Spacing="14">
                                 <TextBlock Text="{DynamicResource Loc.ServerHost.PropSecRcon}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
@@ -1638,8 +1678,10 @@
             </Grid>
         </Grid>
 
-        <!-- Всплывающее окно «Создать локальный сервер» -->
-        <Grid IsVisible="{Binding IsCreateStubModalOpen}">
+        <ContentControl IsVisible="{Binding IsCreateStubModalOpen}" Content="{Binding ActiveCreateStubModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:ServerHostViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1680,7 +1722,14 @@
                                 <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.DefaultRam}" FontSize="13.5" FontWeight="Medium" Foreground="{DynamicResource TextSecondary}" />
                                 <TextBlock Grid.Column="1" Text="{Binding DraftRamDisplay}" Classes="mono" FontSize="13" Foreground="{DynamicResource TextPrimary}" />
                             </Grid>
-                            <Slider Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding DraftRamMb}" />
+                            <StackPanel Spacing="0">
+                                <Slider Minimum="1024" Maximum="{Binding MaxAllocatableRamMb}" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding DraftRamMb}" />
+                                <ctrl:RamTickRuler Margin="0,-6,0,0"
+                                                   Minimum="1024"
+                                                   Maximum="{Binding MaxAllocatableRamMb}"
+                                                   Value="{Binding DraftRamMb, Mode=TwoWay}"
+                                                   UnitLabel="{DynamicResource Loc.Common.GbUnit}" />
+                            </StackPanel>
                         </StackPanel>
 
                         <Grid ColumnDefinitions="160,*" ColumnSpacing="14">
@@ -1715,9 +1764,14 @@
                 </StackPanel>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Модальное окно ввода имени/пути (Создать папку, Создать файл, Переименовать, Переместить) -->
-        <Grid IsVisible="{Binding IsFileInputModalOpen}">
+        <ContentControl IsVisible="{Binding IsFileInputModalOpen}" Content="{Binding ActiveFileInputModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:ServerHostViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1755,9 +1809,14 @@
                 </StackPanel>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Подтверждение удаления файлов/папок сервера -->
-        <Grid IsVisible="{Binding IsDeleteFilesConfirmOpen}">
+        <ContentControl IsVisible="{Binding IsDeleteFilesConfirmOpen}" Content="{Binding ActiveDeleteFilesConfirmModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:ServerHostViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1800,9 +1859,14 @@
                 </StackPanel>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Подтверждение удаления локального сервера -->
-        <Grid IsVisible="{Binding IsDeleteServerConfirmOpen}">
+        <ContentControl IsVisible="{Binding IsDeleteServerConfirmOpen}" Content="{Binding ActiveDeleteServerConfirmModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:ServerHostViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1853,9 +1917,14 @@
                 </StackPanel>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Модальное окно исправления конфликтов при смене ядра / проблемах запуска -->
-        <Grid IsVisible="{Binding IsCoreSwitchModalOpen}">
+        <ContentControl IsVisible="{Binding IsCoreSwitchModalOpen}" Content="{Binding ActiveCoreSwitchModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:ServerHostViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1926,5 +1995,8 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
     </Grid>
 </UserControl>

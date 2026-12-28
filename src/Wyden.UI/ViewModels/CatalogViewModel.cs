@@ -160,6 +160,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
     private readonly IInstanceRepository _instanceRepository;
     private readonly IModRepository _modRepository;
     private readonly IMinecraftVersionCatalog _versionCatalog;
+    private readonly IModLoaderService _modLoaderService;
+    private readonly IInstanceManifestService _manifestService;
     private readonly IPathService _pathService;
     private readonly IAiAssistantClient _aiClient;
     private readonly IPlatformDialogService _dialogService;
@@ -169,18 +171,28 @@ public sealed partial class CatalogViewModel : ViewModelBase
     private readonly Func<Task> _onLibraryChanged;
 
     private Instance? _targetInstance;
+    private Instance? _lastInstalledTargetInstance;
     private HashSet<string> _installedProjectKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Bitmap> _iconMemoryCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Queue<string> _iconCacheOrder = new();
     private CancellationTokenSource? _searchCts;
+    private CancellationTokenSource? _iconLoadCts;
     private CancellationTokenSource? _versionsCts;
     private CancellationTokenSource? _installStatusDismissCts;
     private CancellationTokenSource? _aiRecommendCts;
+    private CancellationTokenSource? _inlineCompatCts;
+    private CancellationTokenSource? _inlineLoaderCts;
     private bool _suppressSearchTrigger;
+    private bool _suppressModalReload;
+    private bool _suppressInlineEvents;
     private bool _versionsLoaded;
     private bool _hasPerformedInitialSearch;
     private int _currentOffset;
     private int _totalHits;
+    private List<string> _mojangReleaseOrder = [];
+    private string? _cachedCompatProjectKey;
+    private Dictionary<string, List<ModLoaderType>> _inlineCompatMap = new(StringComparer.OrdinalIgnoreCase);
+    private string? _resolvedInlineLoaderVersion;
 
     private string _allVersionsLabel;
     private string _anyLoaderLabel;
@@ -192,6 +204,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
         IInstanceRepository instanceRepository,
         IModRepository modRepository,
         IMinecraftVersionCatalog versionCatalog,
+        IModLoaderService modLoaderService,
+        IInstanceManifestService manifestService,
         IPathService pathService,
         IAiAssistantClient aiClient,
         IPlatformDialogService dialogService,
@@ -204,6 +218,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
         _instanceRepository = instanceRepository;
         _modRepository = modRepository;
         _versionCatalog = versionCatalog;
+        _modLoaderService = modLoaderService;
+        _manifestService = manifestService;
         _pathService = pathService;
         _aiClient = aiClient;
         _dialogService = dialogService;
@@ -236,6 +252,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
 
     public ObservableCollection<CatalogHitItemViewModel> SearchResults { get; } = [];
     public ObservableCollection<Instance> AvailableInstances { get; } = [];
+    public ObservableCollection<string> InlineMcVersions { get; } = [];
+    public ObservableCollection<ModLoaderType> InlineAvailableLoaders { get; } = [];
     public ObservableCollection<DatapackTargetOption> ModalDatapackTargets { get; } = [];
     public ObservableCollection<CatalogVersionRowViewModel> ModalVersions { get; } = [];
     public ObservableCollection<CatalogHitItemViewModel> OptionalDependencies { get; } = [];
@@ -244,7 +262,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
 
     // Optional AI mod finder (shown only when AI assistant is enabled in Settings)
     [ObservableProperty] private bool _isAiAssistantEnabled;
-    [ObservableProperty] private bool _isAiModFinderOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveAiModFinderModal))] private bool _isAiModFinderOpen;
+    public CatalogViewModel? ActiveAiModFinderModal => IsAiModFinderOpen ? this : null;
     [ObservableProperty] private string _aiPromptText = string.Empty;
     [ObservableProperty] private bool _isAiRecommending;
     [ObservableProperty] private string? _aiSummaryText;
@@ -299,18 +318,77 @@ public sealed partial class CatalogViewModel : ViewModelBase
     [ObservableProperty] private bool _isBusyInstalling;
 
     // Install / Version Picker Modal
-    [ObservableProperty] private bool _isInstallModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveInstallModal))] private bool _isInstallModalOpen;
+    public CatalogViewModel? ActiveInstallModal => IsInstallModalOpen ? this : null;
     [ObservableProperty] private CatalogHitItemViewModel? _modalProject;
     [ObservableProperty] private Instance? _modalSelectedInstance;
     [ObservableProperty] private DatapackTargetOption? _modalSelectedDatapackTarget;
     [ObservableProperty] private bool _isLoadingModalVersions;
     [ObservableProperty] private string _modpackCustomName = string.Empty;
 
+    // Inline Create Instance inside Install Modal
+    [ObservableProperty] private bool _isInlineCreateInstanceOpen;
+    [ObservableProperty] private bool _isLoadingInlineCompat;
+    [ObservableProperty] private bool _isLoadingInlineLoader;
+    [ObservableProperty] private bool _isCreatingInlineInstance;
+    [ObservableProperty] private string _inlineInstanceName = string.Empty;
+    [ObservableProperty] private string? _inlineSelectedMcVersion;
+    [ObservableProperty] private ModLoaderType? _inlineSelectedLoader = ModLoaderType.Fabric;
+    [ObservableProperty] private string? _inlineCreateError;
+    [ObservableProperty] private string? _inlineCompatHint;
+
+    public string InlineSuggestedName => string.IsNullOrWhiteSpace(InlineSelectedMcVersion) || InlineSelectedLoader is null
+        ? L("Новая сборка", "New instance")
+        : $"{InlineSelectedLoader.Value} {InlineSelectedMcVersion}";
+
+    public bool CanCreateInlineInstance =>
+        !IsLoadingInlineCompat &&
+        !IsLoadingInlineLoader &&
+        !IsCreatingInlineInstance &&
+        !string.IsNullOrWhiteSpace(InlineSelectedMcVersion) &&
+        InlineSelectedLoader is not null &&
+        string.IsNullOrWhiteSpace(InlineCreateError) &&
+        (InlineSelectedLoader == ModLoaderType.Vanilla || !string.IsNullOrWhiteSpace(_resolvedInlineLoaderVersion));
+
+    public string InlineCreateButtonLabel => IsCreatingInlineInstance
+        ? L("Создание...", "Creating...")
+        : L("Создать и выбрать", "Create & select");
+
+    partial void OnIsLoadingInlineCompatChanged(bool value) => OnPropertyChanged(nameof(CanCreateInlineInstance));
+    partial void OnIsLoadingInlineLoaderChanged(bool value) => OnPropertyChanged(nameof(CanCreateInlineInstance));
+    partial void OnIsCreatingInlineInstanceChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanCreateInlineInstance));
+        OnPropertyChanged(nameof(InlineCreateButtonLabel));
+    }
+    partial void OnInlineCreateErrorChanged(string? value) => OnPropertyChanged(nameof(CanCreateInlineInstance));
+
+    partial void OnInlineSelectedMcVersionChanged(string? value)
+    {
+        OnPropertyChanged(nameof(InlineSuggestedName));
+        if (_suppressInlineEvents)
+            return;
+
+        UpdateInlineLoadersForSelectedMc(value);
+        _ = ValidateInlineLoaderAsync();
+    }
+
+    partial void OnInlineSelectedLoaderChanged(ModLoaderType? value)
+    {
+        OnPropertyChanged(nameof(InlineSuggestedName));
+        if (_suppressInlineEvents)
+            return;
+
+        _ = ValidateInlineLoaderAsync();
+    }
+
     // Optional Dependencies Modal
-    [ObservableProperty] private bool _isOptionalDepsModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveOptionalDepsModal))] private bool _isOptionalDepsModalOpen;
+    public CatalogViewModel? ActiveOptionalDepsModal => IsOptionalDepsModalOpen ? this : null;
 
     // CurseForge Blocked Distribution Fallback Modal
-    [ObservableProperty] private bool _isBlockedModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveBlockedModal))] private bool _isBlockedModalOpen;
+    public CatalogViewModel? ActiveBlockedModal => IsBlockedModalOpen ? this : null;
     [ObservableProperty] private Instance? _blockedTargetInstance;
     [ObservableProperty] private string? _blockedModalStatus;
 
@@ -323,6 +401,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
     }
 
     public bool HasTargetInstance => _targetInstance is not null;
+    public bool ShowResultsList => !IsSearching && SearchResults.Count > 0;
     public bool ShowEmptyState => !IsSearching && SearchResults.Count == 0 && string.IsNullOrWhiteSpace(WarningBannerText);
     public bool ShowLoaderFilter => SelectedContentType is ModContentType.Mod or ModContentType.Modpack;
     public bool ShowEnvironmentFilter => SelectedContentType is ModContentType.Mod or ModContentType.Modpack;
@@ -384,14 +463,91 @@ public sealed partial class CatalogViewModel : ViewModelBase
             _hasPerformedInitialSearch = true;
             await ExecuteSearchAsync(reset: true);
         }
+        else if (SearchResults.Any(r => r.IconBitmap is null && !string.IsNullOrWhiteSpace(r.Hit.IconUrl)))
+        {
+            _ = LoadHitIconsAsync(SearchResults.ToList(), EnsureIconLoadToken());
+        }
+    }
+
+    private CancellationToken EnsureIconLoadToken()
+    {
+        if (_iconLoadCts is null || _iconLoadCts.IsCancellationRequested)
+        {
+            _iconLoadCts?.Dispose();
+            _iconLoadCts = new CancellationTokenSource();
+        }
+        return _iconLoadCts.Token;
+    }
+
+    public void TrimMemory()
+    {
+        var wasSearching = IsSearching || IsLoadingMore;
+        var prevCts = _searchCts;
+        _searchCts = null;
+        if (prevCts is not null)
+        {
+            try { prevCts.Cancel(); } catch { /* ignore */ }
+            prevCts.Dispose();
+        }
+
+        var prevIconCts = _iconLoadCts;
+        _iconLoadCts = null;
+        if (prevIconCts is not null)
+        {
+            try { prevIconCts.Cancel(); } catch { /* ignore */ }
+            prevIconCts.Dispose();
+        }
+
+        if (wasSearching)
+        {
+            IsSearching = false;
+            IsLoadingMore = false;
+            if (SearchResults.Count == 0)
+                _hasPerformedInitialSearch = false;
+            OnPropertyChanged(nameof(ShowResultsList));
+            OnPropertyChanged(nameof(ShowEmptyState));
+            OnPropertyChanged(nameof(ShowPaginationBar));
+            OnPropertyChanged(nameof(ShowBottomFooter));
+            OnPropertyChanged(nameof(HasResultsSummary));
+        }
+
+        foreach (var item in SearchResults)
+            item.IconBitmap = null;
+        foreach (var dep in OptionalDependencies)
+            dep.IconBitmap = null;
+        foreach (var aiRow in AiVerifiedMods)
+            aiRow.HitVm.IconBitmap = null;
+
+        foreach (var bmp in _iconMemoryCache.Values)
+        {
+            try { bmp.Dispose(); } catch { /* ignore */ }
+        }
+        _iconMemoryCache.Clear();
+        _iconCacheOrder.Clear();
     }
 
     public async Task RefreshAvailableInstancesAsync()
     {
         var instances = await _instanceRepository.GetAllInstancesAsync();
-        AvailableInstances.Clear();
-        foreach (var inst in instances)
-            AvailableInstances.Add(inst);
+        var prevModalId = ModalSelectedInstance?.Id;
+
+        _suppressModalReload = true;
+        try
+        {
+            AvailableInstances.Clear();
+            foreach (var inst in instances)
+                AvailableInstances.Add(inst);
+
+            if (IsInstallModalOpen && !string.IsNullOrWhiteSpace(prevModalId))
+            {
+                ModalSelectedInstance = AvailableInstances.FirstOrDefault(i => i.Id == prevModalId)
+                    ?? AvailableInstances.FirstOrDefault();
+            }
+        }
+        finally
+        {
+            _suppressModalReload = false;
+        }
 
         if (_targetInstance is not null)
         {
@@ -422,7 +578,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
                 ModLoaderType.NeoForge => "NeoForge",
                 _ => _anyLoaderLabel
             };
-            SelectedContentType = contentType;
+            SelectedContentType = contentType == ModContentType.Modpack ? ModContentType.Mod : contentType;
             RebuildCategoriesForContentType(keepCurrentSlug: false);
             OnPropertyChanged(nameof(HasTargetInstance));
             OnPropertyChanged(nameof(ShowLoaderFilter));
@@ -476,6 +632,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
             foreach (var ver in ModalVersions)
                 ver.RefreshLocalization();
             ModalProject?.RefreshLocalization();
+            OnPropertyChanged(nameof(InlineSuggestedName));
+            OnPropertyChanged(nameof(InlineCreateButtonLabel));
         }
         finally
         {
@@ -628,7 +786,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
     {
         RebuildModalDatapackTargets(value);
         OnPropertyChanged(nameof(ShowModalDatapackTargetPicker));
-        if (IsInstallModalOpen && ModalProject is not null)
+        if (!_suppressModalReload && IsInstallModalOpen && ModalProject is not null)
             _ = LoadModalVersionsAsync(ModalProject.Hit, value);
     }
 
@@ -779,6 +937,8 @@ public sealed partial class CatalogViewModel : ViewModelBase
 
             _currentOffset = IsPagedMode ? (CurrentPage - 1) * pageSize : 0;
             IsSearching = true;
+            OnPropertyChanged(nameof(ShowResultsList));
+            OnPropertyChanged(nameof(ShowEmptyState));
             WarningBannerText = null;
             ShowConfigureCurseForgeButton = false;
             if (!IsBusyInstalling && !InstallStatusIsError)
@@ -853,8 +1013,12 @@ public sealed partial class CatalogViewModel : ViewModelBase
             if (reset)
                 SearchResults.Clear();
 
-            var newItems = new List<CatalogHitItemViewModel>(result.Hits.Count);
-            foreach (var hit in result.Hits)
+            var hitsToRender = platformFilter is null
+                ? DeduplicateAllPlatformHits(result.Hits, reset ? [] : SearchResults.Select(x => x.Hit))
+                : result.Hits;
+
+            var newItems = new List<CatalogHitItemViewModel>(hitsToRender.Count);
+            foreach (var hit in hitsToRender)
             {
                 var installed = _installedProjectKeys.Contains($"{hit.Platform}:{hit.ProjectId}");
                 var vm = new CatalogHitItemViewModel(hit, installed);
@@ -883,11 +1047,15 @@ public sealed partial class CatalogViewModel : ViewModelBase
             }
 
             UpdateResultsSummary();
+            OnPropertyChanged(nameof(ShowResultsList));
             OnPropertyChanged(nameof(ShowEmptyState));
             OnPropertyChanged(nameof(ShowPaginationBar));
             OnPropertyChanged(nameof(ShowInfiniteLoadMore));
             OnPropertyChanged(nameof(ShowBottomFooter));
             OnPropertyChanged(nameof(HasResultsSummary));
+
+            if (reset)
+                ScrollToTopRequested?.Invoke(this, EventArgs.Empty);
 
             _ = LoadHitIconsAsync(newItems, cts.Token);
         }
@@ -901,8 +1069,12 @@ public sealed partial class CatalogViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
+            if (reset)
+                SearchResults.Clear();
             WarningBannerText = $"Ошибка загрузки каталога: {ex.Message}";
+            OnPropertyChanged(nameof(ShowResultsList));
             OnPropertyChanged(nameof(ShowEmptyState));
+            OnPropertyChanged(nameof(ShowBottomFooter));
         }
         finally
         {
@@ -910,6 +1082,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
             {
                 IsSearching = false;
                 IsLoadingMore = false;
+                OnPropertyChanged(nameof(ShowResultsList));
                 OnPropertyChanged(nameof(ShowEmptyState));
                 OnPropertyChanged(nameof(ShowPaginationBar));
                 OnPropertyChanged(nameof(ShowBottomFooter));
@@ -1073,7 +1246,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
                     try
                     {
                         await using var fs = File.OpenRead(cachedPath);
-                        var bmp = Bitmap.DecodeToWidth(fs, 96);
+                        var bmp = Bitmap.DecodeToWidth(fs, 64);
                         Dispatcher.UIThread.Post(() =>
                         {
                             if (token.IsCancellationRequested)
@@ -1086,10 +1259,25 @@ public sealed partial class CatalogViewModel : ViewModelBase
                             {
                                 _iconMemoryCache[cacheKey] = bmp;
                                 _iconCacheOrder.Enqueue(cacheKey);
-                                while (_iconCacheOrder.Count > 240)
+                                var maxEvictions = _iconCacheOrder.Count;
+                                while (_iconCacheOrder.Count > 120 && maxEvictions-- > 0)
                                 {
                                     var oldest = _iconCacheOrder.Dequeue();
+                                    if (!_iconMemoryCache.TryGetValue(oldest, out var candidate))
+                                        continue;
+
+                                    var stillInUse =
+                                        SearchResults.Any(r => ReferenceEquals(r.IconBitmap, candidate)) ||
+                                        OptionalDependencies.Any(r => ReferenceEquals(r.IconBitmap, candidate)) ||
+                                        AiVerifiedMods.Any(r => ReferenceEquals(r.HitVm.IconBitmap, candidate));
+                                    if (stillInUse)
+                                    {
+                                        _iconCacheOrder.Enqueue(oldest);
+                                        continue;
+                                    }
+
                                     _iconMemoryCache.Remove(oldest);
+                                    try { candidate.Dispose(); } catch { /* ignore */ }
                                 }
                             }
                             else
@@ -1103,7 +1291,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
                     }
                     catch
                     {
-                        // Ignore unsupported icon format gracefully
+                        // Ignore unsupported icon format
                     }
                 });
         }
@@ -1121,6 +1309,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
             var releases = manifest.Versions.Where(v => v.Type == "release").Select(v => v.Id).Take(60).ToList();
             if (releases.Count == 0) return;
 
+            _mojangReleaseOrder = releases;
             var current = SelectedMinecraftVersion;
             _suppressSearchTrigger = true;
             try
@@ -1149,7 +1338,11 @@ public sealed partial class CatalogViewModel : ViewModelBase
     private async Task RefreshInstalledLookupAsync()
     {
         _installedProjectKeys.Clear();
-        if (_targetInstance is null) return;
+        if (_targetInstance is null)
+        {
+            SyncInstalledBadgesOnVisibleItems();
+            return;
+        }
 
         var installed = await _modRepository.GetByInstanceAsync(_targetInstance.Id);
         foreach (var m in installed)
@@ -1158,11 +1351,22 @@ public sealed partial class CatalogViewModel : ViewModelBase
                 _installedProjectKeys.Add($"{m.Platform}:{m.ProjectId}");
         }
 
-        foreach (var item in SearchResults)
-            item.IsInstalled = _installedProjectKeys.Contains($"{item.Platform}:{item.ProjectId}");
+        SyncInstalledBadgesOnVisibleItems();
     }
 
-    // --- Quick Install & Version Picker Commands ---
+    private void SyncInstalledBadgesOnVisibleItems()
+    {
+        foreach (var item in SearchResults)
+            item.IsInstalled = _installedProjectKeys.Contains($"{item.Platform}:{item.ProjectId}");
+
+        foreach (var dep in OptionalDependencies)
+            dep.IsInstalled = _installedProjectKeys.Contains($"{dep.Platform}:{dep.ProjectId}");
+
+        foreach (var aiRow in AiVerifiedMods)
+            aiRow.HitVm.IsInstalled = _installedProjectKeys.Contains($"{aiRow.HitVm.Platform}:{aiRow.HitVm.ProjectId}");
+    }
+
+    // Quick install & version picker commands
 
     [RelayCommand]
     private async Task QuickInstallHitAsync(CatalogHitItemViewModel item)
@@ -1190,10 +1394,30 @@ public sealed partial class CatalogViewModel : ViewModelBase
     [RelayCommand]
     private async Task OpenInstallModalAsync(CatalogHitItemViewModel item)
     {
+        CancelInlineCreateWork();
+        IsInlineCreateInstanceOpen = false;
+        InlineCreateError = null;
+        InlineInstanceName = string.Empty;
+        InlineCompatHint = null;
+        _resolvedInlineLoaderVersion = null;
+
         await RefreshAvailableInstancesAsync();
         ModalProject = item;
         ModpackCustomName = item.Title;
-        ModalSelectedInstance = _targetInstance ?? AvailableInstances.FirstOrDefault();
+
+        _suppressModalReload = true;
+        try
+        {
+            var preferred = _targetInstance is not null
+                ? AvailableInstances.FirstOrDefault(i => i.Id == _targetInstance.Id)
+                : null;
+            ModalSelectedInstance = preferred ?? AvailableInstances.FirstOrDefault();
+        }
+        finally
+        {
+            _suppressModalReload = false;
+        }
+
         RebuildModalDatapackTargets(ModalSelectedInstance);
         OnPropertyChanged(nameof(IsModalModpack));
         OnPropertyChanged(nameof(IsModalDataPack));
@@ -1202,6 +1426,469 @@ public sealed partial class CatalogViewModel : ViewModelBase
         IsInstallModalOpen = true;
 
         await LoadModalVersionsAsync(item.Hit, ModalSelectedInstance);
+    }
+
+    [RelayCommand]
+    private async Task ToggleInlineCreateInstanceAsync()
+    {
+        if (IsInlineCreateInstanceOpen)
+        {
+            CloseInlineCreateInstance();
+            return;
+        }
+
+        if (ModalProject is null)
+            return;
+
+        InlineInstanceName = string.Empty;
+        InlineCreateError = null;
+        InlineCompatHint = null;
+        _resolvedInlineLoaderVersion = null;
+        _suppressInlineEvents = true;
+        try
+        {
+            InlineSelectedLoader = null;
+            InlineSelectedMcVersion = null;
+        }
+        finally
+        {
+            _suppressInlineEvents = false;
+        }
+        IsInlineCreateInstanceOpen = true;
+
+        await PrepareInlineCreateDefaultsAsync();
+    }
+
+    [RelayCommand]
+    private void CloseInlineCreateInstance()
+    {
+        CancelInlineCreateWork();
+        IsInlineCreateInstanceOpen = false;
+        InlineCreateError = null;
+        IsLoadingInlineCompat = false;
+        IsLoadingInlineLoader = false;
+    }
+
+    private void CancelInlineCreateWork()
+    {
+        try { _inlineCompatCts?.Cancel(); } catch { /* ignore */ }
+        _inlineCompatCts?.Dispose();
+        _inlineCompatCts = null;
+
+        try { _inlineLoaderCts?.Cancel(); } catch { /* ignore */ }
+        _inlineLoaderCts?.Dispose();
+        _inlineLoaderCts = null;
+    }
+
+    private async Task PrepareInlineCreateDefaultsAsync()
+    {
+        if (ModalProject is null)
+            return;
+
+        CancelInlineCreateWork();
+        var cts = new CancellationTokenSource();
+        _inlineCompatCts = cts;
+
+        var hit = ModalProject.Hit;
+        var projectKey = $"{hit.Platform}:{hit.ProjectId}:{hit.ContentType}";
+        IsLoadingInlineCompat = true;
+        InlineCreateError = null;
+        InlineCompatHint = null;
+
+        try
+        {
+            if (!string.Equals(_cachedCompatProjectKey, projectKey, StringComparison.OrdinalIgnoreCase))
+            {
+                var allVersions = await _catalogService.GetVersionsAsync(
+                    hit.Platform,
+                    hit.ProjectId,
+                    minecraftVersion: null,
+                    loaderType: null,
+                    contentType: hit.ContentType,
+                    ct: cts.Token);
+
+                if (cts.IsCancellationRequested)
+                    return;
+
+                _inlineCompatMap = BuildInlineCompatibilityMap(allVersions, hit.ContentType);
+                _cachedCompatProjectKey = projectKey;
+            }
+
+            var orderedCompatVersions = SortMinecraftVersionsNewestFirst(_inlineCompatMap.Keys);
+            var fallbackReleases = _mojangReleaseOrder.Count > 0
+                ? _mojangReleaseOrder
+                : AvailableVersions.Where(v => !string.Equals(v, _allVersionsLabel, StringComparison.Ordinal)).ToList();
+
+            var mcList = new List<string>();
+            if (hit.ContentType == ModContentType.Mod && orderedCompatVersions.Count > 0)
+            {
+                mcList.AddRange(orderedCompatVersions);
+                InlineCompatHint = L(
+                    $"Показаны версии, совместимые с «{hit.Title}»",
+                    $"Showing versions compatible with \"{hit.Title}\"");
+            }
+            else
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var v in orderedCompatVersions)
+                {
+                    if (seen.Add(v))
+                        mcList.Add(v);
+                }
+                foreach (var v in fallbackReleases)
+                {
+                    if (seen.Add(v))
+                        mcList.Add(v);
+                }
+                if (orderedCompatVersions.Count > 0)
+                {
+                    InlineCompatHint = L(
+                        $"Сначала показаны версии, совместимые с «{hit.Title}»",
+                        $"Versions compatible with \"{hit.Title}\" are listed first");
+                }
+            }
+
+            _suppressInlineEvents = true;
+            try
+            {
+                InlineMcVersions.Clear();
+                foreach (var v in mcList)
+                    InlineMcVersions.Add(v);
+
+                string? chosenMc = null;
+                if (SelectedMinecraftVersion != _allVersionsLabel &&
+                    mcList.Contains(SelectedMinecraftVersion, StringComparer.OrdinalIgnoreCase))
+                {
+                    chosenMc = mcList.First(v => string.Equals(v, SelectedMinecraftVersion, StringComparison.OrdinalIgnoreCase));
+                }
+                else
+                {
+                    chosenMc = mcList.FirstOrDefault();
+                }
+
+                InlineSelectedMcVersion = chosenMc;
+                UpdateInlineLoadersForSelectedMc(chosenMc);
+            }
+            finally
+            {
+                _suppressInlineEvents = false;
+            }
+
+            OnPropertyChanged(nameof(InlineSuggestedName));
+            await ValidateInlineLoaderAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled by closing modal or switching project
+        }
+        catch (Exception ex)
+        {
+            if (_inlineCompatCts == cts)
+                InlineCreateError = L($"Не удалось загрузить совместимые версии: {ex.Message}", $"Failed to load compatible versions: {ex.Message}");
+        }
+        finally
+        {
+            if (_inlineCompatCts == cts)
+            {
+                IsLoadingInlineCompat = false;
+                OnPropertyChanged(nameof(CanCreateInlineInstance));
+            }
+        }
+    }
+
+    private void UpdateInlineLoadersForSelectedMc(string? mcVersion)
+    {
+        var contentType = ModalProject?.Hit.ContentType ?? ModContentType.Mod;
+        var prevLoader = InlineSelectedLoader;
+
+        var loaders = new List<ModLoaderType>();
+        if (contentType == ModContentType.Mod)
+        {
+            if (!string.IsNullOrWhiteSpace(mcVersion) &&
+                _inlineCompatMap.TryGetValue(mcVersion, out var supported) &&
+                supported.Count > 0)
+            {
+                loaders.AddRange(supported);
+            }
+            else
+            {
+                loaders.AddRange([ModLoaderType.Fabric, ModLoaderType.NeoForge, ModLoaderType.Forge, ModLoaderType.Quilt]);
+            }
+        }
+        else
+        {
+            loaders.AddRange([ModLoaderType.Vanilla, ModLoaderType.Fabric, ModLoaderType.Quilt, ModLoaderType.NeoForge, ModLoaderType.Forge]);
+        }
+
+        var wasSuppressed = _suppressInlineEvents;
+        _suppressInlineEvents = true;
+        try
+        {
+            if (!InlineAvailableLoaders.SequenceEqual(loaders))
+            {
+                InlineAvailableLoaders.Clear();
+                foreach (var l in loaders)
+                    InlineAvailableLoaders.Add(l);
+            }
+
+            if (prevLoader is { } prev && loaders.Contains(prev))
+            {
+                InlineSelectedLoader = prev;
+            }
+            else if (SelectedLoader != _anyLoaderLabel &&
+                     Enum.TryParse<ModLoaderType>(SelectedLoader, out var filterLoader) &&
+                     loaders.Contains(filterLoader))
+            {
+                InlineSelectedLoader = filterLoader;
+            }
+            else if (contentType == ModContentType.ShaderPack && loaders.Contains(ModLoaderType.Fabric))
+            {
+                InlineSelectedLoader = ModLoaderType.Fabric;
+            }
+            else
+            {
+                InlineSelectedLoader = loaders.Count > 0 ? loaders[0] : (ModLoaderType?)null;
+            }
+        }
+        finally
+        {
+            _suppressInlineEvents = wasSuppressed;
+        }
+
+        OnPropertyChanged(nameof(InlineSuggestedName));
+    }
+
+    private async Task ValidateInlineLoaderAsync()
+    {
+        try { _inlineLoaderCts?.Cancel(); } catch { /* ignore */ }
+        _inlineLoaderCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _inlineLoaderCts = cts;
+
+        _resolvedInlineLoaderVersion = null;
+        InlineCreateError = null;
+        OnPropertyChanged(nameof(CanCreateInlineInstance));
+
+        var mcVer = InlineSelectedMcVersion;
+        if (string.IsNullOrWhiteSpace(mcVer) || InlineSelectedLoader is not { } loader)
+            return;
+
+        if (loader == ModLoaderType.Vanilla)
+        {
+            OnPropertyChanged(nameof(CanCreateInlineInstance));
+            return;
+        }
+
+        IsLoadingInlineLoader = true;
+        try
+        {
+            var builds = await _modLoaderService.GetAvailableVersionsAsync(loader, mcVer, includeUnstable: true, cts.Token);
+            if (cts.IsCancellationRequested || loader != InlineSelectedLoader || mcVer != InlineSelectedMcVersion)
+                return;
+
+            var chosen = builds.FirstOrDefault(b => b.IsStable)?.Version ?? builds.FirstOrDefault()?.Version;
+            if (string.IsNullOrWhiteSpace(chosen))
+            {
+                InlineCreateError = L(
+                    $"Загрузчик {loader} недоступен для Minecraft {mcVer}. Выберите другую версию или загрузчик.",
+                    $"{loader} is not available for Minecraft {mcVer}. Pick another version or loader.");
+            }
+            else
+            {
+                _resolvedInlineLoaderVersion = chosen;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded
+        }
+        catch (Exception ex)
+        {
+            if (_inlineLoaderCts == cts)
+                InlineCreateError = L($"Ошибка проверки загрузчика: {ex.Message}", $"Loader check failed: {ex.Message}");
+        }
+        finally
+        {
+            if (_inlineLoaderCts == cts)
+            {
+                IsLoadingInlineLoader = false;
+                OnPropertyChanged(nameof(CanCreateInlineInstance));
+            }
+        }
+    }
+
+    [RelayCommand]
+    private async Task CreateInlineInstanceAsync()
+    {
+        if (!CanCreateInlineInstance || IsCreatingInlineInstance)
+            return;
+
+        var mcVer = InlineSelectedMcVersion?.Trim();
+        if (string.IsNullOrWhiteSpace(mcVer) || InlineSelectedLoader is not { } loader)
+            return;
+
+        if (loader != ModLoaderType.Vanilla && string.IsNullOrWhiteSpace(_resolvedInlineLoaderVersion))
+            return;
+
+        IsCreatingInlineInstance = true;
+        InlineCreateError = null;
+
+        try
+        {
+            var finalName = string.IsNullOrWhiteSpace(InlineInstanceName)
+                ? InlineSuggestedName
+                : InlineInstanceName.Trim();
+
+            var folderName = _pathService.ResolveUniqueInstanceFolderName(finalName);
+            var instance = new Instance
+            {
+                Name = finalName,
+                FolderName = folderName,
+                MinecraftVersion = mcVer,
+                LoaderType = loader,
+                LoaderVersion = loader == ModLoaderType.Vanilla ? null : _resolvedInlineLoaderVersion,
+                IconPath = IsometricVoxelIconEngine.GenerateRandomVoxelKey(),
+                SortOrder = AvailableInstances.Count,
+                SyncSettingsEnabled = true,
+                Overrides = new InstanceSettingsOverride(),
+                CreatedAt = DateTimeOffset.UtcNow
+            };
+
+            await _instanceRepository.UpsertInstanceAsync(instance);
+
+            var gameDir = _pathService.GetInstanceGameDirectory(instance.EffectiveFolderKey);
+            Directory.CreateDirectory(Path.Combine(gameDir, "mods"));
+            Directory.CreateDirectory(Path.Combine(gameDir, "config"));
+            Directory.CreateDirectory(Path.Combine(gameDir, "saves"));
+            Directory.CreateDirectory(Path.Combine(gameDir, "resourcepacks"));
+            Directory.CreateDirectory(Path.Combine(gameDir, "shaderpacks"));
+            Directory.CreateDirectory(Path.Combine(gameDir, "logs"));
+
+            await _manifestService.SaveAsync(instance);
+            await _onLibraryChanged();
+
+            var updatedInstances = await _instanceRepository.GetAllInstancesAsync();
+            Instance? createdInList;
+
+            _suppressModalReload = true;
+            try
+            {
+                AvailableInstances.Clear();
+                foreach (var inst in updatedInstances)
+                    AvailableInstances.Add(inst);
+
+                createdInList = AvailableInstances.FirstOrDefault(i => i.Id == instance.Id) ?? instance;
+                IsInlineCreateInstanceOpen = false;
+                InlineInstanceName = string.Empty;
+                ModalSelectedInstance = createdInList;
+            }
+            finally
+            {
+                _suppressModalReload = false;
+            }
+
+            RebuildModalDatapackTargets(createdInList);
+            OnPropertyChanged(nameof(ShowModalDatapackTargetPicker));
+
+            if (IsInstallModalOpen && ModalProject is not null)
+                await LoadModalVersionsAsync(ModalProject.Hit, createdInList);
+        }
+        catch (Exception ex)
+        {
+            InlineCreateError = L($"Не удалось создать сборку: {ex.Message}", $"Failed to create instance: {ex.Message}");
+        }
+        finally
+        {
+            IsCreatingInlineInstance = false;
+        }
+    }
+
+    private static Dictionary<string, List<ModLoaderType>> BuildInlineCompatibilityMap(
+        IReadOnlyList<ModVersionFile> versions,
+        ModContentType contentType)
+    {
+        var raw = new Dictionary<string, HashSet<ModLoaderType>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in versions)
+        {
+            foreach (var gv in v.GameVersions)
+            {
+                if (!IsLikelyMinecraftVersion(gv))
+                    continue;
+
+                if (!raw.TryGetValue(gv, out var set))
+                {
+                    set = [];
+                    raw[gv] = set;
+                }
+
+                foreach (var loader in v.Loaders)
+                {
+                    if (contentType == ModContentType.Mod && loader == ModLoaderType.Vanilla)
+                        continue;
+                    set.Add(loader);
+                }
+            }
+        }
+
+        ModLoaderType[] preferredOrder =
+        [
+            ModLoaderType.Fabric,
+            ModLoaderType.NeoForge,
+            ModLoaderType.Forge,
+            ModLoaderType.Quilt,
+            ModLoaderType.Vanilla
+        ];
+
+        var result = new Dictionary<string, List<ModLoaderType>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (mcVer, set) in raw)
+        {
+            var ordered = preferredOrder.Where(set.Contains).ToList();
+            if (contentType == ModContentType.Mod && ordered.Count == 0)
+                continue;
+            result[mcVer] = ordered;
+        }
+
+        return result;
+    }
+
+    private static bool IsLikelyMinecraftVersion(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var trimmed = value.Trim();
+        if (trimmed.Length is < 3 or > 20 || trimmed.Contains(' '))
+            return false;
+
+        if (!char.IsDigit(trimmed[0]))
+            return false;
+
+        return trimmed.Contains('.') || trimmed.Contains('w') || trimmed.Contains('W');
+    }
+
+    private List<string> SortMinecraftVersionsNewestFirst(IEnumerable<string> versions)
+    {
+        var rankMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < _mojangReleaseOrder.Count; i++)
+            rankMap[_mojangReleaseOrder[i]] = i;
+
+        return versions
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(v => rankMap.TryGetValue(v, out var idx) ? 0 : 1)
+            .ThenBy(v => rankMap.TryGetValue(v, out var idx) ? idx : int.MaxValue)
+            .ThenByDescending(v => ParseSortableVersionKey(v))
+            .ThenByDescending(v => v, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static (int Major, int Minor, int Patch) ParseSortableVersionKey(string version)
+    {
+        var core = version.Split(['-', '+'], 2)[0];
+        var parts = core.Split('.');
+        var major = parts.Length > 0 && int.TryParse(parts[0], out var m) ? m : 0;
+        var minor = parts.Length > 1 && int.TryParse(parts[1], out var n) ? n : 0;
+        var patch = parts.Length > 2 && int.TryParse(parts[2], out var p) ? p : 0;
+        return (major, minor, patch);
     }
 
     private async Task LoadModalVersionsAsync(ModSearchHit hit, Instance? instance)
@@ -1234,7 +1921,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
         }
         catch
         {
-            // Show empty gracefully
+            // Show empty
         }
         finally
         {
@@ -1323,6 +2010,16 @@ public sealed partial class CatalogViewModel : ViewModelBase
 
         try
         {
+            HashSet<string>? beforeKeys = null;
+            if (_targetInstance is null)
+            {
+                var beforeMods = await _modRepository.GetByInstanceAsync(targetInstance.Id);
+                beforeKeys = beforeMods
+                    .Where(m => !string.IsNullOrWhiteSpace(m.ProjectId))
+                    .Select(m => $"{m.Platform}:{m.ProjectId}")
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+
             var progress = new Progress<string>(msg => InstallStatusText = msg);
             var res = await _catalogService.InstallContentAsync(targetInstance, item.Hit, specificVersion, progress, targetSubDirectory);
 
@@ -1333,19 +2030,58 @@ public sealed partial class CatalogViewModel : ViewModelBase
 
             if (res.Succeeded)
             {
-                item.IsInstalled = true;
-                _installedProjectKeys.Add($"{item.Platform}:{item.ProjectId}");
+                _lastInstalledTargetInstance = targetInstance;
+                var targetModsAfter = await _modRepository.GetByInstanceAsync(targetInstance.Id);
+                var targetInstalledKeys = targetModsAfter
+                    .Where(m => !string.IsNullOrWhiteSpace(m.ProjectId))
+                    .Select(m => $"{m.Platform}:{m.ProjectId}")
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                if (_targetInstance is not null)
+                {
+                    if (string.Equals(targetInstance.Id, _targetInstance.Id, StringComparison.Ordinal))
+                        await RefreshInstalledLookupAsync();
+                }
+                else
+                {
+                    item.IsInstalled = true;
+                    foreach (var key in targetInstalledKeys)
+                    {
+                        if (beforeKeys is null || !beforeKeys.Contains(key))
+                        {
+                            foreach (var sr in SearchResults)
+                            {
+                                if (string.Equals($"{sr.Platform}:{sr.ProjectId}", key, StringComparison.OrdinalIgnoreCase))
+                                    sr.IsInstalled = true;
+                            }
+                            foreach (var opt in OptionalDependencies)
+                            {
+                                if (string.Equals($"{opt.Platform}:{opt.ProjectId}", key, StringComparison.OrdinalIgnoreCase))
+                                    opt.IsInstalled = true;
+                            }
+                            foreach (var aiRow in AiVerifiedMods)
+                            {
+                                if (string.Equals($"{aiRow.HitVm.Platform}:{aiRow.HitVm.ProjectId}", key, StringComparison.OrdinalIgnoreCase))
+                                    aiRow.HitVm.IsInstalled = true;
+                            }
+                        }
+                    }
+                }
+
                 InstallStatusIsError = false;
                 InstallStatusText = res.Message;
                 ScheduleInstallStatusAutoClear();
 
-                if (res.OptionalDependencies.Count > 0)
+                if (res.OptionalDependencies.Count > 0 && res.BlockedDownloads.Count == 0)
                 {
                     OptionalDependencies.Clear();
                     foreach (var opt in res.OptionalDependencies)
-                        OptionalDependencies.Add(new CatalogHitItemViewModel(opt, false));
+                    {
+                        var alreadyInstalled = targetInstalledKeys.Contains($"{opt.Platform}:{opt.ProjectId}");
+                        OptionalDependencies.Add(new CatalogHitItemViewModel(opt, alreadyInstalled));
+                    }
                     IsOptionalDepsModalOpen = true;
-                    _ = LoadHitIconsAsync(OptionalDependencies.ToList(), CancellationToken.None);
+                    _ = LoadHitIconsAsync(OptionalDependencies.ToList(), EnsureIconLoadToken());
                 }
             }
             else if (res.BlockedDownloads.Count == 0)
@@ -1404,11 +2140,13 @@ public sealed partial class CatalogViewModel : ViewModelBase
     [RelayCommand]
     private async Task InstallOptionalDependencyAsync(CatalogHitItemViewModel optItem)
     {
-        var target = _targetInstance ?? ModalSelectedInstance ?? AvailableInstances.FirstOrDefault();
+        var target = _lastInstalledTargetInstance ?? ModalSelectedInstance ?? _targetInstance ?? AvailableInstances.FirstOrDefault();
         if (target is null) return;
 
         await InstallIntoInstanceCoreAsync(target, optItem, null);
     }
+
+    public bool HasMultipleBlockedDownloads => BlockedDownloads.Count > 1;
 
     private void OpenBlockedDownloadsModal(Instance targetInstance, IReadOnlyList<BlockedCurseForgeDownload> blocked)
     {
@@ -1417,6 +2155,7 @@ public sealed partial class CatalogViewModel : ViewModelBase
         BlockedDownloads.Clear();
         foreach (var b in blocked)
             BlockedDownloads.Add(b);
+        OnPropertyChanged(nameof(HasMultipleBlockedDownloads));
         IsBlockedModalOpen = true;
     }
 
@@ -1424,6 +2163,13 @@ public sealed partial class CatalogViewModel : ViewModelBase
     private void OpenBlockedInBrowser(BlockedCurseForgeDownload item)
     {
         _dialogService.OpenUrlInBrowser(item.BrowserDownloadUrl);
+    }
+
+    [RelayCommand]
+    private void OpenAllBlockedInBrowser()
+    {
+        foreach (var item in BlockedDownloads.ToList())
+            _dialogService.OpenUrlInBrowser(item.BrowserDownloadUrl);
     }
 
     [RelayCommand]
@@ -1450,7 +2196,17 @@ public sealed partial class CatalogViewModel : ViewModelBase
         try
         {
             await _catalogService.CompleteManualCurseForgeImportAsync(BlockedTargetInstance, item, chosenFile);
+            if (_targetInstance is not null && string.Equals(BlockedTargetInstance.Id, _targetInstance.Id, StringComparison.Ordinal))
+            {
+                await RefreshInstalledLookupAsync();
+            }
+            else if (_targetInstance is null)
+            {
+                _installedProjectKeys.Add($"{ModPlatform.CurseForge}:{item.ProjectId}");
+                SyncInstalledBadgesOnVisibleItems();
+            }
             BlockedDownloads.Remove(item);
+            OnPropertyChanged(nameof(HasMultipleBlockedDownloads));
             BlockedModalStatus = $"Файл «{item.FileName}» успешно импортирован!";
             if (BlockedDownloads.Count == 0)
             {
@@ -1469,6 +2225,10 @@ public sealed partial class CatalogViewModel : ViewModelBase
     private void CloseAllCatalogModals()
     {
         _aiRecommendCts?.Cancel();
+        _versionsCts?.Cancel();
+        CancelInlineCreateWork();
+        IsInlineCreateInstanceOpen = false;
+        InlineCreateError = null;
         IsInstallModalOpen = false;
         IsOptionalDepsModalOpen = false;
         IsBlockedModalOpen = false;
@@ -1581,7 +2341,11 @@ public sealed partial class CatalogViewModel : ViewModelBase
     private void SelectContentType(string typeName)
     {
         if (Enum.TryParse<ModContentType>(typeName, out var ct))
+        {
+            if (HasTargetInstance && ct == ModContentType.Modpack)
+                return;
             SelectedContentType = ct;
+        }
     }
 
     [RelayCommand]
@@ -1619,5 +2383,61 @@ public sealed partial class CatalogViewModel : ViewModelBase
     {
         if (_targetInstance is not null)
             _onReturnToInstance(_targetInstance);
+    }
+
+    private static List<ModSearchHit> DeduplicateAllPlatformHits(
+        IReadOnlyList<ModSearchHit> incoming,
+        IEnumerable<ModSearchHit> alreadyLoaded)
+    {
+        var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var existing in alreadyLoaded)
+        {
+            var k = NormalizeDedupeKey(existing.Title, existing.Slug);
+            if (!string.IsNullOrEmpty(k))
+                seenKeys.Add(k);
+        }
+
+        // Prefer Modrinth when an identical project appears on both platforms in the same page.
+        var modrinthKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var hit in incoming)
+        {
+            if (hit.Platform == ModPlatform.Modrinth)
+            {
+                var k = NormalizeDedupeKey(hit.Title, hit.Slug);
+                if (!string.IsNullOrEmpty(k))
+                    modrinthKeys.Add(k);
+            }
+        }
+
+        var result = new List<ModSearchHit>(incoming.Count);
+        foreach (var hit in incoming)
+        {
+            var key = NormalizeDedupeKey(hit.Title, hit.Slug);
+            if (!string.IsNullOrEmpty(key))
+            {
+                if (hit.Platform == ModPlatform.CurseForge && modrinthKeys.Contains(key))
+                    continue;
+                if (!seenKeys.Add(key))
+                    continue;
+            }
+            result.Add(hit);
+        }
+
+        return result;
+    }
+
+    private static string NormalizeDedupeKey(string? title, string? slug)
+    {
+        var source = !string.IsNullOrWhiteSpace(title) ? title : slug;
+        if (string.IsNullOrWhiteSpace(source))
+            return string.Empty;
+
+        var sb = new System.Text.StringBuilder(source.Length);
+        foreach (var ch in source)
+        {
+            if (char.IsLetterOrDigit(ch))
+                sb.Append(char.ToLowerInvariant(ch));
+        }
+        return sb.ToString();
     }
 }

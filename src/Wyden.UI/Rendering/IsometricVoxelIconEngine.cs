@@ -10,12 +10,6 @@ namespace Wyden.UI.Rendering;
 public sealed record IconBackgroundOption(string Id, string Label, string HexColor, SolidColorBrush Brush);
 public sealed record VoxelModelOption(string Id, string Label, McIconCategory Category, Bitmap Preview);
 
-/// <summary>
-/// Движок иконок сборок:
-/// - Аутентичные изометрические блоки (41 шт.) и пиксель-арт предметы (24 шт.) напрямую из локального Minecraft client.jar
-/// - Поддержка иконок из установленных модов Modrinth/CurseForge и пользовательских PNG/JPG/WEBP
-/// - Бесшовный fallback на встроенные ассеты, если ни один client.jar ещё не скачан
-/// </summary>
 public static class IsometricVoxelIconEngine
 {
     private static readonly ConcurrentDictionary<string, Bitmap> RawModelCache = new(StringComparer.OrdinalIgnoreCase);
@@ -60,10 +54,28 @@ public static class IsometricVoxelIconEngine
 
     public static void ClearRenderedCaches()
     {
+        var rawCopy = RawModelCache.Values.ToArray();
         RawModelCache.Clear();
-        ComposedCache.Clear();
         _cachedModels = null;
+        foreach (var bmp in rawCopy)
+        {
+            try { bmp.Dispose(); } catch { /* ignore */ }
+        }
+
+        // Note: do NOT dispose ComposedCache here because live InstanceCardViewModel items may still reference them until refreshed
+        ComposedCache.Clear();
         MinecraftClientIconRenderer.ResetJarDiscovery();
+    }
+
+    public static void TrimPickerCache()
+    {
+        _cachedModels = null;
+        var rawCopy = RawModelCache.Values.ToArray();
+        RawModelCache.Clear();
+        foreach (var bmp in rawCopy)
+        {
+            try { bmp.Dispose(); } catch { /* ignore */ }
+        }
     }
 
     public static IReadOnlyList<VoxelModelOption> Models
@@ -164,7 +176,7 @@ public static class IsometricVoxelIconEngine
             try
             {
                 using var stream = File.OpenRead(iconPath);
-                var bmp = Bitmap.DecodeToWidth(stream, 160);
+                var bmp = Bitmap.DecodeToWidth(stream, 96);
                 CustomFileCache[iconPath] = bmp;
                 return bmp;
             }
@@ -178,7 +190,7 @@ public static class IsometricVoxelIconEngine
         return GetComposedIcon(bgId, modelId);
     }
 
-    public static Bitmap GetComposedIcon(string bgId, string modelId, int size = 160)
+    public static Bitmap GetComposedIcon(string bgId, string modelId, int size = 96)
     {
         var cacheKey = $"{bgId}:{modelId}:{size}";
         if (ComposedCache.TryGetValue(cacheKey, out var existing))
@@ -223,7 +235,7 @@ public static class IsometricVoxelIconEngine
 
         var uri = new Uri($"avares://WyDen/Assets/Loaders/{fileName}");
         using var stream = AssetLoader.Open(uri);
-        var bmp = new Bitmap(stream);
+        var bmp = Bitmap.DecodeToWidth(stream, 64);
         LoaderEmblemCache[loader] = bmp;
         return bmp;
     }
@@ -236,7 +248,7 @@ public static class IsometricVoxelIconEngine
         var fileName = platform == ModPlatform.CurseForge ? "curseforge.png" : "modrinth.png";
         var uri = new Uri($"avares://WyDen/Assets/Platforms/{fileName}");
         using var stream = AssetLoader.Open(uri);
-        var bmp = new Bitmap(stream);
+        var bmp = Bitmap.DecodeToWidth(stream, 64);
         PlatformLogoCache[platform] = bmp;
         return bmp;
     }
@@ -247,17 +259,17 @@ public static class IsometricVoxelIconEngine
         if (RawModelCache.TryGetValue(normalized, out var cached))
             return cached;
 
-        // 1. Primary: authentic Minecraft 16x16 texture render from local client.jar
-        var mcRendered = MinecraftClientIconRenderer.TryRenderOrLoadCached(normalized, 160);
+        // Primary: Minecraft 16x16 texture render from local client.jar
+        var mcRendered = MinecraftClientIconRenderer.TryRenderOrLoadCached(normalized, 96);
         if (mcRendered is not null)
         {
             RawModelCache[normalized] = mcRendered;
             return mcRendered;
         }
 
-        // 2. Fallback before any Minecraft client.jar (or when an older local jar lacks 1.21+ textures like mace):
+        // Fallback before any Minecraft client.jar (or when an older local jar lacks 1.21+ textures like mace):
         // crisp 16x16 pixelated procedural block or item sprite
-        var procedural = MinecraftClientIconRenderer.RenderProceduralIcon(normalized, 160);
+        var procedural = MinecraftClientIconRenderer.RenderProceduralIcon(normalized, 96);
         RawModelCache[normalized] = procedural;
         return procedural;
     }

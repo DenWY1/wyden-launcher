@@ -5,10 +5,8 @@
              x:Class="Wyden.UI.Views.SettingsView"
              x:DataType="vm:SettingsViewModel">
 
-    <!-- Нативная 2-колоночная компоновка настроек: слева спокойное меню разделов, справа плоские строки с делителями -->
     <Grid ColumnDefinitions="224,*">
 
-        <!-- Левая колонка категорий -->
         <Border Grid.Column="0"
                 BorderBrush="{DynamicResource BorderDefault}"
                 BorderThickness="0,0,1,0"
@@ -58,7 +56,6 @@
                             CommandParameter="6"
                             Content="{DynamicResource Loc.Settings.TabAbout}" />
 
-                    <!-- Раздел появляется динамически при включении Режима разработчика -->
                     <Button Classes="settings-tab"
                             Classes.active="{Binding IsTabDeveloper}"
                             IsVisible="{Binding DeveloperModeEnabled}"
@@ -67,7 +64,6 @@
                             Content="{DynamicResource Loc.Settings.TabDeveloper}" />
                 </StackPanel>
 
-                <!-- Переключатель Режима разработчика и фирменная подпись Wyden внизу левого меню -->
                 <Border Grid.Row="1"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"
@@ -97,21 +93,21 @@
             </Grid>
         </Border>
 
-        <!-- Settings detail scroll pane -->
         <ScrollViewer Grid.Column="1"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
             <Border Padding="40,26,40,48" MaxWidth="840" HorizontalAlignment="Left">
                 <StackPanel>
 
-                <!-- Appearance -->
-                <StackPanel IsVisible="{Binding IsTabAppearance}">
+                <ContentControl IsVisible="{Binding IsTabAppearance}" Content="{Binding ActiveAppearanceTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.TabAppearance}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.AppearanceSubtitle}" />
                     </StackPanel>
 
-                    <!-- Тема -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="12">
                             <TextBlock Text="{DynamicResource Loc.Settings.ThemeLabel}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
@@ -168,7 +164,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Акцент -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
                             <TextBlock Grid.Column="0"
@@ -203,7 +198,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Главный экран -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <StackPanel Spacing="16">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -236,7 +230,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Язык -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
                             <TextBlock Grid.Column="0"
@@ -255,7 +248,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Размытие и анимации -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <StackPanel Spacing="14">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -275,10 +267,21 @@
                                            VerticalAlignment="Center" />
                                 <CheckBox Grid.Column="1" IsChecked="{Binding EnableAnimations}" VerticalAlignment="Center" />
                             </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.LowMemRenderTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.LowMemRenderDesc}" TextWrapping="Wrap" />
+                                    <TextBlock IsVisible="{Binding ShowSoftwareRenderRestartHint}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource AccentPrimary}"
+                                               Text="{DynamicResource Loc.Settings.RestartRequiredHint}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" IsChecked="{Binding LowMemorySoftwareRender}" VerticalAlignment="Center" />
+                            </Grid>
                         </StackPanel>
                     </Border>
 
-                    <!-- Компаньон (песец) и сезонные эффекты -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <StackPanel Spacing="16">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -306,15 +309,19 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
 
-                <!-- РАЗДЕЛ 1: ИГРА И JAVA -->
-                <StackPanel IsVisible="{Binding IsTabGame}">
+                <ContentControl IsVisible="{Binding IsTabGame}" Content="{Binding ActiveGameTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.TabGame}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.GameSubtitle}" />
                     </StackPanel>
 
-                    <!-- Память -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="10">
                             <Grid ColumnDefinitions="*,Auto">
@@ -325,19 +332,17 @@
                                 <TextBlock Grid.Column="1" Classes="mono" Text="{Binding DefaultRamDisplay}" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                             </Grid>
 
-                            <Slider Minimum="1024" Maximum="16384" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding DefaultRamMb}" />
-
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="2048" Content="2 GB" />
-                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="4096" Content="4 GB" />
-                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="6144" Content="6 GB" />
-                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="8192" Content="8 GB" />
-                                <Button Classes="chip" MinHeight="32" Padding="11,0" FontSize="13" Command="{Binding SetRamPresetCommand}" CommandParameter="12288" Content="12 GB" />
+                            <StackPanel Spacing="0">
+                                <Slider Minimum="1024" Maximum="{Binding MaxAllocatableRamMb}" TickFrequency="512" IsSnapToTickEnabled="True" Value="{Binding DefaultRamMb}" />
+                                <ctrl:RamTickRuler Margin="0,-6,0,0"
+                                                   Minimum="1024"
+                                                   Maximum="{Binding MaxAllocatableRamMb}"
+                                                   Value="{Binding DefaultRamMb, Mode=TwoWay}"
+                                                   UnitLabel="{DynamicResource Loc.Common.GbUnit}" />
                             </StackPanel>
                         </StackPanel>
                     </Border>
 
-                    <!-- Разрешение и поведение окна -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <StackPanel Spacing="16">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -386,7 +391,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Java и JVM -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,18">
                         <StackPanel Spacing="16">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -410,7 +414,6 @@
                                 </Grid>
                             </StackPanel>
 
-                            <!-- Список скачанных лаунчером и системных версий Java (автопоиск + Eclipse Temurin) -->
                             <Border Background="{DynamicResource BgSurface}"
                                     BorderBrush="{DynamicResource BorderDefault}"
                                     BorderThickness="1"
@@ -524,9 +527,14 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
 
-                <!-- РАЗДЕЛ 2: СИНХРОНИЗАЦИЯ НАСТРОЕК -->
-                <StackPanel IsVisible="{Binding IsTabSync}">
+                <ContentControl IsVisible="{Binding IsTabSync}" Content="{Binding ActiveSyncTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.SyncTitle}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.SyncSubtitle}" TextWrapping="Wrap" />
@@ -591,15 +599,19 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
 
-                <!-- РАЗДЕЛ 3: СЕТЬ, ПРОКСИ И ХРАНИЛИЩЕ -->
-                <StackPanel IsVisible="{Binding IsTabNetwork}">
+                <ContentControl IsVisible="{Binding IsTabNetwork}" Content="{Binding ActiveNetworkTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.TabNetwork}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.NetworkSubtitle}" />
                     </StackPanel>
 
-                    <!-- Корневой путь -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="12">
                             <StackPanel Spacing="2">
@@ -626,7 +638,88 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Прокси и загрузки -->
+                    <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.StorageTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
+                                    <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Settings.StorageDesc}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        MinHeight="34"
+                                        Padding="14,0"
+                                        FontSize="13"
+                                        VerticalAlignment="Center"
+                                        IsEnabled="{Binding !IsScanningStorage}"
+                                        Command="{Binding RefreshStorageUsageCommand}"
+                                        Content="{DynamicResource Loc.Settings.StorageRefreshBtn}" />
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+                                <Border Grid.Row="0" Grid.Column="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.StorageRowInstances}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StorageInstancesText}" Classes="mono" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Row="0" Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.StorageRowAssets}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StorageAssetsText}" Classes="mono" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.StorageRowJava}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StorageJavaText}" Classes="mono" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Row="1" Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.StorageRowPool}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StoragePoolText}" Classes="mono" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Row="2" Grid.Column="0" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.StorageRowBackups}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StorageBackupsText}" Classes="mono" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                                <Border Grid.Row="2" Grid.Column="1" Background="{DynamicResource BgSurface}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                        <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Settings.StorageRowCache}" Classes="secondary" FontSize="13" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StorageCacheText}" Classes="mono" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBlock Text="{DynamicResource Loc.Settings.StorageTotalLabel}" Classes="secondary" FontSize="13.5" VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding StorageTotalText}" Classes="mono" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <Button Grid.Column="1"
+                                        MinHeight="36"
+                                        Padding="16,0"
+                                        IsEnabled="{Binding !IsCleaningCache}"
+                                        Command="{Binding CleanUnusedCacheCommand}"
+                                        Content="{DynamicResource Loc.Settings.StorageCleanBtn}" />
+                            </Grid>
+
+                            <TextBlock Text="{DynamicResource Loc.Settings.StorageCleanHint}"
+                                       Classes="secondary"
+                                       FontSize="12.5"
+                                       TextWrapping="Wrap" />
+
+                            <TextBlock Text="{Binding StorageStatusMessage}"
+                                       IsVisible="{Binding StorageStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Foreground="{DynamicResource StatusSuccess}"
+                                       FontSize="13"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="16">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -694,9 +787,14 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
 
-                <!-- РАЗДЕЛ 4: ИНТЕГРАЦИИ И ИИ -->
-                <StackPanel IsVisible="{Binding IsTabIntegrations}">
+                <ContentControl IsVisible="{Binding IsTabIntegrations}" Content="{Binding ActiveIntegrationsTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.TabIntegrations}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.IntegrationsSubtitle}" />
@@ -749,7 +847,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Discord Rich Presence -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="14">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -839,9 +936,14 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
 
-                <!-- РАЗДЕЛ 5: ДЛЯ РАЗРАБОТЧИКОВ -->
-                <StackPanel IsVisible="{Binding IsTabDeveloper}">
+                <ContentControl IsVisible="{Binding IsTabDeveloper}" Content="{Binding ActiveDeveloperTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.TabDeveloper}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.DevSubtitle}" />
@@ -905,15 +1007,19 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
 
-                <!-- РАЗДЕЛ 6: О ПРОГРАММЕ, ОБНОВЛЕНИЯ И ДИАГНОСТИКА -->
-                <StackPanel IsVisible="{Binding IsTabAbout}">
+                <ContentControl IsVisible="{Binding IsTabAbout}" Content="{Binding ActiveAboutTab}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:SettingsViewModel">
+                <StackPanel>
                     <StackPanel Spacing="4" Margin="0,0,0,14">
                         <TextBlock Text="{DynamicResource Loc.Settings.TabAbout}" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
                         <TextBlock Classes="secondary" Text="{DynamicResource Loc.Settings.AboutSubtitle}" />
                     </StackPanel>
 
-                    <!-- Версия и обновления -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="14">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
@@ -971,7 +1077,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Логи и диагностика для баг-репортов -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="12">
                             <StackPanel Spacing="2">
@@ -1009,7 +1114,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Лицензия -->
                     <Border BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="0,20">
                         <StackPanel Spacing="6">
                             <TextBlock Text="{DynamicResource Loc.Settings.LicenseTitle}" FontSize="15" FontWeight="Medium" Foreground="{DynamicResource TextPrimary}" />
@@ -1017,6 +1121,9 @@
                         </StackPanel>
                     </Border>
                 </StackPanel>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
                 </StackPanel>
             </Border>
         </ScrollViewer>

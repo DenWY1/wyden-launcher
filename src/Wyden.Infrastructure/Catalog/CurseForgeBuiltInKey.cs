@@ -3,12 +3,6 @@ using System.Text;
 
 namespace Wyden.Infrastructure.Catalog;
 
-/// <summary>
-/// Resolves the optional build-time injected CurseForge Core API key.
-/// Source control never stores any API key; local/CI builds inject it via
-/// git-ignored Directory.Build.secrets.props or WYDEN_CURSEFORGE_API_KEY,
-/// generating masked byte arrays in obj/CurseForgeBuiltInKey.g.cs at compile time.
-/// </summary>
 internal static partial class CurseForgeBuiltInKey
 {
     public static string Value => Decode();

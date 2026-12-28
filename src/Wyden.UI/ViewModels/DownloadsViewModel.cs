@@ -101,14 +101,10 @@ public sealed class JavaRuntimeRowViewModel
     public string MajorBadge => $"Java {Model.MajorVersion}";
     public string Title => $"{Model.Vendor} {Model.FullVersion}";
     public string ExecutablePath => Model.ExecutablePath;
-    public string SourceBadge => Model.Source == JavaSource.ManagedAdoptium ? "Wyden (Temurin)" : "System";
+    public string SourceBadge => Model.Source == JavaSource.ManagedAdoptium ? "Wyden (OpenJDK)" : "System";
     public bool IsManaged => Model.Source == JavaSource.ManagedAdoptium;
 }
 
-/// <summary>
-/// Экран «Загрузки, Java и живая консоль»:
-/// батчевая отрисовка логов stdout/stderr (раз в 100 мс), прогресс загрузок и список Java Runtime.
-/// </summary>
 public sealed partial class DownloadsViewModel : ViewModelBase
 {
     private const int MaxUiLogLines = 2500;
@@ -309,11 +305,11 @@ public sealed partial class DownloadsViewModel : ViewModelBase
             return;
 
         IsInstallingJava = true;
-        JavaStatusMessage = $"Eclipse Temurin Java {major}: ...";
+        JavaStatusMessage = $"Java {major}: ...";
         try
         {
             var progress = new Progress<double>(p =>
-                Dispatcher.UIThread.Post(() => JavaStatusMessage = $"Eclipse Temurin Java {major}: {p:0}%"));
+                Dispatcher.UIThread.Post(() => JavaStatusMessage = $"Java {major}: {p:0}%"));
             var rt = await _javaManager.EnsureJavaMajorVersionAsync(major, progress);
             JavaStatusMessage = $"Java {rt.MajorVersion} ({rt.FullVersion}) — OK";
             await RefreshJavaRuntimesAsync();

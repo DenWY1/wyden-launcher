@@ -7,11 +7,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Catalog;
 
-/// <summary>
-/// Evaluates mod dependency ranges for Fabric (fabric.mod.json SemVer), Forge (META-INF/mods.toml Maven ranges),
-/// and NeoForge (META-INF/neoforge.mods.toml Maven ranges + incompatible edges), including embedded Jar-in-Jar
-/// libraries, so instance upgrades, mod updates, and catalog installs produce a launchable, conflict-free mod set.
-/// </summary>
 public static class ModUpgradeConflictResolver
 {
     private static readonly Regex TomlKeyValueRegex = new(@"^\s*([A-Za-z0-9_.-]+)\s*=\s*(.+?)\s*$", RegexOptions.Compiled);
@@ -45,9 +40,6 @@ public static class ModUpgradeConflictResolver
         IReadOnlyList<string> Predicates,
         string ActualVersion);
 
-    /// <summary>
-    /// Orders candidate versions so stable releases are preferred over betas/alphas, newest first within each tier.
-    /// </summary>
     public static List<ModVersionFile> OrderCandidatesForUpgrade(IEnumerable<ModVersionFile> candidates) =>
         candidates
             .OrderBy(v => GetChannelPriority(v.VersionType))
@@ -62,10 +54,6 @@ public static class ModUpgradeConflictResolver
         _ => 0
     };
 
-    /// <summary>
-    /// Returns structural importance weight for deciding which mod to preserve when an unresolvable conflict forces auto-disable.
-    /// Core libraries and primary rendering engines are preserved ahead of auxiliary add-ons.
-    /// </summary>
     public static int GetModKeepPriority(string? modId) => (modId ?? string.Empty).ToLowerInvariant() switch
     {
         "fabric-api" or "fabric" or "quilted_fabric_api" or "kotlinforforge" => 100,
@@ -76,11 +64,6 @@ public static class ModUpgradeConflictResolver
         _ => 50
     };
 
-    /// <summary>
-    /// Resolves Modrinth/CurseForge version_id pins and Incompatible edges across all mods being upgraded.
-    /// Guarantees that if Mod A (e.g. Iris Shaders) pins a specific VersionId of Mod B (e.g. Sodium),
-    /// or if Mod B marks Mod C (e.g. Indium) as Incompatible, the resulting selection is mutually consistent.
-    /// </summary>
     public static Dictionary<string, ResolvedModSelection> ResolveMetadataConstraints(
         IReadOnlyDictionary<string, IReadOnlyList<ModVersionFile>> candidatesByKey,
         IReadOnlyDictionary<string, string> displayNameByKey,
@@ -105,7 +88,7 @@ public static class ModUpgradeConflictResolver
                 keyByProj[$"{first.Platform}:{first.ProjectId}"] = key;
         }
 
-        // Fixed-point constraint relaxation (up to 16 passes — converges in 1–3 passes in practice)
+        // Fixed-point constraint relaxation (max 16 passes)
         for (var pass = 0; pass < 16; pass++)
         {
             var changed = false;
@@ -243,10 +226,6 @@ public static class ModUpgradeConflictResolver
         return result;
     }
 
-    /// <summary>
-    /// Validates a full set of active Fabric, Forge, or NeoForge mods against target Minecraft version, loader version,
-    /// inter-mod depends, breaks/incompatible edges, provides aliases, and embedded Jar-in-Jar libraries.
-    /// </summary>
     public static List<FabricConstraintViolation> ValidateFabricModSet(
         IReadOnlyList<FabricJarConstraints?> mods,
         string targetMinecraftVersion,
@@ -292,7 +271,7 @@ public static class ModUpgradeConflictResolver
             if (mod is null)
                 continue;
 
-            // 1. Validate depends
+            // Validate depends
             foreach (var (reqId, preds) in mod.Depends)
             {
                 if (reqId.Equals("java", StringComparison.OrdinalIgnoreCase) ||
@@ -324,8 +303,14 @@ public static class ModUpgradeConflictResolver
 
                 if (isLoaderConstraint)
                 {
-                    if (!string.IsNullOrWhiteSpace(targetLoaderVersion) &&
-                        !SatisfiesFabricVersionPredicate(targetLoaderVersion, preds))
+                    var isConcreteLoaderVer = !string.IsNullOrWhiteSpace(targetLoaderVersion) &&
+                                              !targetLoaderVersion.Equals("latest", StringComparison.OrdinalIgnoreCase) &&
+                                              !targetLoaderVersion.Equals("stable", StringComparison.OrdinalIgnoreCase) &&
+                                              !targetLoaderVersion.Equals("recommended", StringComparison.OrdinalIgnoreCase) &&
+                                              targetLoaderVersion.Any(char.IsDigit);
+
+                    if (isConcreteLoaderVer &&
+                        !SatisfiesFabricVersionPredicate(targetLoaderVersion!, preds))
                     {
                         violations.Add(new FabricConstraintViolation(
                             FabricViolationKind.LoaderVersionMismatch,
@@ -333,7 +318,7 @@ public static class ModUpgradeConflictResolver
                             -1,
                             reqId,
                             preds,
-                            targetLoaderVersion));
+                            targetLoaderVersion!));
                     }
                     continue;
                 }
@@ -348,7 +333,8 @@ public static class ModUpgradeConflictResolver
 
                 if (providedIndex.TryGetValue(reqId, out var found) && found.OwnerIndex != i)
                 {
-                    if (!SatisfiesFabricVersionPredicate(found.Version, preds))
+                    if (!string.IsNullOrWhiteSpace(found.Version) &&
+                        !SatisfiesFabricVersionPredicate(found.Version, preds))
                     {
                         violations.Add(new FabricConstraintViolation(
                             FabricViolationKind.ModDependencyVersionMismatch,
@@ -361,7 +347,7 @@ public static class ModUpgradeConflictResolver
                 }
             }
 
-            // 2. Validate breaks & conflicts / NeoForge incompatible
+            // Validate breaks & conflicts / NeoForge incompatible
             foreach (var (brokenId, breakPreds) in mod.Breaks)
             {
                 if (brokenId.Equals("minecraft", StringComparison.OrdinalIgnoreCase) ||
@@ -374,7 +360,9 @@ public static class ModUpgradeConflictResolver
 
                 if (providedIndex.TryGetValue(brokenId, out var found) && found.OwnerIndex != i)
                 {
-                    if (SatisfiesFabricVersionPredicate(found.Version, breakPreds))
+                    var matchesBreak = breakPreds.Any(p => string.Equals(p.Trim(), "*", StringComparison.Ordinal)) ||
+                                       (!string.IsNullOrWhiteSpace(found.Version) && SatisfiesFabricVersionPredicate(found.Version, breakPreds));
+                    if (matchesBreak)
                     {
                         violations.Add(new FabricConstraintViolation(
                             FabricViolationKind.ModBreaksConflict,
@@ -391,10 +379,6 @@ public static class ModUpgradeConflictResolver
         return violations;
     }
 
-    /// <summary>
-    /// Reads mod constraints for the given loader: Fabric (fabric.mod.json), Quilt (quilt.mod.json with Fabric fallback),
-    /// NeoForge (META-INF/neoforge.mods.toml), or Forge (META-INF/mods.toml).
-    /// </summary>
     public static FabricJarConstraints? TryReadModJarConstraints(string jarPath, ModLoaderType loaderType)
     {
         if (loaderType == ModLoaderType.Fabric)
@@ -406,10 +390,6 @@ public static class ModUpgradeConflictResolver
         return null;
     }
 
-    /// <summary>
-    /// Reads quilt.mod.json (schema v1) from a local mod .jar, falling back to fabric.mod.json
-    /// because Quilt Loader natively runs Fabric mods via QSL / Quilted Fabric API.
-    /// </summary>
     public static FabricJarConstraints? TryReadQuiltJarConstraints(string jarPath)
     {
         if (string.IsNullOrWhiteSpace(jarPath) || !File.Exists(jarPath))
@@ -586,10 +566,6 @@ public static class ModUpgradeConflictResolver
         return map;
     }
 
-    /// <summary>
-    /// Reads META-INF/neoforge.mods.toml or META-INF/mods.toml (including META-INF/jarjar/metadata.json embedded libs
-    /// and MANIFEST.MF Implementation-Version substitution for ${file.jarVersion}).
-    /// </summary>
     public static FabricJarConstraints? TryReadForgeOrNeoForgeJarConstraints(string jarPath, bool preferNeoForge = true)
     {
         if (string.IsNullOrWhiteSpace(jarPath) || !File.Exists(jarPath))
@@ -646,7 +622,7 @@ public static class ModUpgradeConflictResolver
         {
             if (!string.IsNullOrWhiteSpace(curModId))
             {
-                var v = string.IsNullOrWhiteSpace(curModVer) ? "0.0.0" : curModVer;
+                var v = string.IsNullOrWhiteSpace(curModVer) ? string.Empty : curModVer;
                 modEntries.Add((curModId.Trim(), v.Trim()));
             }
             curModId = null;
@@ -700,20 +676,23 @@ public static class ModUpgradeConflictResolver
             if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#'))
                 continue;
 
-            if ((line.StartsWith("[[") && line.EndsWith("]]")) || (line.StartsWith('[') && line.EndsWith(']')))
+            var clean = StripTomlComment(line).Trim();
+            if (string.IsNullOrWhiteSpace(clean))
+                continue;
+
+            if ((clean.StartsWith("[[") && clean.EndsWith("]]")) || (clean.StartsWith('[') && clean.EndsWith(']')))
             {
                 if (currentSection.Equals("mods", StringComparison.OrdinalIgnoreCase))
                     FlushMod();
                 else if (currentSection.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
                     FlushDependency();
 
-                currentSection = line.StartsWith("[[")
-                    ? line[2..^2].Trim().Trim('"', '\'')
-                    : line[1..^1].Trim().Trim('"', '\'');
+                currentSection = clean.StartsWith("[[")
+                    ? clean[2..^2].Trim().Trim('"', '\'')
+                    : clean[1..^1].Trim().Trim('"', '\'');
                 continue;
             }
 
-            var clean = StripTomlComment(line);
             var m = TomlKeyValueRegex.Match(clean);
             if (!m.Success) continue;
 
@@ -738,7 +717,7 @@ public static class ModUpgradeConflictResolver
                 if (key.Equals("modId", StringComparison.OrdinalIgnoreCase))
                     curModId = val;
                 else if (key.Equals("version", StringComparison.OrdinalIgnoreCase))
-                    curModVer = val.Contains("${file.jarVersion}", StringComparison.OrdinalIgnoreCase) ? (manifestVersion ?? "0.0.0") : val;
+                    curModVer = val.Contains("${file.jarVersion}", StringComparison.OrdinalIgnoreCase) ? (manifestVersion ?? string.Empty) : val;
             }
             else if (currentSection.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
             {
@@ -862,9 +841,6 @@ public static class ModUpgradeConflictResolver
         return val;
     }
 
-    /// <summary>
-    /// Reads fabric.mod.json from a local mod .jar (including provides aliases, conflicts, and embedded META-INF/jars/*.jar).
-    /// </summary>
     public static FabricJarConstraints? TryReadFabricJarConstraints(string jarPath)
     {
         if (string.IsNullOrWhiteSpace(jarPath) || !File.Exists(jarPath))
@@ -1018,11 +994,6 @@ public static class ModUpgradeConflictResolver
         return map;
     }
 
-    /// <summary>
-    /// Evaluates Fabric Loader SemVer constraint predicates (OR across list items, AND across space-separated terms).
-    /// Supports *, x-ranges (0.6.x, 26.4.x), ^, ~, >=, <=, >, <, =, trailing '-' pre-release wildcards (>=0.9.3-, ~26.4-),
-    /// exact versions, and +mc build metadata stripping.
-    /// </summary>
     public static bool SatisfiesFabricVersionPredicate(string actualVersion, IReadOnlyList<string> orPredicates)
     {
         if (orPredicates.Count == 0)
@@ -1045,10 +1016,6 @@ public static class ModUpgradeConflictResolver
         return false;
     }
 
-    /// <summary>
-    /// Evaluates Maven / Forge / NeoForge version ranges (e.g. "[1.20.1,1.21)", "[47,)", "[1.21.1]",
-    /// "(0.3.0,0.4.0]", or comma-separated unions "[1.20.1,1.20.4],[1.21,)").
-    /// </summary>
     public static bool SatisfiesMavenVersionRange(string actualVersion, string mavenRange)
     {
         var trimmed = mavenRange.Trim();
@@ -1092,7 +1059,17 @@ public static class ModUpgradeConflictResolver
         if (string.IsNullOrEmpty(trimmed) || trimmed == "*")
             return true;
 
-        var terms = trimmed.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
+        // Support "||" OR expressions inside predicate strings (e.g. "1.21 || 1.21.1")
+        if (trimmed.Contains("||", StringComparison.Ordinal))
+        {
+            var branches = trimmed.Split("||", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return branches.Any(b => SatisfiesAndClause(actual, b));
+        }
+
+        // Normalize spaces between comparator operator and version (e.g. ">= 1.21" -> ">=1.21")
+        var normalized = Regex.Replace(trimmed, @"(>=|<=|>|<|=|\^|~)\s+", "$1");
+
+        var terms = normalized.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries);
         foreach (var rawTerm in terms)
         {
             if (!SatisfiesSingleTerm(actual, rawTerm.Trim()))
@@ -1160,9 +1137,6 @@ public static class ModUpgradeConflictResolver
         return CompareFabricSemVer(actual, term) == 0;
     }
 
-    /// <summary>
-    /// Compares two Fabric SemVer strings, honoring Fabric's trailing '-' syntax (e.g. "0.9.3-" &lt; "0.9.3-alpha.1" &lt; "0.9.3").
-    /// </summary>
     public static int CompareFabricSemVer(string left, string right)
     {
         var l = StripBuildMetadata(left);

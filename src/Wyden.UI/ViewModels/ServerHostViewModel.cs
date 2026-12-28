@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
@@ -6,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wyden.Core.Helpers;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
 using Wyden.UI.Controls;
@@ -264,13 +266,14 @@ public sealed partial class LocalHostedServerViewModel : ViewModelBase
     [ObservableProperty] private int _ramMb;
     [ObservableProperty] private int _port;
     [ObservableProperty] private bool _isOnline;
+    [ObservableProperty] private bool _isReady;
     [ObservableProperty] private string _cpuUsageText = "0.0%";
     [ObservableProperty] private string _ramUsedText = "0 МБ";
     [ObservableProperty] private string _diskUsedText = "0 МБ";
     [ObservableProperty] private string _jvmArgs;
     [ObservableProperty] private string _javaProfile;
 
-    // server.properties visual model (comprehensive & version-aware)
+    // server.properties visual model (version-aware)
     [ObservableProperty] private string _motd;
     [ObservableProperty] private int _maxPlayers = 20;
     [ObservableProperty] private int _gamemodeIndex; // 0=Survival, 1=Creative, 2=Adventure, 3=Spectator
@@ -401,10 +404,10 @@ public sealed partial class LocalHostedServerViewModel : ViewModelBase
 
     public void SyncBackToConfig()
     {
-        Config.Name = Name.Trim();
+        Config.Name = string.IsNullOrWhiteSpace(Name) ? Config.Name : Name.Trim();
         Config.Core = DisplayToCore(Core);
-        Config.MinecraftVersion = MinecraftVersion.Trim();
-        Config.RamMb = Math.Clamp(RamMb, 1024, 32768);
+        Config.MinecraftVersion = string.IsNullOrWhiteSpace(MinecraftVersion) ? Config.MinecraftVersion : MinecraftVersion.Trim();
+        Config.RamMb = SystemMemoryHelper.ClampRamMb(RamMb);
         Config.Port = Math.Clamp(Port, 1024, 65535);
         Config.JvmArgs = JvmArgs;
         Config.JavaProfile = DisplayToProfileKey(JavaProfile);
@@ -517,13 +520,21 @@ public sealed partial class LocalHostedServerViewModel : ViewModelBase
             _ => modernLevelType ? "minecraft:normal" : "DEFAULT"
         };
 
+        var modernTextEnum = IsMcAtLeast("1.14");
+        var gamemodeVal = modernTextEnum
+            ? GamemodeIndex switch { 1 => "creative", 2 => "adventure", 3 => "spectator", _ => "survival" }
+            : GamemodeIndex switch { 1 => "1", 2 => "2", 3 => "3", _ => "0" };
+        var difficultyVal = modernTextEnum
+            ? DifficultyIndex switch { 0 => "peaceful", 1 => "easy", 3 => "hard", _ => "normal" }
+            : DifficultyIndex switch { 0 => "0", 1 => "1", 3 => "3", _ => "2" };
+
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["motd"] = Motd,
             ["server-port"] = Math.Clamp(Port, 1024, 65535).ToString(),
             ["max-players"] = Math.Clamp(MaxPlayers, 1, 1000).ToString(),
-            ["gamemode"] = GamemodeIndex switch { 1 => "creative", 2 => "adventure", 3 => "spectator", _ => "survival" },
-            ["difficulty"] = DifficultyIndex switch { 0 => "peaceful", 1 => "easy", 3 => "hard", _ => "normal" },
+            ["gamemode"] = gamemodeVal,
+            ["difficulty"] = difficultyVal,
             ["hardcore"] = Hardcore ? "true" : "false",
             ["force-gamemode"] = ForceGamemode ? "true" : "false",
 
@@ -631,13 +642,13 @@ public sealed partial class LocalHostedServerViewModel : ViewModelBase
 
     public static string ProfileKeyToDisplay(string key) => key switch
     {
-        "25" => "Java 25 (Temurin)",
-        "21" => "Java 21 (Temurin)",
-        "17" => "Java 17 (Temurin)",
-        "16" => "Java 16 (Temurin)",
-        "11" => "Java 11 (Temurin)",
-        "8" => "Java 8 (Temurin)",
-        _ => "Авто (Eclipse Temurin)"
+        "25" => "Java 25 (OpenJDK)",
+        "21" => "Java 21 (OpenJDK)",
+        "17" => "Java 17 (OpenJDK)",
+        "16" => "Java 16 (OpenJDK)",
+        "11" => "Java 11 (OpenJDK)",
+        "8" => "Java 8 (OpenJDK)",
+        _ => "Авто (OpenJDK)"
     };
 
     public static string DisplayToProfileKey(string display)
@@ -662,29 +673,41 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     private readonly IMinecraftVersionCatalog _versionCatalog;
     private readonly IContentCatalogService _catalogService;
     private readonly IPlatformDialogService _dialogService;
+    private readonly IServerRepository? _serverRepository;
+    private readonly Func<Task>? _onSavedServersChanged;
     private readonly DispatcherTimer _metricsTimer;
+    private readonly DispatcherTimer _consoleFlushTimer;
+    private readonly ConcurrentQueue<LocalServerLogEventArgs> _pendingConsoleLogs = new();
     private CancellationTokenSource? _createVersionsCts;
     private CancellationTokenSource? _editVersionsCts;
     private CancellationTokenSource? _serverCatalogCts;
     private LocalHostedServerViewModel? _subscribedServer;
+    private bool _suppressEditCoreSync;
+    private bool _serverCatalogTrimmed;
 
     public ServerHostViewModel(
         ILocalServerHostService hostService,
         IMinecraftVersionCatalog versionCatalog,
         IContentCatalogService catalogService,
-        IPlatformDialogService dialogService)
+        IPlatformDialogService dialogService,
+        IServerRepository? serverRepository = null,
+        Func<Task>? onSavedServersChanged = null)
     {
         _hostService = hostService;
         _versionCatalog = versionCatalog;
         _catalogService = catalogService;
         _dialogService = dialogService;
+        _serverRepository = serverRepository;
+        _onSavedServersChanged = onSavedServersChanged;
 
         _hostService.LogReceived += OnServerLogReceived;
         _hostService.StateChanged += OnServerStateChanged;
 
         _metricsTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _metricsTimer.Tick += (_, _) => RefreshLiveMetrics();
-        _metricsTimer.Start();
+
+        _consoleFlushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        _consoleFlushTimer.Tick += (_, _) => FlushPendingConsoleLogs();
     }
 
     public IReadOnlyList<string> AvailableServerCores { get; } =
@@ -711,13 +734,13 @@ public sealed partial class ServerHostViewModel : ViewModelBase
 
     public IReadOnlyList<string> AvailableJavaProfiles { get; } =
     [
-        "Авто (Eclipse Temurin)",
-        "Java 25 (Temurin)",
-        "Java 21 (Temurin)",
-        "Java 17 (Temurin)",
-        "Java 16 (Temurin)",
-        "Java 11 (Temurin)",
-        "Java 8 (Temurin)"
+        "Авто (OpenJDK)",
+        "Java 25 (OpenJDK)",
+        "Java 21 (OpenJDK)",
+        "Java 17 (OpenJDK)",
+        "Java 16 (OpenJDK)",
+        "Java 11 (OpenJDK)",
+        "Java 8 (OpenJDK)"
     ];
 
     public ObservableCollection<LocalHostedServerViewModel> LocalServers { get; } = [];
@@ -745,8 +768,20 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     [ObservableProperty] private int _serverCatalogTotalHits;
     private bool _suppressContentTypeSync;
 
+    // Staged core/version selection on Tab 5 (only applied on Apply click)
+    [ObservableProperty] private string _editTargetCore = "Paper";
+    [ObservableProperty] private string _editTargetMinecraftVersion = string.Empty;
+
+    partial void OnEditTargetCoreChanged(string value)
+    {
+        if (_suppressEditCoreSync || string.IsNullOrWhiteSpace(value))
+            return;
+        _ = LoadEditVersionsForCoreAsync(value, EditTargetMinecraftVersion);
+    }
+
     // Core-switch & startup conflict resolution modal
-    [ObservableProperty] private bool _isCoreSwitchModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveCoreSwitchModal))] private bool _isCoreSwitchModalOpen;
+    public ServerHostViewModel? ActiveCoreSwitchModal => IsCoreSwitchModalOpen ? this : null;
     [ObservableProperty] private bool _isCoreSwitchFixOnlyMode;
     [ObservableProperty] private string _coreSwitchModalHeader = string.Empty;
     [ObservableProperty] private string _coreSwitchTransitionSummary = string.Empty;
@@ -951,7 +986,8 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     }
 
     // File Input modal (Create Folder / Create File / Rename / Move)
-    [ObservableProperty] private bool _isFileInputModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveFileInputModal))] private bool _isFileInputModalOpen;
+    public ServerHostViewModel? ActiveFileInputModal => IsFileInputModalOpen ? this : null;
     [ObservableProperty] private string _fileInputModalTitle = string.Empty;
     [ObservableProperty] private string _fileInputModalLabel = string.Empty;
     [ObservableProperty] private string _fileInputModalPlaceholder = string.Empty;
@@ -960,11 +996,13 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     [ObservableProperty] private string? _fileInputModalError;
 
     // Delete Files confirmation modal
-    [ObservableProperty] private bool _isDeleteFilesConfirmOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveDeleteFilesConfirmModal))] private bool _isDeleteFilesConfirmOpen;
+    public ServerHostViewModel? ActiveDeleteFilesConfirmModal => IsDeleteFilesConfirmOpen ? this : null;
     [ObservableProperty] private string _deleteFilesSummary = string.Empty;
 
     // Delete Server confirmation modal
-    [ObservableProperty] private bool _isDeleteServerConfirmOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveDeleteServerConfirmModal))] private bool _isDeleteServerConfirmOpen;
+    public ServerHostViewModel? ActiveDeleteServerConfirmModal => IsDeleteServerConfirmOpen ? this : null;
     [ObservableProperty] private bool _deleteServerFilesFromDisk = true;
 
     public string DeleteServerConfirmName => SelectedServer?.Name ?? string.Empty;
@@ -1018,13 +1056,16 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     }
 
     // Create Local Server Modal
-    [ObservableProperty] private bool _isCreateStubModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveCreateStubModal))] private bool _isCreateStubModalOpen;
+    public ServerHostViewModel? ActiveCreateStubModal => IsCreateStubModalOpen ? this : null;
     [ObservableProperty] private string _draftServerName = string.Empty;
     [ObservableProperty] private string _selectedServerCore = "Vanilla Server";
     [ObservableProperty] private string _selectedVersion = string.Empty;
     [ObservableProperty] private bool _isLoadingCreateVersions;
     [ObservableProperty] private bool _isLoadingEditVersions;
-    [ObservableProperty] private int _draftRamMb = 4096;
+    public int MaxAllocatableRamMb => SystemMemoryHelper.MaxAllocatableRamMb;
+
+    [ObservableProperty] private int _draftRamMb = SystemMemoryHelper.RecommendedDefaultRamMb;
     [ObservableProperty] private string _draftPortText = "25565";
     [ObservableProperty] private bool _draftAcceptEula = true;
     [ObservableProperty] private string? _createModalStatus;
@@ -1046,6 +1087,8 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     public bool HasLocalServers => LocalServers.Count > 0;
     public bool HasSelectedServer => SelectedServer is not null;
     public bool IsSelectedOnline => SelectedServer?.IsOnline == true;
+    public bool IsSelectedReady => SelectedServer is { IsOnline: true, IsReady: true };
+    public bool IsSelectedStarting => SelectedServer is { IsOnline: true, IsReady: false };
     public bool IsSelectedOffline => SelectedServer is null || !SelectedServer.IsOnline;
     public bool CanStartSelected => SelectedServer is { IsOnline: false } && !IsBusy;
     public bool CanRestartOrStopSelected => SelectedServer is { IsOnline: true } && !IsBusy;
@@ -1133,6 +1176,17 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         OnPropertyChanged(nameof(ServerContentCoreHint));
         if (value is not null)
         {
+            _suppressEditCoreSync = true;
+            try
+            {
+                EditTargetCore = value.Core;
+                EditTargetMinecraftVersion = value.MinecraftVersion;
+            }
+            finally
+            {
+                _suppressEditCoreSync = false;
+            }
+
             _ = RefreshSelectedServerDataAsync();
             _ = LoadEditVersionsForCoreAsync(value.Core, value.MinecraftVersion);
             if (IsNavPlugins && IsServerContentCatalog)
@@ -1140,6 +1194,8 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         }
         else
         {
+            _serverCatalogCts?.Cancel();
+            DisposeServerCatalogIcons();
             EditCoreAvailableVersions.Clear();
             ServerFiles.Clear();
             FilteredServerFiles.Clear();
@@ -1154,7 +1210,6 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         {
             if (e.PropertyName == nameof(LocalHostedServerViewModel.Core))
             {
-                _ = LoadEditVersionsForCoreAsync(srv.Core, srv.MinecraftVersion);
                 EnsureValidServerContentTypeForSelectedCore();
                 OnPropertyChanged(nameof(ServerContentCoreHint));
                 if (IsNavPlugins && IsServerContentCatalog)
@@ -1198,6 +1253,11 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasLocalServers));
         NotifyServerStateProperties();
         RefreshLiveMetrics();
+        if (_serverCatalogTrimmed && IsNavPlugins && IsServerContentCatalog && SelectedServer is not null)
+        {
+            _serverCatalogTrimmed = false;
+            _ = SearchServerCatalogAsync(resetPage: true);
+        }
     }
 
     public Task StopAllServersAsync() => _hostService.StopAllServersAsync();
@@ -1258,22 +1318,24 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             Dispatcher.UIThread.Post(() =>
             {
                 if (cts.IsCancellationRequested) return;
-                var preferred = SelectedServer is not null && string.Equals(SelectedServer.Core, coreLabel, StringComparison.Ordinal)
-                    ? (!string.IsNullOrWhiteSpace(SelectedServer.MinecraftVersion) ? SelectedServer.MinecraftVersion : currentVersion)
+                var preferred = string.Equals(EditTargetCore, coreLabel, StringComparison.Ordinal)
+                    ? (!string.IsNullOrWhiteSpace(EditTargetMinecraftVersion) ? EditTargetMinecraftVersion : currentVersion)
                     : currentVersion;
 
                 EditCoreAvailableVersions.Clear();
                 foreach (var v in versions)
                     EditCoreAvailableVersions.Add(v);
 
-                if (SelectedServer is not null && string.Equals(SelectedServer.Core, coreLabel, StringComparison.Ordinal))
+                if (string.Equals(EditTargetCore, coreLabel, StringComparison.Ordinal))
                 {
                     if (!string.IsNullOrWhiteSpace(preferred) && EditCoreAvailableVersions.Contains(preferred))
-                        SelectedServer.MinecraftVersion = preferred;
-                    else if (!string.IsNullOrWhiteSpace(SelectedServer.Config.MinecraftVersion) && EditCoreAvailableVersions.Contains(SelectedServer.Config.MinecraftVersion))
-                        SelectedServer.MinecraftVersion = SelectedServer.Config.MinecraftVersion;
+                        EditTargetMinecraftVersion = preferred;
+                    else if (SelectedServer is not null &&
+                             !string.IsNullOrWhiteSpace(SelectedServer.Config.MinecraftVersion) &&
+                             EditCoreAvailableVersions.Contains(SelectedServer.Config.MinecraftVersion))
+                        EditTargetMinecraftVersion = SelectedServer.Config.MinecraftVersion;
                     else if (EditCoreAvailableVersions.Count > 0)
-                        SelectedServer.MinecraftVersion = EditCoreAvailableVersions[0];
+                        EditTargetMinecraftVersion = EditCoreAvailableVersions[0];
                 }
             });
         }
@@ -1293,16 +1355,21 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         try
         {
             var props = await _hostService.ReadServerPropertiesAsync(srv.Config);
+            if (!ReferenceEquals(SelectedServer, srv)) return;
             srv.ApplyServerProperties(props);
 
             await RefreshFilesDirectoryAsync();
+            if (!ReferenceEquals(SelectedServer, srv)) return;
             await RefreshServerInstalledContentAsync();
+            if (!ReferenceEquals(SelectedServer, srv)) return;
 
             var backups = await _hostService.ListBackupsAsync(srv.Config);
+            if (!ReferenceEquals(SelectedServer, srv)) return;
             ServerBackups.Clear();
             foreach (var b in backups) ServerBackups.Add(new LocalServerBackupRowViewModel(b));
 
             var players = await _hostService.ReadPlayersAsync(srv.Config);
+            if (!ReferenceEquals(SelectedServer, srv)) return;
             ServerPlayers.Clear();
             foreach (var pl in players) ServerPlayers.Add(new LocalServerPlayerRowViewModel(pl));
         }
@@ -1329,6 +1396,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         CreateModalStatus = null;
         CreateModalIsError = false;
         DraftServerName = L("Новый сервер", "New server");
+        DraftRamMb = SystemMemoryHelper.ClampRamMb(DraftRamMb);
         SelectedServerCore = "Vanilla Server";
         IsCreateStubModalOpen = true;
         _ = LoadCreateVersionsForCoreAsync(SelectedServerCore, preserveCurrentIfSupported: false);
@@ -1407,6 +1475,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             var progress = new Progress<string>(msg => PanelNotice = msg);
             await _hostService.StartServerAsync(target.Id, progress);
             target.IsOnline = true;
+            target.IsReady = false;
             NotifyServerStateProperties();
             PanelNotice = L($"Сервер «{target.Name}» запускается (localhost:{target.Port}).", $"Server \"{target.Name}\" starting on localhost:{target.Port}.");
         }
@@ -1433,6 +1502,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         {
             await _hostService.StopServerAsync(target.Id, forceKill: false);
             target.IsOnline = false;
+            target.IsReady = false;
             NotifyServerStateProperties();
             PanelNotice = L($"Сервер «{target.Name}» остановлен.", $"Server \"{target.Name}\" stopped.");
         }
@@ -1459,6 +1529,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         {
             await _hostService.RestartServerAsync(target.Id);
             target.IsOnline = _hostService.IsRunning(target.Id);
+            target.IsReady = false;
             NotifyServerStateProperties();
             PanelNotice = L($"Сервер «{target.Name}» перезапущен.", $"Server \"{target.Name}\" restarted.");
         }
@@ -1631,7 +1702,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         return false;
     }
 
-    // --- Full Server File Manager ---
+    // Server file manager
 
     private async Task RefreshFilesDirectoryAsync()
     {
@@ -1645,9 +1716,12 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         }
         catch
         {
+            if (!ReferenceEquals(SelectedServer, srv)) return;
             CurrentFilesRelativePath = string.Empty;
             files = await _hostService.ListFilesAsync(srv.Config, null);
         }
+
+        if (!ReferenceEquals(SelectedServer, srv)) return;
 
         ServerFiles.Clear();
         foreach (var f in files)
@@ -1786,7 +1860,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             }
 
             // Default view per format:
-            // - .properties/.ini/.cfg/.env -> interactive Table by default (live syntax code available via subtle toggle)
+            // - .properties/.ini/.cfg/.env -> interactive Table by default (live syntax code available via toggle)
             // - all other files (.yml/.json/.toml/.log/.txt/.sh) -> live syntax-highlighted editable code directly
             IsEditorModeTable = syntaxKind == FileSyntaxKind.Properties;
             IsFileEditorOpen = true;
@@ -1956,7 +2030,8 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         var lines = EditingFileContent.Replace("\r\n", "\n").Split('\n');
         if (changedRow.LineIndex >= 0 && changedRow.LineIndex < lines.Length)
         {
-            lines[changedRow.LineIndex] = $"{changedRow.Key}={changedRow.Value}";
+            var singleLineVal = (changedRow.Value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+            lines[changedRow.LineIndex] = $"{changedRow.Key}={singleLineVal}";
             _suppressEditorRebuild = true;
             try
             {
@@ -2280,6 +2355,63 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         _dialogService.OpenFolderInExplorer(dir);
     }
 
+    [RelayCommand]
+    private async Task CopySelectedServerAddressAsync()
+    {
+        if (SelectedServer is null) return;
+        var addr = SelectedServer.AddressDisplay;
+        await _dialogService.CopyTextToClipboardAsync(addr);
+        PanelNoticeIsError = false;
+        PanelNotice = L($"Адрес скопирован: {addr}", $"Address copied: {addr}");
+    }
+
+    [RelayCommand]
+    private async Task AddSelectedServerToSavedAsync()
+    {
+        if (SelectedServer is null || _serverRepository is null) return;
+        var srv = SelectedServer;
+        try
+        {
+            var existing = await _serverRepository.GetAllAsync();
+            var already = existing.Any(s =>
+                (string.Equals(s.Address, "localhost", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(s.Address, "127.0.0.1", StringComparison.OrdinalIgnoreCase)) &&
+                s.Port == srv.Port);
+
+            if (already)
+            {
+                PanelNoticeIsError = false;
+                PanelNotice = L(
+                    $"Сервер {srv.AddressDisplay} уже есть во вкладке «Серверы».",
+                    $"Server {srv.AddressDisplay} is already in your Servers list.");
+                return;
+            }
+
+            var nextOrder = existing.Count > 0 ? existing.Max(s => s.SortOrder) + 1 : 0;
+            await _serverRepository.UpsertAsync(new ServerEntry
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = string.IsNullOrWhiteSpace(srv.Name) ? $"Local Server ({srv.Port})" : srv.Name.Trim(),
+                Address = "localhost",
+                Port = srv.Port,
+                SortOrder = nextOrder
+            });
+
+            if (_onSavedServersChanged is not null)
+                await _onSavedServersChanged();
+
+            PanelNoticeIsError = false;
+            PanelNotice = L(
+                $"Сервер «{srv.Name}» ({srv.AddressDisplay}) добавлен во вкладку «Серверы».",
+                $"Server \"{srv.Name}\" ({srv.AddressDisplay}) added to the Servers tab.");
+        }
+        catch (Exception ex)
+        {
+            PanelNoticeIsError = true;
+            PanelNotice = ex.Message;
+        }
+    }
+
     private void EnsureValidServerContentTypeForSelectedCore()
     {
         var srv = SelectedServer;
@@ -2338,8 +2470,9 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         var srv = SelectedServer;
         if (srv is null) return;
 
+        var requestedTypeIndex = ServerContentTypeIndex;
         var dir = GetActiveServerContentDirectory(srv);
-        var isDatapacks = ServerContentTypeIndex == 2;
+        var isDatapacks = requestedTypeIndex == 2;
 
         var rows = await Task.Run(() =>
         {
@@ -2361,6 +2494,9 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             }
             return list.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
         });
+
+        if (!ReferenceEquals(SelectedServer, srv) || ServerContentTypeIndex != requestedTypeIndex)
+            return;
 
         PluginsOrMods.Clear();
         foreach (var p in rows)
@@ -2418,6 +2554,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
 
         EnsureValidServerContentTypeForSelectedCore();
 
+        _serverCatalogTrimmed = false;
         _serverCatalogCts?.Cancel();
         _serverCatalogCts?.Dispose();
         var cts = new CancellationTokenSource();
@@ -2462,6 +2599,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
                 ? Directory.EnumerateFiles(targetDir).Select(Path.GetFileName).Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n!).ToList()
                 : [];
 
+            DisposeServerCatalogIcons();
             ServerCatalogHits.Clear();
             var rows = new List<ServerCatalogHitRowViewModel>(result.Hits.Count);
             foreach (var hit in result.Hits)
@@ -2504,30 +2642,74 @@ public sealed partial class ServerHostViewModel : ViewModelBase
 
     private async Task LoadServerCatalogIconsAsync(List<ServerCatalogHitRowViewModel> rows, CancellationToken ct)
     {
-        foreach (var row in rows)
+        try
         {
-            if (ct.IsCancellationRequested) return;
-            if (string.IsNullOrWhiteSpace(row.Hit.IconUrl)) continue;
-            try
-            {
-                var path = await _catalogService.GetCachedContentIconPathAsync(
-                    row.Hit.IconUrl,
-                    $"srv:{row.Hit.Platform}:{row.Hit.ProjectId}",
-                    ct);
-                if (ct.IsCancellationRequested || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                    continue;
-
-                Dispatcher.UIThread.Post(() =>
+            await Parallel.ForEachAsync(
+                rows.Where(r => !string.IsNullOrWhiteSpace(r.Hit.IconUrl)),
+                new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
+                async (row, token) =>
                 {
-                    if (ct.IsCancellationRequested) return;
-                    try { row.IconBitmap = new Bitmap(path); } catch { /* corrupt icon */ }
+                    try
+                    {
+                        var path = await _catalogService.GetCachedContentIconPathAsync(
+                            row.Hit.IconUrl!,
+                            $"srv:{row.Hit.Platform}:{row.Hit.ProjectId}",
+                            token);
+                        if (token.IsCancellationRequested || string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                            return;
+
+                        await using var fs = File.OpenRead(path);
+                        var bmp = Bitmap.DecodeToWidth(fs, 64);
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (token.IsCancellationRequested || !ServerCatalogHits.Contains(row))
+                            {
+                                bmp.Dispose();
+                                return;
+                            }
+                            var prev = row.IconBitmap;
+                            row.IconBitmap = bmp;
+                            if (prev is not null && !ReferenceEquals(prev, bmp))
+                            {
+                                try { prev.Dispose(); } catch { /* ignore */ }
+                            }
+                        });
+                    }
+                    catch
+                    {
+                        // Non-fatal icon load failure
+                    }
                 });
-            }
-            catch
+        }
+        catch (OperationCanceledException)
+        {
+            // Superseded by newer search or tab trim
+        }
+        catch (ObjectDisposedException)
+        {
+            // Superseded CTS already disposed
+        }
+    }
+
+    private void DisposeServerCatalogIcons()
+    {
+        foreach (var row in ServerCatalogHits)
+        {
+            var bmp = row.IconBitmap;
+            row.IconBitmap = null;
+            if (bmp is not null)
             {
-                // Non-fatal icon load failure
+                try { bmp.Dispose(); } catch { /* ignore */ }
             }
         }
+    }
+
+    public void TrimTransientMemory()
+    {
+        _serverCatalogTrimmed = true;
+        _serverCatalogCts?.Cancel();
+        DisposeServerCatalogIcons();
+        ServerCatalogHits.Clear();
     }
 
     [RelayCommand]
@@ -2743,8 +2925,8 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             return;
         }
 
-        var newCore = LocalHostedServerViewModel.DisplayToCore(target.Core);
-        var newVer = target.MinecraftVersion?.Trim() ?? string.Empty;
+        var newCore = LocalHostedServerViewModel.DisplayToCore(EditTargetCore);
+        var newVer = EditTargetMinecraftVersion?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(newVer))
             return;
 
@@ -2872,8 +3054,9 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             return;
         }
 
-        var newCore = LocalHostedServerViewModel.DisplayToCore(target.Core);
-        await ExecuteCoreSwitchInternalAsync(target, newCore, target.MinecraftVersion, opts);
+        var newCore = LocalHostedServerViewModel.DisplayToCore(EditTargetCore);
+        var newVer = EditTargetMinecraftVersion?.Trim() ?? target.Config.MinecraftVersion;
+        await ExecuteCoreSwitchInternalAsync(target, newCore, newVer, opts);
     }
 
     private async Task ExecuteCoreSwitchInternalAsync(
@@ -2892,6 +3075,19 @@ public sealed partial class ServerHostViewModel : ViewModelBase
             target.Core = LocalHostedServerViewModel.CoreToDisplay(target.Config.Core);
             target.MinecraftVersion = target.Config.MinecraftVersion;
             target.JavaProfile = LocalHostedServerViewModel.ProfileKeyToDisplay(target.Config.JavaProfile);
+            if (ReferenceEquals(SelectedServer, target))
+            {
+                _suppressEditCoreSync = true;
+                try
+                {
+                    EditTargetCore = target.Core;
+                    EditTargetMinecraftVersion = target.MinecraftVersion;
+                }
+                finally
+                {
+                    _suppressEditCoreSync = false;
+                }
+            }
             HasDetectedStartupConflict = false;
             EnsureValidServerContentTypeForSelectedCore();
             OnPropertyChanged(nameof(ServerContentCoreHint));
@@ -2957,11 +3153,41 @@ public sealed partial class ServerHostViewModel : ViewModelBase
 
     private void OnServerLogReceived(object? sender, LocalServerLogEventArgs e)
     {
-        Dispatcher.UIThread.Post(() =>
+        _pendingConsoleLogs.Enqueue(e);
+        if (!_consoleFlushTimer.IsEnabled)
         {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_pendingConsoleLogs.IsEmpty && !_consoleFlushTimer.IsEnabled)
+                    _consoleFlushTimer.Start();
+            });
+        }
+    }
+
+    private void FlushPendingConsoleLogs()
+    {
+        if (_pendingConsoleLogs.IsEmpty)
+        {
+            _consoleFlushTimer.Stop();
+            return;
+        }
+
+        var appendedToSelected = false;
+        var batch = 0;
+        while (batch < 200 && _pendingConsoleLogs.TryDequeue(out var e))
+        {
+            batch++;
             var target = LocalServers.FirstOrDefault(s => s.Id == e.ServerId);
-            if (target is null) return;
-            AppendConsoleLine(target, e.Timestamp, e.Line, e.IsError);
+            if (target is null) continue;
+            if (AppendConsoleLine(target, e.Timestamp, e.Line, e.IsError, notifyScroll: false))
+                appendedToSelected = true;
+
+            if (!target.IsReady && target.IsOnline && e.Line.Contains("Done (", StringComparison.OrdinalIgnoreCase))
+            {
+                target.IsReady = true;
+                if (SelectedServer?.Id == target.Id)
+                    NotifyServerStateProperties();
+            }
 
             if (SelectedServer?.Id == target.Id)
             {
@@ -2990,16 +3216,31 @@ public sealed partial class ServerHostViewModel : ViewModelBase
                         "Incompatible mods detected in mods/. Click \"Fix conflicts\" to safely disable them.");
                 }
             }
-        });
+        }
+
+        if (appendedToSelected)
+        {
+            OnPropertyChanged(nameof(HasConsoleLogs));
+            ConsoleOutputAppended?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (_pendingConsoleLogs.IsEmpty)
+            _consoleFlushTimer.Stop();
     }
 
     private void OnServerStateChanged(object? sender, LocalServerStateChangedEventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
         {
+            FlushPendingConsoleLogs();
             var target = LocalServers.FirstOrDefault(s => s.Id == e.ServerId);
             if (target is null) return;
             target.IsOnline = e.IsRunning;
+            if (!e.IsRunning) target.IsReady = false;
+            if (e.IsRunning && !_metricsTimer.IsEnabled)
+                _metricsTimer.Start();
+            else if (!e.IsRunning && LocalServers.All(s => !s.IsOnline))
+                _metricsTimer.Stop();
             if (SelectedServer?.Id == target.Id)
             {
                 NotifyServerStateProperties();
@@ -3008,7 +3249,7 @@ public sealed partial class ServerHostViewModel : ViewModelBase
         });
     }
 
-    private void AppendConsoleLine(LocalHostedServerViewModel server, DateTimeOffset ts, string line, bool isError)
+    private bool AppendConsoleLine(LocalHostedServerViewModel server, DateTimeOffset ts, string line, bool isError, bool notifyScroll = true)
     {
         var level = isError || line.Contains("ERROR", StringComparison.OrdinalIgnoreCase)
             ? "ERROR"
@@ -3031,30 +3272,73 @@ public sealed partial class ServerHostViewModel : ViewModelBase
                 FilteredConsoleLogs.Add(entry);
                 while (FilteredConsoleLogs.Count > MaxConsoleLinesPerServer)
                     FilteredConsoleLogs.RemoveAt(0);
-                OnPropertyChanged(nameof(HasConsoleLogs));
-                ConsoleOutputAppended?.Invoke(this, EventArgs.Empty);
+                if (notifyScroll)
+                {
+                    OnPropertyChanged(nameof(HasConsoleLogs));
+                    ConsoleOutputAppended?.Invoke(this, EventArgs.Empty);
+                }
+                return true;
             }
         }
+
+        return false;
     }
 
     private void RefreshLiveMetrics()
     {
         var srv = SelectedServer;
-        if (srv is null) return;
+        if (srv is null)
+        {
+            if (LocalServers.All(s => !s.IsOnline))
+                _metricsTimer.Stop();
+            return;
+        }
 
         var m = _hostService.GetMetrics(srv.Id);
-        srv.IsOnline = m.IsRunning;
-        srv.CpuUsageText = $"{m.CpuPercent:0.0}%";
-        srv.RamUsedText = FormatBytes(m.MemoryBytes);
-        srv.DiskUsedText = FormatBytes(m.DiskBytes);
+        if (!m.IsRunning && LocalServers.All(s => !s.IsOnline))
+            _metricsTimer.Stop();
+        var nextReady = m.IsRunning && m.IsReady;
+        var nextCpu = $"{m.CpuPercent:0.0}%";
+        var nextRam = FormatBytes(m.MemoryBytes);
+        var nextDisk = FormatBytes(m.DiskBytes);
 
-        OnPropertyChanged(nameof(IsSelectedOnline));
-        OnPropertyChanged(nameof(IsSelectedOffline));
-        OnPropertyChanged(nameof(CanStartSelected));
-        OnPropertyChanged(nameof(CanRestartOrStopSelected));
-        OnPropertyChanged(nameof(HeaderCpu));
-        OnPropertyChanged(nameof(HeaderRam));
-        OnPropertyChanged(nameof(HeaderDisk));
+        var stateChanged = srv.IsOnline != m.IsRunning || srv.IsReady != nextReady;
+        var cpuChanged = !string.Equals(srv.CpuUsageText, nextCpu, StringComparison.Ordinal);
+        var ramChanged = !string.Equals(srv.RamUsedText, nextRam, StringComparison.Ordinal);
+        var diskChanged = !string.Equals(srv.DiskUsedText, nextDisk, StringComparison.Ordinal);
+
+        if (!stateChanged && !cpuChanged && !ramChanged && !diskChanged)
+            return;
+
+        if (stateChanged)
+        {
+            srv.IsOnline = m.IsRunning;
+            srv.IsReady = nextReady;
+            OnPropertyChanged(nameof(IsSelectedOnline));
+            OnPropertyChanged(nameof(IsSelectedReady));
+            OnPropertyChanged(nameof(IsSelectedStarting));
+            OnPropertyChanged(nameof(IsSelectedOffline));
+            OnPropertyChanged(nameof(CanStartSelected));
+            OnPropertyChanged(nameof(CanRestartOrStopSelected));
+        }
+
+        if (cpuChanged)
+        {
+            srv.CpuUsageText = nextCpu;
+            OnPropertyChanged(nameof(HeaderCpu));
+        }
+
+        if (ramChanged)
+        {
+            srv.RamUsedText = nextRam;
+            OnPropertyChanged(nameof(HeaderRam));
+        }
+
+        if (diskChanged)
+        {
+            srv.DiskUsedText = nextDisk;
+            OnPropertyChanged(nameof(HeaderDisk));
+        }
     }
 
     private string FormatBytes(long bytes)
@@ -3085,6 +3369,8 @@ public sealed partial class ServerHostViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(HasSelectedServer));
         OnPropertyChanged(nameof(IsSelectedOnline));
+        OnPropertyChanged(nameof(IsSelectedReady));
+        OnPropertyChanged(nameof(IsSelectedStarting));
         OnPropertyChanged(nameof(IsSelectedOffline));
         OnPropertyChanged(nameof(CanStartSelected));
         OnPropertyChanged(nameof(CanRestartOrStopSelected));

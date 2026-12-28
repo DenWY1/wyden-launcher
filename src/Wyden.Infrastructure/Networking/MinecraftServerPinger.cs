@@ -9,10 +9,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Networking;
 
-/// <summary>
-/// Нативный клиент протокола Minecraft Server List Ping (SLP 1.7+ / 1.21+) с поддержкой DNS SRV (_minecraft._tcp).
-/// Загружает реальный онлайн, пинг (мс), версию, MOTD и favicon сервера в Base64.
-/// </summary>
 public sealed partial class MinecraftServerPinger : IServerPinger
 {
     private const int ProtocolVersion = 767; // 1.21.x
@@ -26,7 +22,6 @@ public sealed partial class MinecraftServerPinger : IServerPinger
         var connectHost = host;
         var connectPort = port is > 0 and <= 65535 ? port : 25565;
 
-        // Попытка разрешить SRV-запись _minecraft._tcp.<host> для стандартного порта
         if (connectPort == 25565 && !System.Net.IPAddress.TryParse(host, out _))
         {
             var srv = await Task.Run(() => TryResolveMinecraftSrv(host), ct).ConfigureAwait(false);
@@ -50,14 +45,14 @@ public sealed partial class MinecraftServerPinger : IServerPinger
 
             await using var stream = tcp.GetStream();
 
-            // 1. Handshake Packet (ID 0x00)
+            // Handshake Packet (ID 0x00)
             var handshakePayload = BuildHandshakePacket(host, (ushort)connectPort);
             await WritePacketAsync(stream, 0x00, handshakePayload, token).ConfigureAwait(false);
 
-            // 2. Status Request Packet (ID 0x00, empty payload)
+            // Status Request Packet (ID 0x00, empty payload)
             await WritePacketAsync(stream, 0x00, [], token).ConfigureAwait(false);
 
-            // 3. Read Status Response Packet (ID 0x00)
+            // Read Status Response Packet (ID 0x00)
             var (packetId, responsePayload) = await ReadPacketAsync(stream, token).ConfigureAwait(false);
             if (packetId != 0x00)
                 return new ServerPingResult { IsOnline = false, ErrorMessage = "Некорректный ответ SLP" };
@@ -65,7 +60,6 @@ public sealed partial class MinecraftServerPinger : IServerPinger
             var json = ReadMcString(responsePayload);
             var result = ParseStatusJson(json);
 
-            // 4. Ping Packet (ID 0x01) -> Pong для точного пинга
             var latencyMs = tcpConnectMs;
             try
             {
@@ -82,7 +76,6 @@ public sealed partial class MinecraftServerPinger : IServerPinger
             }
             catch
             {
-                // Некоторые прокси закрывают сокет после Status Response — оставляем время TCP-подключения
             }
 
             result.LatencyMs = Math.Max(1, latencyMs);
@@ -288,8 +281,6 @@ public sealed partial class MinecraftServerPinger : IServerPinger
     [GeneratedRegex("§.", RegexOptions.Compiled)]
     private static partial Regex McColorRegex();
 
-    // --- Нативный Windows DNS SRV-резолвер (_minecraft._tcp.<host>) через dnsapi.dll ---
-
     private const ushort DnsTypeSrv = 33;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -345,7 +336,6 @@ public sealed partial class MinecraftServerPinger : IServerPinger
         }
         catch
         {
-            // Игнорируем сбой SRV — откатываемся на прямой TCP host:25565
         }
         finally
         {

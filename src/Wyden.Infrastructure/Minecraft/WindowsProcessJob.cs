@@ -3,12 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace Wyden.Infrastructure.Minecraft;
 
-/// <summary>
-/// Легковесная обёртка над Win32 Job Object для отслеживания дочерних процессов, порождённых модами Minecraft
-/// (например, фоновых скриптов вроде LyricsPlus gsmtc_bridge.ps1).
-/// Не ставит KILL_ON_JOB_CLOSE, поэтому закрытие лаунчера не завершает активную игру,
-/// но при завершении самой игры TerminateRemainingChildrenAndDispose() чисто убирает осиротевшие дочерние процессы.
-/// </summary>
 internal sealed class WindowsProcessJob : IDisposable
 {
     private IntPtr _jobHandle;

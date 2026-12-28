@@ -16,10 +16,6 @@ public enum FileSyntaxKind
     Script = 6
 }
 
-/// <summary>
-/// Лёгкий нативный Avalonia-контрол для построчной подсветки синтаксиса конфигов и логов
-/// (YAML, JSON, server.properties, TOML, LOG, скрипты) строго через динамические кисти текущей темы.
-/// </summary>
 public sealed class SyntaxTextLine : TextBlock
 {
     public static readonly StyledProperty<string?> LineTextProperty =
@@ -210,7 +206,7 @@ public sealed class SyntaxTextLine : TextBlock
 
             case FileSyntaxKind.Json:
             {
-                // Highlight JSON key-value pairs cleanly
+                // Highlight JSON key-value pairs
                 var i = 0;
                 while (i < line.Length)
                 {
@@ -355,10 +351,6 @@ public sealed class SyntaxTextLine : TextBlock
     }
 }
 
-/// <summary>
-/// Многострочная подсветка синтаксиса для редактируемого кода (цвет без смены ширины глифов,
-/// чтобы курсор прозрачного TextBox поверх идеально совпадал попиксельно).
-/// </summary>
 public sealed class SyntaxDocumentTextBlock : TextBlock
 {
     public static readonly StyledProperty<string?> DocumentTextProperty =

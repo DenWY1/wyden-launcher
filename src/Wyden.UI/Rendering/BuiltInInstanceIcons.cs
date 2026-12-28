@@ -3,10 +3,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.UI.Rendering;
 
-/// <summary>
-/// Фасад совместимости поверх IsometricVoxelIconEngine — все иконки сборок теперь 3D изометрические
-/// воксельные объекты с настраиваемым фоном (в стиле Modrinth) или пользовательские PNG/JPG.
-/// </summary>
 public static class InstanceIconLibrary
 {
     public static IReadOnlyList<IconBackgroundOption> Backgrounds => IsometricVoxelIconEngine.Backgrounds;

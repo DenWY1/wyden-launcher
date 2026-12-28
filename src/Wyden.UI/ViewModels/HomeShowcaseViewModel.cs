@@ -356,8 +356,8 @@ public sealed partial class HomeShowcaseViewModel : ViewModelBase
     [ObservableProperty] private bool _showDevSocialTab;
     [ObservableProperty] private bool _isFriendsDrawerOpen;
     [ObservableProperty] private bool _isChatAddFriendView;
-    [ObservableProperty] private int _addFriendSubTabIndex; // 0=Добавить, 1=Входящие, 2=Отправленные, 3=Заблокированные
-    [ObservableProperty] private int _mySocialStatusIndex; // 0 = В сети, 1 = Не беспокоить, 2 = Невидимка
+    [ObservableProperty] private int _addFriendSubTabIndex; // 0=Add, 1=Incoming, 2=Sent, 3=Blocked
+    [ObservableProperty] private int _mySocialStatusIndex; // 0=Online, 1=DND, 2=Invisible
     [ObservableProperty] private WriteableBitmap? _myAvatar;
     [ObservableProperty] private string _myFriendCode = "WYN-4821";
     [ObservableProperty] private bool _isMyCodeCopied;
@@ -467,6 +467,7 @@ public sealed partial class HomeShowcaseViewModel : ViewModelBase
 
     // Live launch & running status for Home Launch Dock / Compact Right Panel
     [ObservableProperty] private bool _compactPlayInSidebar;
+    [ObservableProperty] private bool _enableAnimations = true;
     [ObservableProperty] private bool _isLaunching;
     [ObservableProperty] private bool _isGameRunning;
     [ObservableProperty] private string _launchStatusText = string.Empty;
@@ -495,7 +496,6 @@ public sealed partial class HomeShowcaseViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowConsoleShortcut));
     }
 
-    // Всплывающее окно «Добавить сервер»
     [ObservableProperty] private bool _isAddServerModalOpen;
     [ObservableProperty] private string _newServerName = string.Empty;
     [ObservableProperty] private string _newServerAddress = string.Empty;
@@ -742,16 +742,12 @@ public sealed partial class HomeShowcaseViewModel : ViewModelBase
     [RelayCommand]
     private void OpenServers() => _onNavigateServers();
 
-    // --- Делегирование в единое глобальное окно входа на сервер ---
-
     [RelayCommand]
     private void OpenJoinServerModal(QuickServerViewModel server)
     {
         IsAddServerModalOpen = false;
         _onRequestJoinServer(server);
     }
-
-    // --- Всплывающее окно «Добавить сервер» ---
 
     [RelayCommand]
     private void OpenAddServerModal()
@@ -824,9 +820,6 @@ public sealed partial class HomeShowcaseViewModel : ViewModelBase
         await _onServersMutated();
     }
 
-    /// <summary>
-    /// Перемещает карточку сервера в реальном времени во время перетаскивания (для плавной FLIP-анимации).
-    /// </summary>
     public bool MoveServerLive(string draggedId, string targetId)
     {
         if (string.IsNullOrWhiteSpace(draggedId) ||
@@ -851,9 +844,6 @@ public sealed partial class HomeShowcaseViewModel : ViewModelBase
         return true;
     }
 
-    /// <summary>
-    /// Сохраняет новый порядок серверов в SQLite и синхронизирует вкладку «Серверы».
-    /// </summary>
     public async Task CommitServerReorderAsync()
     {
         var updates = new List<(string ServerId, int SortOrder)>(QuickServers.Count);

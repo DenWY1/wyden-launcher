@@ -10,10 +10,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Presence;
 
-/// <summary>
-/// Нативная реализация Discord Rich Presence поверх Windows Named Pipes (\\.\pipe\discord-ipc-0..9)
-/// с фоновым обработчиком PING/PONG и отслеживанием разрыва соединения, без сторонних NuGet-зависимостей.
-/// </summary>
 public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
 {
     private const int OpHandshake = 0;
@@ -22,10 +18,6 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
     private const int OpPing = 3;
     private const int OpPong = 4;
 
-    /// <summary>
-    /// Публичный Application ID приложения Wyden Launcher из Discord Developer Portal.
-    /// Используется всегда для всех пользователей.
-    /// </summary>
     public const string DefaultApplicationId = "1584653635869085889";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -53,7 +45,7 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
     private DateTimeOffset _sessionStartUtc = DateTimeOffset.UtcNow;
     private PresenceConnectionStatus _lastStatus = new(PresenceDiagnosticState.Disabled);
     private (bool Enabled, bool ShowServer, string AppId, string Lang)? _lastAppliedSettings;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public DiscordRichPresenceService(ISettingsStore settingsStore)
     {
@@ -85,14 +77,18 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
         if (_disposed)
             return new PresenceConnectionStatus(PresenceDiagnosticState.Disabled);
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifecycleCts.Token);
+        await _gate.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         try
         {
+            if (_disposed)
+                return new PresenceConnectionStatus(PresenceDiagnosticState.Disabled);
+
             if (_lastState.Kind == PresenceActivityKind.Offline)
                 _lastState = new PresenceState(PresenceActivityKind.InLauncher);
 
             ClosePipeUnsafe();
-            await ApplyCurrentStateCoreAsync(ct).ConfigureAwait(false);
+            await ApplyCurrentStateCoreAsync(linkedCts.Token).ConfigureAwait(false);
             return GetDiagnosticStatus();
         }
         catch (Exception ex)
@@ -125,7 +121,7 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
                 {
                     try
                     {
-                        if (_pipe is null && _lastState.Kind != PresenceActivityKind.Offline)
+                        if (!_disposed && _pipe is not { IsConnected: true } && _lastState.Kind != PresenceActivityKind.Offline)
                             await ApplyCurrentStateCoreAsync(ct).ConfigureAwait(false);
                     }
                     catch (Exception ex)
@@ -151,9 +147,13 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
         if (_disposed)
             return;
 
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifecycleCts.Token);
+        await _gate.WaitAsync(linkedCts.Token).ConfigureAwait(false);
         try
         {
+            if (_disposed)
+                return;
+
             if (state.Kind != _lastState.Kind ||
                 !string.Equals(state.InstanceName, _lastState.InstanceName, StringComparison.Ordinal))
             {
@@ -161,7 +161,7 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
             }
 
             _lastState = state;
-            await ApplyCurrentStateCoreAsync(ct).ConfigureAwait(false);
+            await ApplyCurrentStateCoreAsync(linkedCts.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -277,10 +277,29 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
 
         _ = Task.Run(async () =>
         {
-            await _gate.WaitAsync().ConfigureAwait(false);
+            var token = _lifecycleCts.Token;
+            if (token.IsCancellationRequested || _disposed)
+                return;
+
             try
             {
-                await ApplyCurrentStateCoreAsync(CancellationToken.None).ConfigureAwait(false);
+                await _gate.WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            try
+            {
+                if (_disposed)
+                    return;
+
+                await ApplyCurrentStateCoreAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Shutdown
             }
             catch (Exception ex)
             {
@@ -370,15 +389,16 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
     private async Task<(bool Connected, PresenceConnectionStatus Status)> TryConnectAndHandshakeUnsafeAsync(string appId, CancellationToken ct)
     {
         string? lastError = null;
-        for (var i = 0; i < 10; i++)
+        var candidatePipeNames = DiscoverDiscordPipeNames();
+        foreach (var pipeName in candidatePipeNames)
         {
             ct.ThrowIfCancellationRequested();
             NamedPipeClientStream? candidate = null;
             try
             {
-                candidate = new NamedPipeClientStream(".", $"discord-ipc-{i}", PipeDirection.InOut, PipeOptions.Asynchronous);
+                candidate = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                connectCts.CancelAfter(350);
+                connectCts.CancelAfter(180);
                 await candidate.ConnectAsync(connectCts.Token).ConfigureAwait(false);
 
                 var handshake = JsonSerializer.Serialize(new { v = 1, client_id = appId });
@@ -398,6 +418,11 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
 
                 candidate.Dispose();
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                candidate?.Dispose();
+                throw;
+            }
             catch
             {
                 candidate?.Dispose();
@@ -407,6 +432,35 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
         return lastError is not null
             ? (false, new PresenceConnectionStatus(PresenceDiagnosticState.Error, lastError))
             : (false, new PresenceConnectionStatus(PresenceDiagnosticState.DiscordNotRunning));
+    }
+
+    private static List<string> DiscoverDiscordPipeNames()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var existing = new List<string>();
+                foreach (var fullPath in Directory.EnumerateFiles(@"\\.\pipe\", "discord-ipc-*"))
+                {
+                    var name = Path.GetFileName(fullPath);
+                    if (!string.IsNullOrWhiteSpace(name))
+                        existing.Add(name);
+                }
+
+                existing.Sort(StringComparer.OrdinalIgnoreCase);
+                return existing;
+            }
+            catch
+            {
+                // Fall back to direct probing if pipe directory enumeration is restricted.
+            }
+        }
+
+        var fallback = new List<string>(10);
+        for (var i = 0; i < 10; i++)
+            fallback.Add($"discord-ipc-{i}");
+        return fallback;
     }
 
     private void StartPipeReaderUnsafe(NamedPipeClientStream pipe)
@@ -465,13 +519,23 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
         }
         catch
         {
-            // Discord closed or restarted — mark disconnected so reconnect loop picks it up
+            // Discord closed or restarted; mark disconnected for reconnect loop.
         }
 
         FailAllPending("Соединение с Discord было прервано.");
-        if (ReferenceEquals(_pipe, pipe))
+        if (!_disposed && ReferenceEquals(_pipe, pipe))
         {
-            if (await _gate.WaitAsync(200).ConfigureAwait(false))
+            var acquired = false;
+            try
+            {
+                acquired = await _gate.WaitAsync(200, _lifecycleCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (acquired)
             {
                 try
                 {
@@ -692,9 +756,7 @@ public sealed class DiscordRichPresenceService : IPresenceService, IDisposable
         _disposed = true;
         _settingsStore.SettingsChanged -= OnSettingsChanged;
         try { _lifecycleCts.Cancel(); } catch { /* ignore */ }
-        _lifecycleCts.Dispose();
         ClosePipeUnsafe();
-        _gate.Dispose();
-        _writeLock.Dispose();
+        try { _lifecycleCts.Dispose(); } catch { /* ignore */ }
     }
 }

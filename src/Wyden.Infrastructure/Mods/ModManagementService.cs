@@ -162,7 +162,7 @@ public sealed class ModManagementService : IModManagementService
 
         foreach (var remaining in remainingMods)
         {
-            // 1. Check JAR-parsed mod IDs (fabric.mod.json / mods.toml / neoforge.mods.toml / mcmod.info)
+            // Check JAR-parsed mod IDs (fabric.mod.json / mods.toml / neoforge.mods.toml / mcmod.info)
             foreach (var reqId in remaining.RequiredModIds)
             {
                 if (remainingProvidedIds.Contains(reqId))
@@ -182,7 +182,7 @@ public sealed class ModManagementService : IModManagementService
                 }
             }
 
-            // 2. Check SQLite platform dependency metadata (Modrinth / CurseForge project IDs)
+            // Check SQLite platform dependency metadata (Modrinth / CurseForge project IDs)
             foreach (var dep in remaining.PlatformDependencies)
             {
                 if (dep.DependencyType != ModDependencyType.Required || string.IsNullOrWhiteSpace(dep.ProjectId))

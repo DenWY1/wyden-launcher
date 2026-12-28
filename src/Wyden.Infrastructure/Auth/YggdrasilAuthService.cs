@@ -7,9 +7,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Auth;
 
-/// <summary>
-/// Авторизация Ely.by и сторонних Yggdrasil-серверов + автозагрузка и кэширование authlib-injector.jar.
-/// </summary>
 public sealed class YggdrasilAuthService : IYggdrasilAuthService
 {
     private const string AuthlibLatestUrl = "https://authlib-injector.yushi.moe/artifact/latest.json";
@@ -158,7 +155,7 @@ public sealed class YggdrasilAuthService : IYggdrasilAuthService
         using var client = _httpFactory.CreateClient("Wyden-YggdrasilAuth");
         client.Timeout = TimeSpan.FromSeconds(20);
 
-        // 1. Validate first (avoids unnecessary token rotation)
+        // Validate first (avoids unnecessary token rotation)
         var validatePayload = JsonSerializer.Serialize(new
         {
             accessToken = bundle.YggdrasilAccessToken,
@@ -174,7 +171,7 @@ public sealed class YggdrasilAuthService : IYggdrasilAuthService
                 return account;
         }
 
-        // 2. Refresh expired token
+        // Refresh expired token
         var refreshPayload = JsonSerializer.Serialize(new
         {
             accessToken = bundle.YggdrasilAccessToken,

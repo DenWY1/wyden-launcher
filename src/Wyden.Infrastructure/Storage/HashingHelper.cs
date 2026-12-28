@@ -2,10 +2,6 @@ using System.Security.Cryptography;
 
 namespace Wyden.Infrastructure.Storage;
 
-/// <summary>
-/// Вычисление криптографических хешей (SHA-1, SHA-512) и CurseForge MurmurHash2
-/// (32-bit, seed=1, с обязательным исключением пробельных байтов 9, 10, 13, 32).
-/// </summary>
 public static class HashingHelper
 {
     public static (string Sha512, string Sha1, uint Murmur2, long SizeBytes) ComputeAllFileHashes(string filePath)

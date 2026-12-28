@@ -2,29 +2,6 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:ctrl="using:Wyden.UI.Controls">
 
-    <!-- ControlTheme для линейных иконок Lucide (24x24 Viewbox) -->
-    <ControlTheme x:Key="{x:Type ctrl:LucideIcon}" TargetType="ctrl:LucideIcon">
-        <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="HorizontalAlignment" Value="Center" />
-        <Setter Property="Template">
-            <ControlTemplate>
-                <Viewbox Width="{TemplateBinding Size}"
-                         Height="{TemplateBinding Size}"
-                         Stretch="Uniform">
-                    <Canvas Width="24" Height="24">
-                        <Path Data="{TemplateBinding Data}"
-                              Stroke="{TemplateBinding Foreground}"
-                              StrokeThickness="{TemplateBinding StrokeThickness}"
-                              StrokeLineCap="Round"
-                              StrokeJoin="Round"
-                              Fill="Transparent" />
-                    </Canvas>
-                </Viewbox>
-            </ControlTemplate>
-        </Setter>
-    </ControlTheme>
-
-    <!-- Базовая крупная плоская кнопка (46px) -->
     <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
         <Setter Property="Background" Value="{DynamicResource BgCard}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
@@ -39,13 +16,6 @@
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="RenderTransform" Value="scale(1)" />
-        <Setter Property="Transitions">
-            <Transitions>
-                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" Easing="CubicEaseOut" />
-                <DoubleTransition Property="Opacity" Duration="0:0:0.14" Easing="CubicEaseOut" />
-            </Transitions>
-        </Setter>
         <Setter Property="Template">
             <ControlTemplate>
                 <Border x:Name="PART_Border"
@@ -56,8 +26,8 @@
                         Padding="{TemplateBinding Padding}">
                     <Border.Transitions>
                         <Transitions>
-                            <BrushTransition Property="Background" Duration="0:0:0.14" />
-                            <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+                            <BrushTransition Property="Background" Duration="0:0:0.09" />
+                            <BrushTransition Property="BorderBrush" Duration="0:0:0.09" />
                         </Transitions>
                     </Border.Transitions>
                     <ContentPresenter x:Name="PART_ContentPresenter"
@@ -69,10 +39,6 @@
                 </Border>
             </ControlTemplate>
         </Setter>
-
-        <Style Selector="^:pressed">
-            <Setter Property="RenderTransform" Value="scale(0.982)" />
-        </Style>
 
         <Style Selector="^:pointerover /template/ Border#PART_Border">
             <Setter Property="Background" Value="{DynamicResource BgHover}" />
@@ -93,7 +59,6 @@
             <Setter Property="Opacity" Value="0.45" />
         </Style>
 
-        <!-- Акцентная кнопка -->
         <Style Selector="^.primary">
             <Setter Property="Background" Value="{DynamicResource AccentPrimary}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentForeground}" />
@@ -109,7 +74,6 @@
             </Style>
         </Style>
 
-        <!-- Фирменная зелёная кнопка Ely.by -->
         <Style Selector="^.elyby">
             <Setter Property="Background" Value="{StaticResource BrandElyFill}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentForeground}" />
@@ -125,7 +89,6 @@
             </Style>
         </Style>
 
-        <!-- Массивная кнопка ИГРАТЬ (нижняя панель запуска) -->
         <Style Selector="^.play">
             <Setter Property="Background" Value="{DynamicResource AccentPrimary}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentForeground}" />
@@ -138,6 +101,10 @@
             <Setter Property="FontSize" Value="18" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="LetterSpacing" Value="1.5" />
+            <Setter Property="RenderTransform" Value="scale(1)" />
+            <Style Selector="^:pressed">
+                <Setter Property="RenderTransform" Value="scale(0.985)" />
+            </Style>
             <Style Selector="^:pointerover /template/ Border#PART_Border">
                 <Setter Property="Background" Value="{DynamicResource AccentHover}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource AccentHover}" />
@@ -148,7 +115,6 @@
             </Style>
         </Style>
 
-        <!-- Максимально крупная кнопка ИГРАТЬ для Режима 2 (Витрина персонажа) -->
         <Style Selector="^.play-hero">
             <Setter Property="Background" Value="{DynamicResource AccentPrimary}" />
             <Setter Property="Foreground" Value="{DynamicResource AccentForeground}" />
@@ -170,7 +136,6 @@
             </Style>
         </Style>
 
-        <!-- Плоская кнопка без фона (используем BgTransparentDark чтобы исключить белое мерцание при переходе) -->
         <Style Selector="^.ghost">
             <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
@@ -191,7 +156,6 @@
             </Style>
         </Style>
 
-        <!-- Компактная кнопка обновления мода в стиле Modrinth (ровный квадрат, без шума и круговых стрелок) -->
         <Style Selector="^.mod-update">
             <Setter Property="Width" Value="34" />
             <Setter Property="Height" Value="34" />
@@ -212,7 +176,6 @@
             </Style>
         </Style>
 
-        <!-- Кликабельный селектор версии мода / ресурспака / шейдера / датапака (светлая плоская подложка без тёмных провалов) -->
         <Style Selector="^.version-pill">
             <Setter Property="MinHeight" Value="26" />
             <Setter Property="Height" Value="26" />
@@ -232,7 +195,6 @@
             </Style>
         </Style>
 
-        <!-- Кнопка удаления / опасное действие -->
         <Style Selector="^.danger-ghost">
             <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
@@ -246,7 +208,6 @@
             </Style>
         </Style>
 
-        <!-- Мягкая красная кнопка (как «Удалить» в просмотрщике скриншотов и опасных действиях) -->
         <Style Selector="^.danger-soft">
             <Setter Property="Background" Value="{DynamicResource DangerTint}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DangerTintBorder}" />
@@ -265,7 +226,6 @@
             </Style>
         </Style>
 
-        <!-- Акцентная красная кнопка подтверждения удаления -->
         <Style Selector="^.danger">
             <Setter Property="Background" Value="{DynamicResource StatusError}" />
             <Setter Property="BorderBrush" Value="{DynamicResource StatusError}" />
@@ -277,7 +237,6 @@
             </Style>
         </Style>
 
-        <!-- Акцентная зелёная кнопка запуска (локальный сервер) -->
         <Style Selector="^.success">
             <Setter Property="Background" Value="{DynamicResource StatusSuccess}" />
             <Setter Property="BorderBrush" Value="{DynamicResource StatusSuccess}" />
@@ -295,7 +254,6 @@
             </Style>
         </Style>
 
-        <!-- Кнопка-карточка выбора (тема / режим / скин / плащ) -->
         <Style Selector="^.card-select">
             <Setter Property="Background" Value="{DynamicResource BgCard}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}" />
@@ -316,7 +274,6 @@
             </Style>
         </Style>
 
-        <!-- Сегментированная вкладка / чип фильтра -->
         <Style Selector="^.chip">
             <Setter Property="MinHeight" Value="42" />
             <Setter Property="Padding" Value="16,0" />
@@ -339,7 +296,6 @@
             </Style>
         </Style>
 
-        <!-- Крупный пункт навигации сайдбара (48px, без белого мерцания) -->
         <Style Selector="^.nav">
             <Setter Property="MinHeight" Value="48" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -369,7 +325,6 @@
             </Style>
         </Style>
 
-        <!-- Компактная строка быстрого выбора сборки (без двойных рамок и белого мерцания) -->
         <Style Selector="^.quick-item">
             <Setter Property="MinHeight" Value="52" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -393,7 +348,6 @@
             </Style>
         </Style>
 
-        <!-- Пункт левого меню настроек (без синей рамки, спокойный нативный десктопный вид) -->
         <Style Selector="^.settings-tab">
             <Setter Property="MinHeight" Value="40" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -422,7 +376,6 @@
             </Style>
         </Style>
 
-        <!-- Тихая сегментированная кнопка внутри переключателя -->
         <Style Selector="^.seg">
             <Setter Property="MinHeight" Value="34" />
             <Setter Property="Padding" Value="14,0" />
@@ -449,7 +402,6 @@
             </Style>
         </Style>
 
-        <!-- Кнопки управления окном в TitleBar (44px) -->
         <Style Selector="^.caption">
             <Setter Property="MinHeight" Value="44" />
             <Setter Property="Height" Value="44" />
@@ -476,7 +428,6 @@
             </Style>
         </Style>
 
-        <!-- Чистая полновысотная кнопка «Друзья» в заголовке (BgTransparentDark — без белого мерцания!) -->
         <Style Selector="^.friends-pill">
             <Setter Property="MinHeight" Value="44" />
             <Setter Property="Height" Value="44" />
@@ -515,7 +466,6 @@
             </Style>
         </Style>
 
-        <!-- Плоские вкладки с нижней акцентной линией (Добавить / Входящие / Отправленные) -->
         <Style Selector="^.social-subtab">
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="4,6" />
@@ -551,7 +501,6 @@
             </Style>
         </Style>
 
-        <!-- Плоская кнопка «Принять» с мягким зелёным акцентом -->
         <Style Selector="^.accept-btn">
             <Setter Property="Background" Value="{DynamicResource BgBase}" />
             <Setter Property="BorderBrush" Value="{DynamicResource StatusSuccess}" />

@@ -1,6 +1,4 @@
 using System.Collections.ObjectModel;
-using System.IO.Compression;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -9,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
+using Wyden.Infrastructure.Mods;
 using Wyden.UI.Rendering;
 using Wyden.UI.Services;
 
@@ -63,18 +62,8 @@ public sealed partial class ModIconOptionItem : ViewModelBase
     private bool _isSelected;
 }
 
-/// <summary>
-/// Редактор иконок сборок:
-/// 1) Аутентичные 3D-блоки и 16×16 предметы Minecraft напрямую из локального client.jar
-/// 2) Иконки установленных модов/ресурспаков/шейдеров (Modrinth, CurseForge и встроенные в .jar)
-/// 3) Загрузка собственного файла PNG/JPG/WEBP
-/// </summary>
 public sealed partial class IconEditorViewModel : ViewModelBase
 {
-    private static readonly Regex LogoFileRegex = new(
-        @"logoFile\s*=\s*""([^""]+)""",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
     private readonly IPathService _pathService;
     private readonly IPlatformDialogService _dialogService;
     private readonly IInstanceRepository _instanceRepository;
@@ -366,6 +355,7 @@ public sealed partial class IconEditorViewModel : ViewModelBase
 
         CancelModIconsLoad();
         IsOpen = false;
+        ReleasePickerBitmaps();
         if (_onSavedAsync is not null)
             await _onSavedAsync(resultKey);
     }
@@ -375,6 +365,37 @@ public sealed partial class IconEditorViewModel : ViewModelBase
     {
         CancelModIconsLoad();
         IsOpen = false;
+        ReleasePickerBitmaps();
+    }
+
+    private void ReleasePickerBitmaps()
+    {
+        PreviewImage = null;
+        FilteredBlocks.Clear();
+        FilteredItems.Clear();
+        FilteredModIcons.Clear();
+        _allBlocks.Clear();
+        _allItems.Clear();
+
+        var detachedModBitmaps = _allModIcons
+            .Select(mi => mi.Preview as Bitmap)
+            .Where(b => b is not null)
+            .ToList();
+        _allModIcons.Clear();
+
+        _isCatalogLoaded = false;
+        _modIconsLoadedForCurrentOpen = false;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (IsOpen)
+                return;
+            foreach (var bmp in detachedModBitmaps)
+            {
+                try { bmp!.Dispose(); } catch { /* ignore */ }
+            }
+            IsometricVoxelIconEngine.TrimPickerCache();
+        }, DispatcherPriority.Background);
     }
 
     private void ApplySelection(string bgId, string modelId, bool keepCustomFile, string? customLabel = null)
@@ -395,7 +416,7 @@ public sealed partial class IconEditorViewModel : ViewModelBase
         {
             var def = MinecraftClientIconRenderer.GetDefinition(modelId);
             SelectedIconLabel = def?.Label ?? modelId;
-            PreviewImage = IsometricVoxelIconEngine.GetComposedIcon(bgId, modelId, 160);
+            PreviewImage = IsometricVoxelIconEngine.GetComposedIcon(bgId, modelId, 96);
         }
     }
 
@@ -477,7 +498,7 @@ public sealed partial class IconEditorViewModel : ViewModelBase
             var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var candidates = new List<(string Key, string Title, string InstanceName, string? IconUrl, string? LocalPath, bool IsCurrent)>();
 
-            // 1. Installed mods/packs/shaders tracked in SQLite (with Modrinth / CurseForge icon URLs)
+            // Installed mods/packs/shaders tracked in SQLite (with Modrinth / CurseForge icon URLs)
             foreach (var inst in orderedInstances)
             {
                 ct.ThrowIfCancellationRequested();
@@ -502,15 +523,14 @@ public sealed partial class IconEditorViewModel : ViewModelBase
                 if (candidates.Count >= 60) break;
             }
 
-            // 2. Embedded PNG icons directly inside local .jar mods of the current instance (offline-friendly!)
+            // Embedded PNG icons directly inside local .jar mods of the current instance
             if (!string.IsNullOrWhiteSpace(currentInstanceId) && candidates.Count < 60)
             {
                 var currentInst = orderedInstances.FirstOrDefault(i => string.Equals(i.Id, currentInstanceId, StringComparison.OrdinalIgnoreCase));
                 if (currentInst is not null)
                 {
                     var modsDir = Path.Combine(_pathService.GetInstanceGameDirectory(currentInst.EffectiveFolderKey), "mods");
-                    var jarExtractDir = Path.Combine(_pathService.CacheDirectory, "jar-mod-icons");
-                    var embedded = await Task.Run(() => ExtractEmbeddedJarIcons(modsDir, jarExtractDir, currentInst.Name, ct), ct);
+                    var embedded = await Task.Run(() => ExtractEmbeddedJarIcons(modsDir, _pathService.CacheDirectory, currentInst.Name, ct), ct);
                     foreach (var em in embedded)
                     {
                         if (!seenKeys.Add($"jar:{em.Title}")) continue;
@@ -520,7 +540,7 @@ public sealed partial class IconEditorViewModel : ViewModelBase
                 }
             }
 
-            // 3. Resolve/cache bitmaps with bounded concurrency
+            // Resolve/cache bitmaps with bounded concurrency
             using var gate = new SemaphoreSlim(4, 4);
             var loaded = new List<ModIconOptionItem>();
             var syncObj = new object();
@@ -606,98 +626,33 @@ public sealed partial class IconEditorViewModel : ViewModelBase
 
     private static List<(string Title, string InstanceName, string LocalPath)> ExtractEmbeddedJarIcons(
         string modsDir,
-        string extractCacheDir,
+        string cacheDirectory,
         string instanceName,
         CancellationToken ct)
     {
         var results = new List<(string, string, string)>();
         if (!Directory.Exists(modsDir)) return results;
 
-        Directory.CreateDirectory(extractCacheDir);
-
-        foreach (var file in Directory.EnumerateFiles(modsDir, "*.jar*").Take(40))
+        foreach (var file in Directory.EnumerateFiles(modsDir, "*.jar*").Take(60))
         {
             ct.ThrowIfCancellationRequested();
             if (!file.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) &&
                 !file.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            try
+            var extracted = LocalArchiveIconExtractor.TryExtractIconToCache(file, cacheDirectory, out var parsedName);
+            if (string.IsNullOrWhiteSpace(extracted))
+                continue;
+
+            var displayName = parsedName;
+            if (string.IsNullOrWhiteSpace(displayName))
             {
-                using var zip = ZipFile.OpenRead(file);
-                string? iconEntryPath = null;
-                string displayName = Path.GetFileNameWithoutExtension(file);
+                displayName = Path.GetFileNameWithoutExtension(file);
                 if (displayName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
                     displayName = Path.GetFileNameWithoutExtension(displayName);
-
-                // Fabric / Quilt: fabric.mod.json -> "name" & "icon"
-                var fabricEntry = zip.GetEntry("fabric.mod.json");
-                if (fabricEntry is not null)
-                {
-                    using var sr = new StreamReader(fabricEntry.Open());
-                    using var doc = JsonDocument.Parse(sr.ReadToEnd());
-                    var root = doc.RootElement;
-                    if (root.TryGetProperty("name", out var nameProp) && nameProp.ValueKind == JsonValueKind.String)
-                    {
-                        var n = nameProp.GetString();
-                        if (!string.IsNullOrWhiteSpace(n)) displayName = n;
-                    }
-
-                    if (root.TryGetProperty("icon", out var iconProp))
-                    {
-                        if (iconProp.ValueKind == JsonValueKind.String)
-                            iconEntryPath = iconProp.GetString();
-                        else if (iconProp.ValueKind == JsonValueKind.Object)
-                        {
-                            // Pick largest size entry
-                            foreach (var prop in iconProp.EnumerateObject())
-                            {
-                                if (prop.Value.ValueKind == JsonValueKind.String)
-                                    iconEntryPath = prop.Value.GetString();
-                            }
-                        }
-                    }
-                }
-
-                // Forge / NeoForge: META-INF/neoforge.mods.toml or META-INF/mods.toml -> logoFile
-                if (string.IsNullOrWhiteSpace(iconEntryPath))
-                {
-                    var tomlEntry = zip.GetEntry("META-INF/neoforge.mods.toml") ?? zip.GetEntry("META-INF/mods.toml");
-                    if (tomlEntry is not null)
-                    {
-                        using var sr = new StreamReader(tomlEntry.Open());
-                        var text = sr.ReadToEnd();
-                        var match = LogoFileRegex.Match(text);
-                        if (match.Success)
-                            iconEntryPath = match.Groups[1].Value;
-                    }
-                }
-
-                if (string.IsNullOrWhiteSpace(iconEntryPath)) continue;
-
-                iconEntryPath = iconEntryPath.TrimStart('/');
-                var imgEntry = zip.GetEntry(iconEntryPath);
-                if (imgEntry is null || imgEntry.Length < 64 || imgEntry.Length > 4 * 1024 * 1024)
-                    continue;
-
-                var ext = Path.GetExtension(iconEntryPath);
-                if (string.IsNullOrWhiteSpace(ext)) ext = ".png";
-
-                var safeName = Regex.Replace(Path.GetFileNameWithoutExtension(file), @"[^a-zA-Z0-9_\-]", "_");
-                var outPath = Path.Combine(extractCacheDir, $"{safeName}{ext}");
-                if (!File.Exists(outPath))
-                {
-                    using var src = imgEntry.Open();
-                    using var dst = File.Create(outPath);
-                    src.CopyTo(dst);
-                }
-
-                results.Add((displayName, instanceName, outPath));
             }
-            catch
-            {
-                // Ignore malformed mod JARs
-            }
+
+            results.Add((displayName, instanceName, extracted));
         }
 
         return results;

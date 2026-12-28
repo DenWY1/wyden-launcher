@@ -2,10 +2,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Core.Interfaces;
 
-/// <summary>
-/// Создаёт лёгкие снапшоты состояния сборки (список модов через общий SHA-512 пул, версия MC/загрузчика и опционально конфиги)
-/// и откатывает сборку к любому сохранённому снапшоту в один клик.
-/// </summary>
 public interface IInstanceSnapshotService
 {
     Task<IReadOnlyList<InstanceSnapshot>> ListSnapshotsAsync(Instance instance, CancellationToken ct = default);
@@ -34,10 +30,6 @@ public interface IInstanceSnapshotService
         CancellationToken ct = default);
 }
 
-/// <summary>
-/// Пошаговый бинарный поиск конфликтного/крашащего мода (Mod Bisect) с автоматическим защитным снапшотом
-/// и удержанием базовых библиотек включёнными.
-/// </summary>
 public interface IModBisectService
 {
     Task<ModBisectSession?> GetActiveSessionAsync(Instance instance, CancellationToken ct = default);

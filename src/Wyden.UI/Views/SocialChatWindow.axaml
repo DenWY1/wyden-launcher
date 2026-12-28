@@ -20,7 +20,6 @@
             Background="{DynamicResource BgSurface}">
         <Grid RowDefinitions="40,*">
 
-            <!-- Собственный плоский TitleBar отдельного окна чата (40px) -->
             <Border Grid.Row="0"
                     Background="{DynamicResource BgBase}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -72,10 +71,8 @@
                 </Grid>
             </Border>
 
-            <!-- 2-колоночный мессенджер в стиле Discord / Steam -->
             <Grid Grid.Row="1" ColumnDefinitions="240,*">
 
-                <!-- Левая колонка: статус, добавление друга и список диалогов -->
                 <Border Grid.Column="0"
                         Background="{DynamicResource BgBase}"
                         BorderBrush="{DynamicResource BorderDefault}"
@@ -194,10 +191,8 @@
                     </Grid>
                 </Border>
 
-                <!-- Правая область: активный диалог ИЛИ встроенная панель «Добавить в друзья» -->
                 <Panel Grid.Column="1" Background="{DynamicResource BgSurface}">
 
-                    <!-- Режим 1: лента сообщений активного диалога -->
                     <Grid IsVisible="{Binding ShowActiveChatPane}" RowDefinitions="Auto,*,Auto">
                         <Border Grid.Row="0"
                                 Height="54"
@@ -250,7 +245,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- Message feed -->
                         <ScrollViewer Grid.Row="1"
                                       x:Name="MessagesScroller"
                                       Background="{DynamicResource BgSurface}"
@@ -348,9 +342,7 @@
                         </Border>
                     </Grid>
 
-                    <!-- Режим 2: полноценная панель «Добавить в друзья» с вкладками и запросами -->
                     <Grid IsVisible="{Binding ShowAddFriendPane}" RowDefinitions="Auto,Auto,*">
-                        <!-- Шапка: [← Назад] + Заголовок -->
                         <Border Grid.Row="0"
                                 Height="56"
                                 BorderBrush="{DynamicResource BorderDefault}"
@@ -375,7 +367,6 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Чистые вкладки с акцентным подчёркиванием -->
                         <Border Grid.Row="1"
                                 BorderBrush="{DynamicResource BorderDefault}"
                                 BorderThickness="0,0,0,1"
@@ -405,13 +396,10 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Контент выбранной вкладки (на всю ширину панели, без пустоты справа) -->
                         <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                             <StackPanel Margin="22,18" Spacing="16">
 
-                                <!-- ВКЛАДКА 0: ДОБАВИТЬ -->
                                 <StackPanel IsVisible="{Binding IsAddSubTabAdd}" Spacing="16">
-                                    <!-- Карточка 1: Ваш код друга (в одну строку + Скопировать + Обновить + Поделиться) -->
                                     <Border Background="{DynamicResource BgCard}"
                                             BorderBrush="{DynamicResource BorderDefault}"
                                             BorderThickness="1"
@@ -465,7 +453,6 @@
                                         </Grid>
                                     </Border>
 
-                                    <!-- Карточка 2: Ввод кода или никнейма -->
                                     <Border Background="{DynamicResource BgCard}"
                                             BorderBrush="{DynamicResource BorderDefault}"
                                             BorderThickness="1"
@@ -502,7 +489,6 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <!-- Быстрый блок входящих запросов прямо под формой -->
                                     <StackPanel IsVisible="{Binding HasIncomingRequests}" Spacing="10">
                                         <TextBlock Text="{Binding IncomingTabLabel}"
                                                    FontSize="14"
@@ -558,7 +544,6 @@
                                     </StackPanel>
                                 </StackPanel>
 
-                                <!-- ВКЛАДКА 1: ВХОДЯЩИЕ ЗАПРОСЫ -->
                                 <StackPanel IsVisible="{Binding IsAddSubTabIncoming}" Spacing="10">
                                     <Border IsVisible="{Binding !HasIncomingRequests}"
                                             Background="{DynamicResource BgCard}"
@@ -605,7 +590,6 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <!-- ВКЛАДКА 2: ОТПРАВЛЕННЫЕ -->
                                 <StackPanel IsVisible="{Binding IsAddSubTabOutgoing}" Spacing="10">
                                     <Border IsVisible="{Binding !HasOutgoingRequests}"
                                             Background="{DynamicResource BgCard}"
@@ -653,7 +637,6 @@
                                     </ItemsControl>
                                 </StackPanel>
 
-                                <!-- ВКЛАДКА 3: ЗАБЛОКИРОВАННЫЕ -->
                                 <StackPanel IsVisible="{Binding IsAddSubTabBlocked}" Spacing="10">
                                     <ItemsControl ItemsSource="{Binding BlockedFriends}">
                                         <ItemsControl.ItemTemplate>

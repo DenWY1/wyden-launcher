@@ -85,19 +85,14 @@ public sealed class ModBisectSession
     public int EstimatedTotalSteps { get; set; } = 1;
     public ModBisectState State { get; set; } = ModBisectState.Running;
 
-    /// <summary>Core library mods kept enabled during bisection to avoid false missing-dependency crashes.</summary>
     public List<string> PinnedLibraryFiles { get; set; } = [];
 
-    /// <summary>Base filenames (without .disabled) still under suspicion.</summary>
     public List<string> SuspectFiles { get; set; } = [];
 
-    /// <summary>Suspect base filenames currently enabled in this step.</summary>
     public List<string> ActiveHalfFiles { get; set; } = [];
 
-    /// <summary>Suspect base filenames currently disabled in this step.</summary>
     public List<string> InactiveHalfFiles { get; set; } = [];
 
-    /// <summary>All suspect base filenames from the initial start (so non-suspects stay disabled during steps).</summary>
     public List<string> AllInitialSuspectFiles { get; set; } = [];
 
     public string? CulpritFileName { get; set; }

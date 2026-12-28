@@ -1,0 +1,165 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Wyden.UI.ViewModels"
+             xmlns:ctrl="using:Wyden.UI.Controls"
+             x:Class="Wyden.UI.Controls.SkinModLaunchOverlay"
+             x:DataType="vm:SkinModLaunchModalViewModel"
+             IsVisible="{Binding IsOpen}">
+
+    <Grid>
+        <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
+        <Border Background="{DynamicResource BgSurface}"
+                BorderBrush="{DynamicResource BorderDefault}"
+                BorderThickness="1"
+                Width="540"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                CornerRadius="12">
+            <Grid RowDefinitions="Auto,Auto,Auto">
+
+                <Border Grid.Row="0"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,0,0,1"
+                        Padding="22,18,16,16">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                        <Border Grid.Column="0"
+                                Width="44"
+                                Height="44"
+                                Background="{DynamicResource BgCard}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                VerticalAlignment="Center">
+                            <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconShirt}"
+                                                 Size="20"
+                                                 Foreground="{DynamicResource AccentPrimary}"
+                                                 IsVisible="{Binding CanInstallMod}" />
+                                <ctrl:LucideIcon Data="{StaticResource IconAlertTriangle}"
+                                                 Size="20"
+                                                 Foreground="{DynamicResource StatusWarning}"
+                                                 IsVisible="{Binding IsVanillaWarning}" />
+                            </Panel>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                            <TextBlock Text="{Binding Title}"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimary}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding InstanceMeta}"
+                                       Classes="mono"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextSecondary}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding InstanceMeta}" />
+                        </StackPanel>
+
+                        <Button Grid.Column="2"
+                                Classes="ghost"
+                                Width="34"
+                                Height="34"
+                                MinHeight="34"
+                                Padding="0"
+                                VerticalAlignment="Top"
+                                Command="{Binding CloseCommand}">
+                            <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Row="1" Margin="22,18,22,18" Spacing="14">
+                    <TextBlock Text="{Binding Description}"
+                               FontSize="14"
+                               LineHeight="21"
+                               Foreground="{DynamicResource TextPrimary}"
+                               TextWrapping="Wrap" />
+
+                    <Border IsVisible="{Binding HasSecondaryHint}"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,11">
+                        <TextBlock Text="{Binding SecondaryHint}"
+                                   FontSize="13"
+                                   LineHeight="19"
+                                   Foreground="{DynamicResource TextSecondary}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <Border IsVisible="{Binding IsInstalling}"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,11">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{Binding InstallStatusText}"
+                                       Classes="mono"
+                                       FontSize="12.5"
+                                       Foreground="{DynamicResource AccentPrimary}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <ProgressBar IsIndeterminate="True"
+                                         Height="4"
+                                         Foreground="{DynamicResource AccentPrimary}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border IsVisible="{Binding HasErrorText}"
+                            Background="{DynamicResource BgCard}"
+                            BorderBrush="{DynamicResource StatusWarning}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="14,11">
+                        <TextBlock Text="{Binding ErrorText}"
+                                   FontSize="13"
+                                   LineHeight="19"
+                                   Foreground="{DynamicResource StatusWarning}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+
+                    <CheckBox IsChecked="{Binding DontRemindAgain}"
+                              IsEnabled="{Binding !IsInstalling}"
+                              Content="{Binding DontRemindLabel}"
+                              FontSize="13.5"
+                              Foreground="{DynamicResource TextSecondary}" />
+                </StackPanel>
+
+                <Border Grid.Row="2"
+                        BorderBrush="{DynamicResource BorderDefault}"
+                        BorderThickness="0,1,0,0"
+                        Padding="22,14">
+                    <StackPanel Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                Spacing="10">
+                        <Button MinHeight="40"
+                                Padding="16,0"
+                                IsEnabled="{Binding !IsInstalling}"
+                                Command="{Binding ConfirmSecondaryCommand}"
+                                Content="{Binding SecondaryButtonText}" />
+
+                        <Button Classes="primary"
+                                MinHeight="40"
+                                Padding="20,0"
+                                IsEnabled="{Binding !IsInstalling}"
+                                Command="{Binding ConfirmPrimaryCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <ctrl:LucideIcon Data="{StaticResource IconDownload}"
+                                                 Size="15"
+                                                 Foreground="{DynamicResource AccentForeground}"
+                                                 IsVisible="{Binding CanInstallMod}" />
+                                <ctrl:LucideIcon Data="{StaticResource IconPlay}"
+                                                 Size="15"
+                                                 Foreground="{DynamicResource AccentForeground}"
+                                                 IsVisible="{Binding IsVanillaWarning}" />
+                                <TextBlock Text="{Binding PrimaryButtonText}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
