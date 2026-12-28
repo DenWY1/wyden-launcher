@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -9,17 +10,11 @@ namespace Wyden.UI.Rendering;
 public sealed record IconBackgroundOption(string Id, string Label, string HexColor, SolidColorBrush Brush);
 public sealed record VoxelModelOption(string Id, string Label, McIconCategory Category, Bitmap Preview);
 
-/// <summary>
-/// Движок иконок сборок:
-/// - Аутентичные изометрические блоки (41 шт.) и пиксель-арт предметы (24 шт.) напрямую из локального Minecraft client.jar
-/// - Поддержка иконок из установленных модов Modrinth/CurseForge и пользовательских PNG/JPG/WEBP
-/// - Бесшовный fallback на встроенные ассеты, если ни один client.jar ещё не скачан
-/// </summary>
 public static class IsometricVoxelIconEngine
 {
-    private static readonly Dictionary<string, Bitmap> RawModelCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<string, Bitmap> ComposedCache = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly Dictionary<string, Bitmap> CustomFileCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Bitmap> RawModelCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Bitmap> ComposedCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, Bitmap> CustomFileCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<ModLoaderType, Bitmap> LoaderEmblemCache = new();
     private static readonly Dictionary<ModPlatform, Bitmap> PlatformLogoCache = new();
 
@@ -59,10 +54,28 @@ public static class IsometricVoxelIconEngine
 
     public static void ClearRenderedCaches()
     {
+        var rawCopy = RawModelCache.Values.ToArray();
         RawModelCache.Clear();
-        ComposedCache.Clear();
         _cachedModels = null;
+        foreach (var bmp in rawCopy)
+        {
+            try { bmp.Dispose(); } catch { /* ignore */ }
+        }
+
+        // Note: do NOT dispose ComposedCache here because live InstanceCardViewModel items may still reference them until refreshed
+        ComposedCache.Clear();
         MinecraftClientIconRenderer.ResetJarDiscovery();
+    }
+
+    public static void TrimPickerCache()
+    {
+        _cachedModels = null;
+        var rawCopy = RawModelCache.Values.ToArray();
+        RawModelCache.Clear();
+        foreach (var bmp in rawCopy)
+        {
+            try { bmp.Dispose(); } catch { /* ignore */ }
+        }
     }
 
     public static IReadOnlyList<VoxelModelOption> Models
@@ -72,14 +85,27 @@ public static class IsometricVoxelIconEngine
             if (_cachedModels is not null)
                 return _cachedModels;
 
-            // Expose all 65 icons (41 isometric blocks + 24 pixel-art items including mace) immediately,
-            // rendering authentic client.jar textures when available and crisp 16x16 procedural art otherwise.
-            _cachedModels = MinecraftClientIconRenderer.Definitions
-                .Select(def => new VoxelModelOption(def.Id, def.Label, def.Category, LoadRawModelBitmap(def.Id)))
-                .ToList();
+            // Warm jar discovery once before parallel icon rendering
+            _ = MinecraftClientIconRenderer.HasLocalMinecraftJar();
+            var defs = MinecraftClientIconRenderer.Definitions;
+            var results = new VoxelModelOption[defs.Count];
+            Parallel.For(0, defs.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8) }, i =>
+            {
+                var def = defs[i];
+                results[i] = new VoxelModelOption(def.Id, def.Label, def.Category, LoadRawModelBitmap(def.Id));
+            });
 
+            _cachedModels = results;
             return _cachedModels;
         }
+    }
+
+    public static Task<IReadOnlyList<VoxelModelOption>> GetModelsAsync()
+    {
+        if (_cachedModels is not null)
+            return Task.FromResult(_cachedModels);
+
+        return Task.Run(() => Models);
     }
 
     public static string MakeVoxelKey(string bgId, string modelId) => $"voxel:{bgId}:{modelId}";
@@ -116,6 +142,7 @@ public static class IsometricVoxelIconEngine
         return fallbackLoader switch
         {
             ModLoaderType.Fabric => ("blue", "diamond"),
+            ModLoaderType.Quilt => ("purple", "enchant"),
             ModLoaderType.Forge => ("amber", "furnace"),
             ModLoaderType.NeoForge => ("crimson", "redstone"),
             _ => ("emerald", "grass")
@@ -149,7 +176,7 @@ public static class IsometricVoxelIconEngine
             try
             {
                 using var stream = File.OpenRead(iconPath);
-                var bmp = Bitmap.DecodeToWidth(stream, 160);
+                var bmp = Bitmap.DecodeToWidth(stream, 96);
                 CustomFileCache[iconPath] = bmp;
                 return bmp;
             }
@@ -163,7 +190,7 @@ public static class IsometricVoxelIconEngine
         return GetComposedIcon(bgId, modelId);
     }
 
-    public static Bitmap GetComposedIcon(string bgId, string modelId, int size = 160)
+    public static Bitmap GetComposedIcon(string bgId, string modelId, int size = 96)
     {
         var cacheKey = $"{bgId}:{modelId}:{size}";
         if (ComposedCache.TryGetValue(cacheKey, out var existing))
@@ -189,7 +216,7 @@ public static class IsometricVoxelIconEngine
     public static void InvalidateCustomCache(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return;
-        if (CustomFileCache.Remove(path, out var old)) old.Dispose();
+        if (CustomFileCache.TryRemove(path, out var old)) old.Dispose();
     }
 
     public static Bitmap GetLoaderEmblem(ModLoaderType loader)
@@ -200,6 +227,7 @@ public static class IsometricVoxelIconEngine
         var fileName = loader switch
         {
             ModLoaderType.Fabric => "fabric.png",
+            ModLoaderType.Quilt => "quilt.png",
             ModLoaderType.Forge => "forge.png",
             ModLoaderType.NeoForge => "neoforge.png",
             _ => "vanilla.png"
@@ -207,7 +235,7 @@ public static class IsometricVoxelIconEngine
 
         var uri = new Uri($"avares://WyDen/Assets/Loaders/{fileName}");
         using var stream = AssetLoader.Open(uri);
-        var bmp = new Bitmap(stream);
+        var bmp = Bitmap.DecodeToWidth(stream, 64);
         LoaderEmblemCache[loader] = bmp;
         return bmp;
     }
@@ -220,7 +248,7 @@ public static class IsometricVoxelIconEngine
         var fileName = platform == ModPlatform.CurseForge ? "curseforge.png" : "modrinth.png";
         var uri = new Uri($"avares://WyDen/Assets/Platforms/{fileName}");
         using var stream = AssetLoader.Open(uri);
-        var bmp = new Bitmap(stream);
+        var bmp = Bitmap.DecodeToWidth(stream, 64);
         PlatformLogoCache[platform] = bmp;
         return bmp;
     }
@@ -231,17 +259,17 @@ public static class IsometricVoxelIconEngine
         if (RawModelCache.TryGetValue(normalized, out var cached))
             return cached;
 
-        // 1. Primary: authentic Minecraft 16x16 texture render from local client.jar
-        var mcRendered = MinecraftClientIconRenderer.TryRenderOrLoadCached(normalized, 160);
+        // Primary: Minecraft 16x16 texture render from local client.jar
+        var mcRendered = MinecraftClientIconRenderer.TryRenderOrLoadCached(normalized, 96);
         if (mcRendered is not null)
         {
             RawModelCache[normalized] = mcRendered;
             return mcRendered;
         }
 
-        // 2. Fallback before any Minecraft client.jar (or when an older local jar lacks 1.21+ textures like mace):
+        // Fallback before any Minecraft client.jar (or when an older local jar lacks 1.21+ textures like mace):
         // crisp 16x16 pixelated procedural block or item sprite
-        var procedural = MinecraftClientIconRenderer.RenderProceduralIcon(normalized, 160);
+        var procedural = MinecraftClientIconRenderer.RenderProceduralIcon(normalized, 96);
         RawModelCache[normalized] = procedural;
         return procedural;
     }

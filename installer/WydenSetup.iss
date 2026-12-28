@@ -1,19 +1,19 @@
-; Wyden Launcher — Windows Installer & Dependency Bootstrapper (Inno Setup 6.2+)
+; Wyden Launcher - Windows Installer & Dependency Bootstrapper (Inno Setup 6.2+)
 ;
 ; Modes (pass via ISCC /D flags):
-;   Self-contained bundled (default recommended — .NET 10 bundled, zero .NET download):
-;     iscc /DAppVersion=0.1.0-beta /DSELF_CONTAINED installer\WydenSetup.iss
+;   Self-contained bundled (default recommended: .NET 10 bundled, zero .NET download):
+;     iscc /DAppVersion=0.2.0-beta /DSELF_CONTAINED installer\WydenSetup.iss
 ;   Framework-dependent bundled (smaller size, auto-downloads .NET 10 + VC++ if missing):
-;     iscc /DAppVersion=0.1.0-beta installer\WydenSetup.iss
+;     iscc /DAppVersion=0.2.0-beta installer\WydenSetup.iss
 ;   Thin Web Bootstrapper (downloads app zip from wydenmc.net + auto-installs runtimes):
-;     iscc /DAppVersion=0.1.0-beta /DWEB_BOOTSTRAPPER /DAppZipSha256=<sha256> installer\WydenSetup.iss
+;     iscc /DAppVersion=0.2.0-beta /DWEB_BOOTSTRAPPER /DAppZipSha256=<sha256> installer\WydenSetup.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.3-beta"
+  #define AppVersion "0.2.0-beta"
 #endif
 
 #ifndef AppNumericVersion
-  #define AppNumericVersion "0.1.3.0"
+  #define AppNumericVersion "0.2.0.0"
 #endif
 
 #ifndef BaseDownloadUrl
@@ -115,7 +115,7 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon; Check: ShouldCreateDesktopIcon
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(AppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -133,6 +133,12 @@ begin
   Result :=
     RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', Installed)
     and (Installed = 1);
+end;
+
+function ShouldCreateDesktopIcon(): Boolean;
+begin
+  // Preserve existing desktop shortcut on upgrades so Windows Explorer keeps its icon position.
+  Result := not FileExists(ExpandConstant('{autodesktop}\{#AppName}.lnk'));
 end;
 
 function HasDotNet10InRoot(const RootDir: String): Boolean;

@@ -6,15 +6,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Sync;
 
-/// <summary>
-/// Безопасная синхронизация игровых настроек между сборками:
-/// - Построчное слияние options.txt по ключам (никогда не перезаписывает файл целиком, сохраняя версионные и модовые ключи).
-/// - Обязательная запись корректной строки version:&lt;world_version&gt; (из client.jar/version.json) при создании нового options.txt,
-///   чтобы Minecraft DataFixer не принимал новый файл за 1.8 и не сбрасывал клавиши и настройки в дефолт.
-/// - Защита от несовместимого смешивания форматов клавиш LWJGL2 (&lt;1.13) и LWJGL3 (1.13+).
-/// - Автоматическое резервное копирование локальных файлов перед изменением.
-/// - Синхронизация списка серверов (servers.dat) и настроек графических модов (optionsof.txt, sodium-options.json).
-/// </summary>
 public sealed class SettingsSyncService : ISettingsSyncService
 {
     private static readonly HashSet<string> ControlsAndAudioExactKeys = new(StringComparer.Ordinal)
@@ -80,7 +71,7 @@ public sealed class SettingsSyncService : ISettingsSyncService
             var syncDir = GetMasterSyncDirectory();
             Directory.CreateDirectory(syncDir);
 
-            // 1. Line-by-line key merge for options.txt
+            // Line-by-line key merge for options.txt
             var optionCats = profile.EnabledCategories & (SyncCategories.ControlsAndAudio | SyncCategories.GraphicsAndUi);
             if (optionCats != SyncCategories.None && profile.MasterOptions.Count > 0)
             {
@@ -95,7 +86,7 @@ public sealed class SettingsSyncService : ISettingsSyncService
                     if (!IsKeyValueCompatibleWithVersion(key, val, isLegacyLwjgl2))
                         continue;
 
-                    keysToApply[key] = val;
+                    keysToApply[key] = NormalizeOptionValueForVersion(key, val, instance.MinecraftVersion);
                 }
 
                 if (keysToApply.Count > 0)
@@ -116,7 +107,7 @@ public sealed class SettingsSyncService : ISettingsSyncService
                     {
                         // Minecraft 1.13+ MUST have a valid `version:<world_version>` line in options.txt.
                         // Without it, Minecraft's DataFixer treats the file as dataVersion=0 (1.8) and wipes
-                        // LWJGL3 keybinds and modern settings back to defaults on first launch!
+                        // LWJGL3 keybinds and settings back to defaults on first launch.
                         var dataVersion = ResolveMinecraftDataVersion(instance.MinecraftVersion, profile);
                         if (dataVersion > 0)
                         {
@@ -130,13 +121,13 @@ public sealed class SettingsSyncService : ISettingsSyncService
                             await WriteLinesAtomicAsync(optionsPath, initialLines, ct).ConfigureAwait(false);
                         }
                         // If client.jar is not downloaded yet (e.g. manual "Sync Now" before first launch),
-                        // intentionally skip creating a versionless options.txt — ApplyToInstanceAsync runs again
+                        // Skip creating a versionless options.txt; ApplyToInstanceAsync runs again
                         // right before launch once client.jar is downloaded and world_version is known exactly.
                     }
                 }
             }
 
-            // 2. servers.dat
+            // servers.dat
             if (profile.EnabledCategories.HasFlag(SyncCategories.ServerList))
             {
                 var masterServers = Path.Combine(syncDir, "master_servers.dat");
@@ -147,7 +138,7 @@ public sealed class SettingsSyncService : ISettingsSyncService
                 }
             }
 
-            // 3. Graphics mods (OptiFine optionsof.txt + Sodium/Embeddium config/sodium-options.json)
+            // Graphics mods (OptiFine optionsof.txt + Sodium/Embeddium config/sodium-options.json)
             if (profile.EnabledCategories.HasFlag(SyncCategories.GraphicsMods))
             {
                 var masterOf = Path.Combine(syncDir, "master_optionsof.txt");
@@ -195,14 +186,14 @@ public sealed class SettingsSyncService : ISettingsSyncService
             var profileChanged = false;
             var isLegacyLwjgl2 = IsLegacyLwjgl2Version(instance.MinecraftVersion);
 
-            // 1. Extract enabled keys from local options.txt into master SyncProfile
+            // Extract enabled keys from local options.txt into master SyncProfile
             var optionCats = profile.EnabledCategories & (SyncCategories.ControlsAndAudio | SyncCategories.GraphicsAndUi);
             var optionsPath = Path.Combine(gameDir, "options.txt");
             if (optionCats != SyncCategories.None && File.Exists(optionsPath))
             {
                 var localMap = await ReadKeyValueFileAsync(optionsPath, ct).ConfigureAwait(false);
 
-                // Remember the exact dataVersion written by this Minecraft version so sibling instances can seed cleanly
+                // Remember the exact dataVersion written by this Minecraft version so sibling instances can seed
                 if (!string.IsNullOrWhiteSpace(instance.MinecraftVersion) &&
                     localMap.TryGetValue("version", out var rawVer) &&
                     int.TryParse(rawVer.Trim(), out var parsedVer) &&
@@ -233,15 +224,25 @@ public sealed class SettingsSyncService : ISettingsSyncService
                         continue;
                     }
 
-                    if (!profile.MasterOptions.TryGetValue(key, out var existing) || !string.Equals(existing, val, StringComparison.Ordinal))
+                    // Do not let pre-1.5 boolean `ao` overwrite modern integer `ao` (0/1/2)
+                    if (key == "ao" &&
+                        IsPre15Version(instance.MinecraftVersion) &&
+                        profile.MasterOptions.TryGetValue("ao", out var existingAo) &&
+                        int.TryParse(existingAo.Trim(), out _))
                     {
-                        profile.MasterOptions[key] = val;
+                        continue;
+                    }
+
+                    var normalizedVal = key == "lang" ? val.Trim().ToLowerInvariant() : val;
+                    if (!profile.MasterOptions.TryGetValue(key, out var existing) || !string.Equals(existing, normalizedVal, StringComparison.Ordinal))
+                    {
+                        profile.MasterOptions[key] = normalizedVal;
                         profileChanged = true;
                     }
                 }
             }
 
-            // 2. Pull servers.dat into master cache
+            // Pull servers.dat into master cache
             if (profile.EnabledCategories.HasFlag(SyncCategories.ServerList))
             {
                 var localServers = Path.Combine(gameDir, "servers.dat");
@@ -252,7 +253,7 @@ public sealed class SettingsSyncService : ISettingsSyncService
                 }
             }
 
-            // 3. Pull OptiFine / Sodium graphics configs if present
+            // Pull OptiFine / Sodium graphics configs if present
             if (profile.EnabledCategories.HasFlag(SyncCategories.GraphicsMods))
             {
                 var localOf = Path.Combine(gameDir, "optionsof.txt");
@@ -312,12 +313,16 @@ public sealed class SettingsSyncService : ISettingsSyncService
         return false;
     }
 
-    internal static bool IsLegacyLwjgl2Version(string? minecraftVersion)
+    public static bool IsLegacyLwjgl2Version(string? minecraftVersion)
     {
         if (string.IsNullOrWhiteSpace(minecraftVersion))
             return false;
 
-        var parts = minecraftVersion.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
+        var trimmed = minecraftVersion.Trim();
+        if (IsPreReleaseLegacyId(trimmed))
+            return true;
+
+        var parts = trimmed.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 2 &&
             int.TryParse(parts[0], out var major) &&
             int.TryParse(parts[1], out var minor))
@@ -326,16 +331,120 @@ public sealed class SettingsSyncService : ISettingsSyncService
         }
 
         // Snapshots like 17w45a or 15w31a (year <= 17) are pre-1.13
-        if (minecraftVersion.Length >= 3 &&
-            char.IsDigit(minecraftVersion[0]) &&
-            char.IsDigit(minecraftVersion[1]) &&
-            minecraftVersion[2] == 'w' &&
-            int.TryParse(minecraftVersion[..2], out var snapYear))
-        {
+        if (TryParseSnapshotYearWeek(trimmed, out var snapYear, out _))
             return snapYear < 18;
-        }
 
         return false;
+    }
+
+    public static bool IsPre111Version(string? minecraftVersion)
+    {
+        if (string.IsNullOrWhiteSpace(minecraftVersion))
+            return false;
+
+        var trimmed = minecraftVersion.Trim();
+        if (IsPreReleaseLegacyId(trimmed))
+            return true;
+
+        var parts = trimmed.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 &&
+            int.TryParse(parts[0], out var major) &&
+            int.TryParse(parts[1], out var minor))
+        {
+            return major == 1 && minor < 11;
+        }
+
+        // Language codes switched from xx_YY to lowercase xx_yy in 16w32a (1.11 snapshot)
+        if (TryParseSnapshotYearWeek(trimmed, out var snapYear, out var snapWeek))
+            return snapYear < 16 || (snapYear == 16 && snapWeek < 32);
+
+        return false;
+    }
+
+    public static bool IsPre15Version(string? minecraftVersion)
+    {
+        if (string.IsNullOrWhiteSpace(minecraftVersion))
+            return false;
+
+        var trimmed = minecraftVersion.Trim();
+        if (IsPreReleaseLegacyId(trimmed))
+            return true;
+
+        var parts = trimmed.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 &&
+            int.TryParse(parts[0], out var major) &&
+            int.TryParse(parts[1], out var minor))
+        {
+            return major == 1 && minor < 5;
+        }
+
+        if (TryParseSnapshotYearWeek(trimmed, out var snapYear, out _))
+            return snapYear < 13;
+
+        return false;
+    }
+
+    public static string NormalizeOptionValueForVersion(string key, string value, string? minecraftVersion)
+    {
+        if (string.Equals(key, "lang", StringComparison.Ordinal))
+        {
+            var trimmed = value.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+                return trimmed;
+
+            if (IsPre111Version(minecraftVersion))
+            {
+                var sep = trimmed.IndexOf('_');
+                if (sep > 0 && sep < trimmed.Length - 1)
+                    return $"{trimmed[..sep].ToLowerInvariant()}_{trimmed[(sep + 1)..].ToUpperInvariant()}";
+
+                return trimmed;
+            }
+
+            return trimmed.ToLowerInvariant();
+        }
+
+        if (string.Equals(key, "ao", StringComparison.Ordinal))
+        {
+            var trimmed = value.Trim();
+            if (IsPre15Version(minecraftVersion))
+            {
+                if (trimmed == "0") return "false";
+                if (trimmed is "1" or "2") return "true";
+            }
+            else
+            {
+                if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase)) return "0";
+                if (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase)) return "2";
+            }
+        }
+
+        return value;
+    }
+
+    private static bool IsPreReleaseLegacyId(string version) =>
+        version.StartsWith("b1.", StringComparison.OrdinalIgnoreCase) ||
+        version.StartsWith("a1.", StringComparison.OrdinalIgnoreCase) ||
+        version.StartsWith("c0.", StringComparison.OrdinalIgnoreCase) ||
+        version.StartsWith("inf-", StringComparison.OrdinalIgnoreCase) ||
+        version.StartsWith("in-", StringComparison.OrdinalIgnoreCase) ||
+        version.StartsWith("rd-", StringComparison.OrdinalIgnoreCase);
+
+    private static bool TryParseSnapshotYearWeek(string version, out int year, out int week)
+    {
+        year = 0;
+        week = 0;
+        if (version.Length < 5 ||
+            !char.IsDigit(version[0]) ||
+            !char.IsDigit(version[1]) ||
+            (version[2] != 'w' && version[2] != 'W') ||
+            !char.IsDigit(version[3]) ||
+            !char.IsDigit(version[4]))
+        {
+            return false;
+        }
+
+        return int.TryParse(version[..2], out year) && int.TryParse(version.Substring(3, 2), out week);
     }
 
     private static bool IsKeyValueCompatibleWithVersion(string key, string value, bool isLegacyLwjgl2)
@@ -360,16 +469,16 @@ public sealed class SettingsSyncService : ISettingsSyncService
         if (string.IsNullOrWhiteSpace(minecraftVersion))
             return 0;
 
-        // 1. Authoritative source: read `world_version` from `version.json` inside the version's client.jar
+        // Authoritative source: read `world_version` from `version.json` inside the version's client.jar
         var fromJar = TryReadWorldVersionFromClientJar(minecraftVersion);
         if (fromJar > 0)
             return fromJar;
 
-        // 2. Exact cached dataVersion previously captured from a sibling instance of the same Minecraft version
+        // Exact cached dataVersion previously captured from a sibling instance of the same Minecraft version
         if (profile.VersionDataVersions.TryGetValue(minecraftVersion, out var cachedVer) && cachedVer > 0)
             return cachedVer;
 
-        // 3. Static table for 1.13.x (predates embedded version.json inside client.jar)
+        // Static table for 1.13.x (predates embedded version.json inside client.jar)
         if (Legacy113DataVersions.TryGetValue(minecraftVersion.Trim(), out var v113))
             return v113;
 

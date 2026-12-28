@@ -9,7 +9,6 @@
     <Grid>
         <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
 
-        <!-- Основное всплывающее окно управления аккаунтами -->
         <Border Background="{DynamicResource BgSurface}"
                 BorderBrush="{DynamicResource BorderDefault}"
                 BorderThickness="1"
@@ -20,7 +19,6 @@
                 CornerRadius="14">
             <Grid RowDefinitions="Auto,*,Auto">
 
-                <!-- Шапка с иконкой, заголовком и кнопкой закрытия -->
                 <Border Grid.Row="0"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,0,0,1"
@@ -61,13 +59,11 @@
                     </Grid>
                 </Border>
 
-                <!-- Тело: 3 крупные плитки добавления аккаунта + список сохранённых профилей -->
                 <ScrollViewer Grid.Row="1"
                               HorizontalScrollBarVisibility="Disabled"
                               VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="24,20,24,20" Spacing="22">
 
-                        <!-- Секция 1: Добавить аккаунт -->
                         <StackPanel Spacing="12">
                             <TextBlock Text="{DynamicResource Loc.Accounts.AddSectionTitle}"
                                        FontSize="14.5"
@@ -75,7 +71,6 @@
                                        Foreground="{DynamicResource TextPrimary}" />
 
                             <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
-                                <!-- Плитка 1: Microsoft -->
                                 <Button Grid.Column="0"
                                         Classes="primary"
                                         Height="116"
@@ -117,7 +112,6 @@
                                     </StackPanel>
                                 </Button>
 
-                                <!-- Плитка 2: Ely.by -->
                                 <Button Grid.Column="1"
                                         Classes="elyby"
                                         Height="116"
@@ -159,7 +153,6 @@
                                     </StackPanel>
                                 </Button>
 
-                                <!-- Плитка 3: Оффлайн-ник -->
                                 <Button Grid.Column="2"
                                         Height="116"
                                         MinHeight="116"
@@ -198,7 +191,6 @@
 
                         <Border Height="1" Background="{DynamicResource BorderDefault}" />
 
-                        <!-- Секция 2: Ваши аккаунты -->
                         <StackPanel Spacing="12">
                             <StackPanel Spacing="4">
                                 <TextBlock Text="{DynamicResource Loc.Accounts.YourAccountsTitle}"
@@ -235,7 +227,6 @@
                                                 Margin="0,0,0,10">
                                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
 
-                                                <!-- Аватар с индикатором активности -->
                                                 <Panel Grid.Column="0" Width="54" Height="54" VerticalAlignment="Center">
                                                     <Border Width="52"
                                                             Height="52"
@@ -261,7 +252,6 @@
                                                             IsVisible="{Binding IsActive}" />
                                                 </Panel>
 
-                                                <!-- Имя, бейдж активности, бейдж провайдера с логотипом, UUID -->
                                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
                                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                                         <TextBlock Text="{Binding Username}"
@@ -281,7 +271,6 @@
                                                                        Foreground="{DynamicResource AccentForeground}" />
                                                         </Border>
 
-                                                        <!-- Чип провайдера с мини-логотипом -->
                                                         <Border Background="{DynamicResource BgSurface}"
                                                                 BorderBrush="{DynamicResource BorderDefault}"
                                                                 BorderThickness="1"
@@ -339,7 +328,6 @@
                                                     </Panel>
                                                 </StackPanel>
 
-                                                <!-- Действия: Выбрать (если неактивен) / Обновить сессию / Удалить -->
                                                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                                     <Button MinHeight="36"
                                                             Padding="14,0"
@@ -383,7 +371,6 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Футер: статус / DPAPI-подсказка + акцентная кнопка «Готово» -->
                 <Border Grid.Row="2"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"
@@ -427,7 +414,6 @@
             </Grid>
         </Border>
 
-        <!-- Под-окно: Новый оффлайн-профиль -->
         <Grid IsVisible="{Binding IsOfflineModalOpen}">
             <Border Background="{DynamicResource BgBase}" Opacity="0.72" />
             <Border Background="{DynamicResource BgSurface}"
@@ -471,7 +457,6 @@
             </Border>
         </Grid>
 
-        <!-- Под-окно: Живая авторизация Microsoft (Live Device Code / Custom Azure App) -->
         <Grid IsVisible="{Binding IsMicrosoftStubOpen}">
             <Border Background="{DynamicResource BgBase}" Opacity="0.72" />
             <Border Background="{DynamicResource BgSurface}"
@@ -509,7 +494,6 @@
 
                     <TextBlock Classes="secondary" Text="{DynamicResource Loc.Accounts.MicrosoftStubBody}" TextWrapping="Wrap" FontSize="13.5" />
 
-                    <!-- Карточка с кодом подтверждения -->
                     <Border IsVisible="{Binding HasMicrosoftCode}"
                             Background="{DynamicResource BgCard}"
                             BorderBrush="{DynamicResource BorderDefault}"
@@ -544,7 +528,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Прогресс опроса -->
                     <StackPanel Spacing="8" IsVisible="{Binding IsMicrosoftBusy}">
                         <ProgressBar IsIndeterminate="True" Height="4" CornerRadius="2" />
                         <TextBlock Text="{Binding MicrosoftStatusText}"
@@ -554,7 +537,6 @@
                                    TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <!-- Ошибка XSTS / 404 / сети -->
                     <Border IsVisible="{Binding HasMicrosoftError}"
                             Background="{DynamicResource BgCard}"
                             BorderBrush="{DynamicResource StatusError}"
@@ -580,7 +562,6 @@
             </Border>
         </Grid>
 
-        <!-- Под-окно: Живая авторизация Ely.by и сторонних Yggdrasil-серверов -->
         <Grid IsVisible="{Binding IsElyByStubOpen}">
             <Border Background="{DynamicResource BgBase}" Opacity="0.72" />
             <Border Background="{DynamicResource BgSurface}"
@@ -618,7 +599,6 @@
                         </Button>
                     </Grid>
 
-                    <!-- Выбор пресета: Ely.by или свой сервер -->
                     <Border Background="{DynamicResource BgBase}"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="1"
@@ -641,7 +621,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- URL сервера (редактируемый для Custom Yggdrasil) -->
                     <StackPanel Spacing="6" IsVisible="{Binding IsCustomYggdrasilPreset}">
                         <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Accounts.YggServerUrl}" />
                         <TextBox Text="{Binding ElyByCustomUrl}"

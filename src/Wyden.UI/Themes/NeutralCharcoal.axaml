@@ -1,6 +1,5 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Neutral charcoal dark theme -->
     <Color x:Key="BgBaseColor">#111316</Color>
     <Color x:Key="BgSurfaceColor">#17191E</Color>
     <Color x:Key="BgCardColor">#1E2128</Color>

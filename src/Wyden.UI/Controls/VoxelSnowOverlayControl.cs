@@ -5,10 +5,6 @@ using Avalonia.Threading;
 
 namespace Wyden.UI.Controls;
 
-/// <summary>
-/// Ultra-lightweight voxel snow ambient overlay (18 2x2px squares at 10-15% opacity via DrawingContext).
-/// Non-interactive and automatically paused when minimized, unfocused, or while Minecraft is running.
-/// </summary>
 public sealed class VoxelSnowOverlayControl : Control
 {
     private struct Flake
@@ -32,16 +28,18 @@ public sealed class VoxelSnowOverlayControl : Control
 
     private readonly DispatcherTimer _timer;
     private readonly Flake[] _flakes = new Flake[FlakeCount];
-    private readonly SolidColorBrush _snowLight = new(Color.FromArgb(0x24, 0xF2, 0xF4, 0xF7));
-    private readonly SolidColorBrush _snowIce = new(Color.FromArgb(0x22, 0x38, 0xBD, 0xF8));
-    private readonly SolidColorBrush _snowFaint = new(Color.FromArgb(0x18, 0xF2, 0xF4, 0xF7));
+    private readonly int[] _lastDrawX = new int[FlakeCount];
+    private readonly int[] _lastDrawY = new int[FlakeCount];
+    private static readonly IImmutableBrush SnowLight = new SolidColorBrush(Color.FromArgb(0x24, 0xF2, 0xF4, 0xF7)).ToImmutable();
+    private static readonly IImmutableBrush SnowIce = new SolidColorBrush(Color.FromArgb(0x22, 0x38, 0xBD, 0xF8)).ToImmutable();
+    private static readonly IImmutableBrush SnowFaint = new SolidColorBrush(Color.FromArgb(0x18, 0xF2, 0xF4, 0xF7)).ToImmutable();
     private bool _initialized;
     private double _elapsed;
 
     public VoxelSnowOverlayControl()
     {
         IsHitTestVisible = false;
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(36), DispatcherPriority.Background, OnTick);
+        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(85), DispatcherPriority.Background, OnTick);
     }
 
     public bool IsActive
@@ -56,14 +54,18 @@ public sealed class VoxelSnowOverlayControl : Control
         set => SetValue(IsPausedProperty, value);
     }
 
+    private bool _isAttached;
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _isAttached = true;
         UpdateTimer();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _isAttached = false;
         base.OnDetachedFromVisualTree(e);
         _timer.Stop();
     }
@@ -80,7 +82,7 @@ public sealed class VoxelSnowOverlayControl : Control
 
     private void UpdateTimer()
     {
-        if (IsVisible && IsActive && !IsPaused)
+        if (_isAttached && IsVisible && IsActive && !IsPaused && !Program.IsSoftwareRenderActive)
         {
             if (!_timer.IsEnabled)
                 _timer.Start();
@@ -115,7 +117,7 @@ public sealed class VoxelSnowOverlayControl : Control
 
     private void OnTick(object? sender, EventArgs e)
     {
-        if (!IsVisible || !IsActive || IsPaused)
+        if (!IsVisible || !IsActive || IsPaused || Program.IsSoftwareRenderActive)
         {
             _timer.Stop();
             return;
@@ -127,9 +129,10 @@ public sealed class VoxelSnowOverlayControl : Control
             return;
 
         EnsureFlakesInitialized(w, h);
-        const double dt = 0.036;
+        const double dt = 0.085;
         _elapsed += dt;
 
+        var anyMoved = false;
         for (var i = 0; i < FlakeCount; i++)
         {
             ref var f = ref _flakes[i];
@@ -143,14 +146,24 @@ public sealed class VoxelSnowOverlayControl : Control
             }
             if (f.X < -3) f.X = w + 2;
             else if (f.X > w + 3) f.X = -2;
+
+            var rx = (int)Math.Round(f.X);
+            var ry = (int)Math.Round(f.Y);
+            if (rx != _lastDrawX[i] || ry != _lastDrawY[i])
+            {
+                _lastDrawX[i] = rx;
+                _lastDrawY[i] = ry;
+                anyMoved = true;
+            }
         }
 
-        InvalidateVisual();
+        if (anyMoved)
+            InvalidateVisual();
     }
 
     public override void Render(DrawingContext context)
     {
-        if (!IsActive || Bounds.Width <= 0 || Bounds.Height <= 0)
+        if (!IsActive || Program.IsSoftwareRenderActive || Bounds.Width <= 0 || Bounds.Height <= 0)
             return;
 
         EnsureFlakesInitialized(Bounds.Width, Bounds.Height);
@@ -159,8 +172,8 @@ public sealed class VoxelSnowOverlayControl : Control
         {
             ref readonly var f = ref _flakes[i];
             var brush = f.IsIceTint
-                ? _snowIce
-                : f.Alpha == 0 ? _snowLight : _snowFaint;
+                ? SnowIce
+                : f.Alpha == 0 ? SnowLight : SnowFaint;
 
             context.FillRectangle(brush, new Rect(Math.Round(f.X), Math.Round(f.Y), 2, 2));
         }

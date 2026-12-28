@@ -164,7 +164,6 @@ public sealed class SqliteLauncherDatabase : ILauncherDatabase
         if (Convert.ToInt64(await check.ExecuteScalarAsync(ct).ConfigureAwait(false)) > 0)
             return;
 
-        // Удаляем автодобавленные ранее демо-серверы — пользователь добавляет серверы сам.
         await using (var del = connection.CreateCommand())
         {
             del.CommandText = "DELETE FROM servers WHERE id IN ('srv_hypixel', 'srv_cubecraft', 'srv_gomme');";
@@ -298,7 +297,6 @@ public sealed class SqliteLauncherDatabase : ILauncherDatabase
         if (Convert.ToInt64(await check.ExecuteScalarAsync(ct).ConfigureAwait(false)) > 0)
             return;
 
-        // Удаляем предустановленные тестовые категории «Ванилла» и «Модпаки» — игрок создаёт категории сам.
         await using (var del = connection.CreateCommand())
         {
             del.CommandText = "DELETE FROM instance_groups WHERE name IN ('Ванилла', 'Модпаки');";

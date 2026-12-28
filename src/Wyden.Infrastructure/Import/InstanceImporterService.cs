@@ -8,10 +8,6 @@ using Wyden.Infrastructure.Storage;
 
 namespace Wyden.Infrastructure.Import;
 
-/// <summary>
-/// Импорт сборок из сторонних лаунчеров (Prism / MultiMC, Modrinth App, CurseForge, ATLauncher, TLauncher, .minecraft)
-/// и из архивов (.mrpack, CurseForge .zip, Prism/MultiMC .zip, Wyden .zip) с защитой Zip Slip.
-/// </summary>
 public sealed class InstanceImporterService : IInstanceImporter
 {
     private static readonly string[] UserDataSubDirectories =
@@ -69,7 +65,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                     found.Add(item);
             }
 
-            // 1. Prism Launcher & MultiMC
+            // Prism Launcher & MultiMC
             var prismMultiMcRoots = new (string Label, string Dir)[]
             {
                 ("Prism Launcher", Path.Combine(appData, "PrismLauncher", "instances")),
@@ -96,7 +92,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                 }
             }
 
-            // 2. Modrinth App
+            // Modrinth App
             var modrinthRoots = new[]
             {
                 Path.Combine(appData, "ModrinthApp", "profiles"),
@@ -116,7 +112,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                 }
             }
 
-            // 3. CurseForge App
+            // CurseForge App
             var cfRoots = new[]
             {
                 Path.Combine(userProfile, "curseforge", "minecraft", "Instances"),
@@ -136,7 +132,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                 }
             }
 
-            // 4. ATLauncher
+            // ATLauncher
             var atRoot = Path.Combine(appData, "ATLauncher", "instances");
             if (Directory.Exists(atRoot))
             {
@@ -150,7 +146,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                 }
             }
 
-            // 5. TLauncher isolated modpack folders (.minecraft/versions/<PackName>/mods|saves|config)
+            // TLauncher isolated modpack folders (.minecraft/versions/<PackName>/mods|saves|config)
             var dotMinecraft = Path.Combine(appData, ".minecraft");
             var versionsDir = Path.Combine(dotMinecraft, "versions");
             if (Directory.Exists(versionsDir))
@@ -169,7 +165,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                 }
             }
 
-            // 6. Standard .minecraft folder
+            // Standard .minecraft folder
             if (Directory.Exists(dotMinecraft))
             {
                 var hasAnyData = Directory.Exists(Path.Combine(dotMinecraft, "saves")) ||
@@ -284,22 +280,22 @@ public sealed class InstanceImporterService : IInstanceImporter
 
         using var zip = ZipFile.OpenRead(archivePath);
 
-        // 1. Modrinth .mrpack (contains modrinth.index.json)
+        // Modrinth .mrpack (contains modrinth.index.json)
         if (zip.GetEntry("modrinth.index.json") is not null)
             return await ImportMrpackArchiveAsync(zip, archivePath, progress, ct).ConfigureAwait(false);
 
-        // 2. CurseForge .zip modpack (contains manifest.json)
+        // CurseForge .zip modpack (contains manifest.json)
         if (zip.GetEntry("manifest.json") is not null)
             return await ImportCurseForgeZipAsync(zip, archivePath, progress, ct).ConfigureAwait(false);
 
-        // 3. Prism / MultiMC exported .zip (contains mmc-pack.json or instance.cfg)
+        // Prism / MultiMC exported .zip (contains mmc-pack.json or instance.cfg)
         var mmcEntry = zip.Entries.FirstOrDefault(e =>
             e.FullName.Equals("mmc-pack.json", StringComparison.OrdinalIgnoreCase) ||
             e.FullName.EndsWith("/mmc-pack.json", StringComparison.OrdinalIgnoreCase));
         if (mmcEntry is not null)
             return await ImportPrismZipAsync(zip, mmcEntry, archivePath, progress, ct).ConfigureAwait(false);
 
-        // 4. Wyden portable .zip (contains instance.json or raw mods/config/saves)
+        // Wyden portable .zip (contains instance.json or raw mods/config/saves)
         return await ImportGenericZipAsync(zip, archivePath, progress, ct).ConfigureAwait(false);
     }
 
@@ -321,7 +317,8 @@ public sealed class InstanceImporterService : IInstanceImporter
         if (root.TryGetProperty("dependencies", out var deps) && deps.ValueKind == JsonValueKind.Object)
         {
             if (deps.TryGetProperty("minecraft", out var mcv)) mcVersion = mcv.GetString() ?? mcVersion;
-            if (deps.TryGetProperty("fabric-loader", out var fl)) { loader = ModLoaderType.Fabric; loaderVer = fl.GetString(); }
+            if (deps.TryGetProperty("quilt-loader", out var ql)) { loader = ModLoaderType.Quilt; loaderVer = ql.GetString(); }
+            else if (deps.TryGetProperty("fabric-loader", out var fl)) { loader = ModLoaderType.Fabric; loaderVer = fl.GetString(); }
             else if (deps.TryGetProperty("neoforge", out var nf)) { loader = ModLoaderType.NeoForge; loaderVer = nf.GetString(); }
             else if (deps.TryGetProperty("forge", out var fg)) { loader = ModLoaderType.Forge; loaderVer = fg.GetString(); }
         }
@@ -343,7 +340,7 @@ public sealed class InstanceImporterService : IInstanceImporter
         var gameDir = _pathService.GetInstanceGameDirectory(instance.EffectiveFolderKey);
         Directory.CreateDirectory(gameDir);
 
-        // Download files[] via AssetPool + Hardlink (respecting env.client != unsupported and ZipSlipGuard)
+        // Download files[] via AssetPool + Hardlink (respecting env.client .= unsupported and ZipSlipGuard)
         var downloads = new List<(string RelPath, string Url, string? Sha512, string? Sha1)>();
         if (root.TryGetProperty("files", out var filesArr) && filesArr.ValueKind == JsonValueKind.Array)
         {
@@ -483,7 +480,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                 }
                 catch
                 {
-                    // Skip individual blocked/unavailable files cleanly
+                    // Skip individual blocked/unavailable files
                 }
                 finally
                 {
@@ -579,6 +576,7 @@ public sealed class InstanceImporterService : IInstanceImporter
                     loader = manifest.Loader.ToLowerInvariant() switch
                     {
                         "fabric" => ModLoaderType.Fabric,
+                        "quilt" => ModLoaderType.Quilt,
                         "forge" => ModLoaderType.Forge,
                         "neoforge" => ModLoaderType.NeoForge,
                         _ => ModLoaderType.Vanilla
@@ -716,6 +714,8 @@ public sealed class InstanceImporterService : IInstanceImporter
                 var ver = c.TryGetProperty("version", out var v) ? v.GetString() : null;
                 if (uid.Equals("net.minecraft", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(ver))
                     mcVer = ver;
+                else if (uid.Equals("org.quiltmc.quilt-loader", StringComparison.OrdinalIgnoreCase))
+                    (loader, loaderVer) = (ModLoaderType.Quilt, ver);
                 else if (uid.Equals("net.fabricmc.fabric-loader", StringComparison.OrdinalIgnoreCase))
                     (loader, loaderVer) = (ModLoaderType.Fabric, ver);
                 else if (uid.Equals("net.neoforged", StringComparison.OrdinalIgnoreCase))
@@ -798,6 +798,7 @@ public sealed class InstanceImporterService : IInstanceImporter
         var loader = ModLoaderType.Vanilla;
         var lower = folderName.ToLowerInvariant();
         if (lower.Contains("neoforge")) loader = ModLoaderType.NeoForge;
+        else if (lower.Contains("quilt")) loader = ModLoaderType.Quilt;
         else if (lower.Contains("fabric")) loader = ModLoaderType.Fabric;
         else if (lower.Contains("forge")) loader = ModLoaderType.Forge;
 
@@ -826,7 +827,8 @@ public sealed class InstanceImporterService : IInstanceImporter
                 try
                 {
                     using var z = ZipFile.OpenRead(firstJar);
-                    if (z.GetEntry("fabric.mod.json") is not null) loader = ModLoaderType.Fabric;
+                    if (z.GetEntry("quilt.mod.json") is not null) loader = ModLoaderType.Quilt;
+                    else if (z.GetEntry("fabric.mod.json") is not null) loader = ModLoaderType.Fabric;
                     else if (z.GetEntry("META-INF/neoforge.mods.toml") is not null) loader = ModLoaderType.NeoForge;
                     else if (z.GetEntry("META-INF/mods.toml") is not null || z.GetEntry("mcmod.info") is not null) loader = ModLoaderType.Forge;
                 }
@@ -842,6 +844,8 @@ public sealed class InstanceImporterService : IInstanceImporter
         var lower = raw.ToLowerInvariant();
         if (lower.StartsWith("neoforge"))
             return (ModLoaderType.NeoForge, raw.Contains('-') ? raw[(raw.IndexOf('-') + 1)..] : null);
+        if (lower.StartsWith("quilt"))
+            return (ModLoaderType.Quilt, raw.Contains('-') ? raw[(raw.IndexOf('-') + 1)..] : null);
         if (lower.StartsWith("fabric"))
             return (ModLoaderType.Fabric, raw.Contains('-') ? raw[(raw.IndexOf('-') + 1)..] : null);
         if (lower.StartsWith("forge"))

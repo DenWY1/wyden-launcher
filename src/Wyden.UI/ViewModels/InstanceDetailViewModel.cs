@@ -4,8 +4,10 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Wyden.Core.Helpers;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
+using Wyden.Infrastructure.Mods;
 using Wyden.UI.Rendering;
 using Wyden.UI.Services;
 
@@ -167,7 +169,7 @@ public sealed partial class InstalledModRowViewModel : ViewModelBase
 
 public sealed record ModDependencyWarningRow(string SummaryText);
 
-public sealed class ModVersionSwitchOptionViewModel
+public sealed class ModVersionSwitchOptionViewModel : ViewModelBase
 {
     public ModVersionSwitchOptionViewModel(ModVersionFile version, bool isCurrent)
     {
@@ -188,9 +190,33 @@ public sealed class ModVersionSwitchOptionViewModel
     public bool IsBlockedDistribution => !Version.AllowDistribution || string.IsNullOrWhiteSpace(Version.DownloadUrl);
     public bool CanInstall => !IsCurrent && !IsBlockedDistribution;
 
+    public bool IsPreRelease =>
+        string.Equals(Version.VersionType, "beta", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(Version.VersionType, "alpha", StringComparison.OrdinalIgnoreCase);
+
+    public string ChannelBadge => Version.VersionType?.ToLowerInvariant() switch
+    {
+        "beta" => "Beta",
+        "alpha" => "Alpha",
+        _ => string.Empty
+    };
+
     public string SizeLabel => Version.FileSize >= 1024 * 1024
-        ? $"{Version.FileSize / (1024.0 * 1024.0):0.0} МБ"
-        : $"{Math.Max(1, Version.FileSize / 1024)} КБ";
+        ? L($"{Version.FileSize / (1024.0 * 1024.0):0.0} МБ", $"{Version.FileSize / (1024.0 * 1024.0):0.0} MB")
+        : L($"{Math.Max(1, Version.FileSize / 1024)} КБ", $"{Math.Max(1, Version.FileSize / 1024)} KB");
+
+    public string MetaLine
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            if (!string.IsNullOrWhiteSpace(GameVersionsSummary))
+                parts.Add(GameVersionsSummary);
+            parts.Add(DateLabel);
+            parts.Add(SizeLabel);
+            return string.Join("  ·  ", parts);
+        }
+    }
 }
 
 public sealed class InstanceUpgradeRowViewModel : ViewModelBase
@@ -269,11 +295,96 @@ public sealed record WorldBackupRowViewModel(
     public string CreatedLabel => CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
 }
 
-/// <summary>
-/// Полноценный экран управления и настройки конкретной сборки:
-/// вкладки Моды (мультивыбор, импорт .jar, безопасное удаление с проверкой зависимостей),
-/// Ресурспаки, Шейдеры, Миры, Логи и индивидуальные Настройки сборки (с реальными версиями загрузчиков).
-/// </summary>
+public sealed partial class InstanceSnapshotRowViewModel : ViewModelBase
+{
+    public InstanceSnapshotRowViewModel(InstanceSnapshot snapshot)
+    {
+        Snapshot = snapshot;
+    }
+
+    public InstanceSnapshot Snapshot { get; }
+    public string Id => Snapshot.Id;
+    public string Name => Snapshot.Name;
+    public string? Note => Snapshot.Note;
+    public bool HasNote => !string.IsNullOrWhiteSpace(Snapshot.Note);
+    public bool IsAuto => Snapshot.IsAuto;
+    public bool HasConfigArchive => Snapshot.HasConfigArchive;
+    public string CreatedLabel => Snapshot.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+
+    public string MetaLine
+    {
+        get
+        {
+            var loaderText = Snapshot.LoaderType == ModLoaderType.Vanilla
+                ? "Vanilla"
+                : string.IsNullOrWhiteSpace(Snapshot.LoaderVersion)
+                    ? Snapshot.LoaderType.ToString()
+                    : $"{Snapshot.LoaderType} {Snapshot.LoaderVersion}";
+            var modsPart = L(
+                $"модов: {Snapshot.TotalModsCount} (вкл: {Snapshot.EnabledModsCount})",
+                $"mods: {Snapshot.TotalModsCount} (on: {Snapshot.EnabledModsCount})");
+            return $"{CreatedLabel}  ·  MC {Snapshot.MinecraftVersion}  ·  {loaderText}  ·  {modsPart}";
+        }
+    }
+
+    [ObservableProperty] private bool _isDiffExpanded;
+    [ObservableProperty] private bool _isLoadingDiff;
+    [ObservableProperty] private string _diffSummaryText = string.Empty;
+
+    public void SetDiff(InstanceSnapshotDiff diff)
+    {
+        if (!diff.HasChanges)
+        {
+            DiffSummaryText = L(
+                "Изменений нет — сборка полностью совпадает с этим снапшотом.",
+                "No differences — this instance matches the snapshot.");
+            return;
+        }
+
+        var lines = new List<string>();
+        if (diff.MinecraftVersionChanged || diff.LoaderChanged)
+        {
+            lines.Add(L(
+                $"Версия в снапшоте: MC {Snapshot.MinecraftVersion} ({Snapshot.LoaderType} {Snapshot.LoaderVersion})",
+                $"Snapshot version: MC {Snapshot.MinecraftVersion} ({Snapshot.LoaderType} {Snapshot.LoaderVersion})"));
+        }
+
+        if (diff.AddedSinceSnapshot.Count > 0)
+        {
+            var preview = string.Join(", ", diff.AddedSinceSnapshot.Take(6));
+            var tail = diff.AddedSinceSnapshot.Count > 6 ? $" (+{diff.AddedSinceSnapshot.Count - 6})" : string.Empty;
+            lines.Add(L(
+                $"Новые после снапшота ({diff.AddedSinceSnapshot.Count}): {preview}{tail}",
+                $"Added since snapshot ({diff.AddedSinceSnapshot.Count}): {preview}{tail}"));
+        }
+
+        if (diff.RemovedSinceSnapshot.Count > 0)
+        {
+            var preview = string.Join(", ", diff.RemovedSinceSnapshot.Take(6));
+            var tail = diff.RemovedSinceSnapshot.Count > 6 ? $" (+{diff.RemovedSinceSnapshot.Count - 6})" : string.Empty;
+            lines.Add(L(
+                $"Удалены после снапшота ({diff.RemovedSinceSnapshot.Count}): {preview}{tail}",
+                $"Removed since snapshot ({diff.RemovedSinceSnapshot.Count}): {preview}{tail}"));
+        }
+
+        if (diff.ChangedStateOrVersion.Count > 0)
+        {
+            var preview = string.Join(", ", diff.ChangedStateOrVersion.Take(6));
+            var tail = diff.ChangedStateOrVersion.Count > 6 ? $" (+{diff.ChangedStateOrVersion.Count - 6})" : string.Empty;
+            lines.Add(L(
+                $"Изменены (версия или статус, {diff.ChangedStateOrVersion.Count}): {preview}{tail}",
+                $"Changed (version or state, {diff.ChangedStateOrVersion.Count}): {preview}{tail}"));
+        }
+
+        DiffSummaryText = string.Join(Environment.NewLine, lines);
+    }
+
+    public void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(MetaLine));
+    }
+}
+
 public sealed partial class InstanceDetailViewModel : ViewModelBase
 {
     private readonly IInstanceRepository _instanceRepository;
@@ -287,9 +398,12 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     private readonly IInstanceManifestService _manifestService;
     private readonly ISettingsStore _settingsStore;
     private readonly IBackupService _backupService;
+    private readonly IInstanceSnapshotService _snapshotService;
+    private readonly IModBisectService _modBisectService;
     private readonly IconEditorViewModel _iconEditor;
     private readonly Action _onGoBack;
     private readonly Action<Instance> _onPlayInstance;
+    private readonly Action<string> _onCancelOrStopInstance;
     private readonly Action<Instance, ModContentType> _onOpenCatalogForInstance;
     private readonly Action<string> _onAnalyzeCrash;
     private readonly Func<Task> _onLibraryChanged;
@@ -323,9 +437,12 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         IInstanceManifestService manifestService,
         ISettingsStore settingsStore,
         IBackupService backupService,
+        IInstanceSnapshotService snapshotService,
+        IModBisectService modBisectService,
         IconEditorViewModel iconEditor,
         Action onGoBack,
         Action<Instance> onPlayInstance,
+        Action<string> onCancelOrStopInstance,
         Action<Instance, ModContentType> onOpenCatalogForInstance,
         Action<string> onAnalyzeCrash,
         Func<Task> onLibraryChanged)
@@ -341,9 +458,12 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _manifestService = manifestService;
         _settingsStore = settingsStore;
         _backupService = backupService;
+        _snapshotService = snapshotService;
+        _modBisectService = modBisectService;
         _iconEditor = iconEditor;
         _onGoBack = onGoBack;
         _onPlayInstance = onPlayInstance;
+        _onCancelOrStopInstance = onCancelOrStopInstance;
         _onOpenCatalogForInstance = onOpenCatalogForInstance;
         _onAnalyzeCrash = onAnalyzeCrash;
         _onLibraryChanged = onLibraryChanged;
@@ -364,6 +484,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     public ObservableCollection<LocalContentFileItem> DataPacks { get; } = [];
     public ObservableCollection<LocalContentFileItem> Worlds { get; } = [];
     public ObservableCollection<WorldBackupRowViewModel> WorldBackups { get; } = [];
+    public ObservableCollection<InstanceSnapshotRowViewModel> Snapshots { get; } = [];
     public ObservableCollection<InstanceGroup> AvailableGroups { get; } = [];
     public ObservableCollection<string> AvailableMinecraftVersions { get; } = [];
     public ObservableCollection<ModLoaderVersionInfo> AvailableEditLoaderVersions { get; } = [];
@@ -373,9 +494,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     public ObservableCollection<ModDependencyWarningRow> ReverseDependencyWarnings { get; } = [];
 
     public IReadOnlyList<ModLoaderType> AvailableLoaders { get; } =
-        [ModLoaderType.Vanilla, ModLoaderType.Fabric, ModLoaderType.Forge, ModLoaderType.NeoForge];
+        [ModLoaderType.Vanilla, ModLoaderType.Fabric, ModLoaderType.Quilt, ModLoaderType.Forge, ModLoaderType.NeoForge];
 
-    // Active content tab: 0=Mods, 1=ResourcePacks, 2=Shaders, 3=Worlds, 4=Logs, 6=DataPacks (5 is reserved sentinel for Settings popup)
+    // Active content tab: 0=Mods, 1=ResourcePacks, 2=Shaders, 3=Worlds, 4=Logs, 6=DataPacks, 7=Snapshots (5 is reserved sentinel for Settings popup)
     [ObservableProperty] private int _activeTabIndex;
     public bool IsTabMods => ActiveTabIndex == 0;
     public bool IsTabResourcePacks => ActiveTabIndex == 1;
@@ -383,6 +504,75 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     public bool IsTabWorlds => ActiveTabIndex == 3;
     public bool IsTabLogs => ActiveTabIndex == 4;
     public bool IsTabDataPacks => ActiveTabIndex == 6;
+    public bool IsTabSnapshots => ActiveTabIndex == 7;
+
+    // Snapshots tab state
+    [ObservableProperty] private string _createSnapshotName = string.Empty;
+    [ObservableProperty] private bool _createSnapshotIncludeConfigs;
+    [ObservableProperty] private bool _isSnapshotBusy;
+    [ObservableProperty] private string? _snapshotsStatusMessage;
+    [ObservableProperty] private bool _snapshotsStatusIsError;
+
+    partial void OnSnapshotsStatusMessageChanged(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && !SnapshotsStatusIsError && !IsSnapshotBusy)
+            ScheduleAutoClear("snapshots-status", () => SnapshotsStatusMessage = null, 4500);
+        else
+            CancelAutoClear("snapshots-status");
+    }
+
+    // Mod Bisect state
+    [ObservableProperty] private ModBisectSession? _activeBisectSession;
+    [ObservableProperty] private bool _isBisectBusy;
+    [ObservableProperty] private bool _isBisectConfirmOpen;
+
+    public bool HasActiveBisect => ActiveBisectSession is not null;
+    public bool IsBisectRunning => ActiveBisectSession?.State == ModBisectState.Running;
+    public bool IsBisectFoundCulprit => ActiveBisectSession?.State == ModBisectState.FoundCulprit;
+    public bool IsBisectNoCulprit => ActiveBisectSession?.State == ModBisectState.NoCulpritFound;
+    public bool CanStartModBisect => !HasActiveBisect && !IsBisectConfirmOpen && !IsBisectBusy && _allMods.Count(m => m.IsEnabled) >= 2;
+    public string BisectCulpritName => ActiveBisectSession?.CulpritDisplayName ?? ActiveBisectSession?.CulpritFileName ?? string.Empty;
+    public string BisectCulpritFile => ActiveBisectSession?.CulpritFileName ?? string.Empty;
+
+    public string BisectStepHeader => ActiveBisectSession is null
+        ? string.Empty
+        : L(
+            $"Mod Bisect · Шаг {ActiveBisectSession.StepNumber} из ~{ActiveBisectSession.EstimatedTotalSteps}",
+            $"Mod Bisect · Step {ActiveBisectSession.StepNumber} of ~{ActiveBisectSession.EstimatedTotalSteps}");
+
+    public string BisectStepBody
+    {
+        get
+        {
+            var s = ActiveBisectSession;
+            if (s is null)
+                return string.Empty;
+
+            var pinnedNote = s.PinnedLibraryFiles.Count > 0
+                ? L($" (+ {s.PinnedLibraryFiles.Count} базовых библ. закреплены)", $" (+ {s.PinnedLibraryFiles.Count} core libs pinned)")
+                : string.Empty;
+
+            return L(
+                $"Сейчас активна тестовая половина: {s.ActiveHalfFiles.Count} из {s.SuspectFiles.Count} подозреваемых модов{pinnedNote}. Запустите Minecraft и отметьте результат.",
+                $"Testing active half: {s.ActiveHalfFiles.Count} of {s.SuspectFiles.Count} suspect mods{pinnedNote}. Launch Minecraft and report whether the issue still happens.");
+        }
+    }
+
+    partial void OnActiveBisectSessionChanged(ModBisectSession? value)
+    {
+        OnPropertyChanged(nameof(HasActiveBisect));
+        OnPropertyChanged(nameof(IsBisectRunning));
+        OnPropertyChanged(nameof(IsBisectFoundCulprit));
+        OnPropertyChanged(nameof(IsBisectNoCulprit));
+        OnPropertyChanged(nameof(CanStartModBisect));
+        OnPropertyChanged(nameof(BisectStepHeader));
+        OnPropertyChanged(nameof(BisectStepBody));
+        OnPropertyChanged(nameof(BisectCulpritName));
+        OnPropertyChanged(nameof(BisectCulpritFile));
+    }
+
+    partial void OnIsBisectBusyChanged(bool value) => OnPropertyChanged(nameof(CanStartModBisect));
+    partial void OnIsBisectConfirmOpenChanged(bool value) => OnPropertyChanged(nameof(CanStartModBisect));
 
     [ObservableProperty] private DatapackTargetOption? _selectedDatapackTarget;
     [ObservableProperty] private string? _datapacksStatusMessage;
@@ -419,9 +609,11 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     }
 
     // Popup Modal: Instance Settings & Selective Export
-    [ObservableProperty] private bool _isInstanceSettingsModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveInstanceSettingsModal))] private bool _isInstanceSettingsModalOpen;
+    public InstanceDetailViewModel? ActiveInstanceSettingsModal => IsInstanceSettingsModalOpen ? this : null;
     [ObservableProperty] private int _settingsTabIndex; // 0=General, 1=Java/RAM, 2=Export & Actions
-    [ObservableProperty] private bool _isExportModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveExportModal))] private bool _isExportModalOpen;
+    public InstanceDetailViewModel? ActiveExportModal => IsExportModalOpen ? this : null;
     [ObservableProperty] private bool _isExporting;
     [ObservableProperty] private string? _exportStatusMessage;
     [ObservableProperty] private bool _exportAllMode;
@@ -495,15 +687,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             SettingsTabIndex = Math.Clamp(idx, 0, 2);
     }
 
-    [RelayCommand]
-    private void ApplyRamPreset(string mbStr)
-    {
-        if (int.TryParse(mbStr, out var mb))
-        {
-            OverrideRam = true;
-            OverrideRamMb = Math.Clamp(mb, 1024, 16384);
-        }
-    }
+    public int MaxAllocatableRamMb => SystemMemoryHelper.MaxAllocatableRamMb;
 
     // Header
     [ObservableProperty] private string _instanceName = string.Empty;
@@ -558,14 +742,16 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     }
 
     // Safe Mod / Content Deletion Modal
-    [ObservableProperty] private bool _isModDeleteModalOpen;
-    [ObservableProperty] private bool _moveDeletedModsToRecycleBin = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveModDeleteModal))] private bool _isModDeleteModalOpen;
+    public InstanceDetailViewModel? ActiveModDeleteModal => IsModDeleteModalOpen ? this : null;
+    [ObservableProperty] private bool _moveDeletedModsToRecycleBin;
     [ObservableProperty] private string? _modDeleteError;
     [ObservableProperty] private bool _isDeletingGeneralContent;
 
     // Delete Instance Confirmation Modal (from Instance Settings)
-    [ObservableProperty] private bool _isDeleteInstanceConfirmOpen;
-    [ObservableProperty] private bool _deleteInstanceMoveFolderToRecycleBin = true;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveDeleteInstanceConfirmModal))] private bool _isDeleteInstanceConfirmOpen;
+    public InstanceDetailViewModel? ActiveDeleteInstanceConfirmModal => IsDeleteInstanceConfirmOpen ? this : null;
+    [ObservableProperty] private bool _deleteInstanceMoveFolderToRecycleBin;
     [ObservableProperty] private string? _deleteInstanceError;
 
     public bool HasMods => ModsCount > 0;
@@ -611,6 +797,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         OnPropertyChanged(nameof(UpdateAllButtonLabel));
         OnPropertyChanged(nameof(ModsSelectionSummary));
         OnPropertyChanged(nameof(OverrideRamDisplay));
+        OnPropertyChanged(nameof(BisectStepHeader));
+        OnPropertyChanged(nameof(BisectStepBody));
+        foreach (var snap in Snapshots)
+            snap.RefreshLocalization();
         if (_model is not null)
             RebuildDatapackTargets(_pathService.GetInstanceGameDirectory(_model.EffectiveFolderKey));
     }
@@ -638,6 +828,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsTabWorlds));
         OnPropertyChanged(nameof(IsTabLogs));
         OnPropertyChanged(nameof(IsTabDataPacks));
+        OnPropertyChanged(nameof(IsTabSnapshots));
     }
 
     partial void OnModsCountChanged(int value)
@@ -706,9 +897,16 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     {
         _model = instance;
         var openSettingsPopup = initialTab == 5;
-        ActiveTabIndex = openSettingsPopup ? 0 : (initialTab == 6 ? 6 : Math.Clamp(initialTab, 0, 4));
+        ActiveTabIndex = openSettingsPopup ? 0 : (initialTab is 6 or 7 ? initialTab : Math.Clamp(initialTab, 0, 4));
         SettingsStatusMessage = null;
         ModsStatusMessage = null;
+        SnapshotsStatusMessage = null;
+        _availableModUpdates = [];
+        AvailableUpdatesCount = 0;
+        IsUpgradeModalOpen = false;
+        IsExportModalOpen = false;
+        IsModVersionModalOpen = false;
+        IsBisectConfirmOpen = false;
         IsModDeleteModalOpen = false;
         IsDeleteInstanceConfirmOpen = false;
         DeleteInstanceError = null;
@@ -777,7 +975,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
 
         OverrideRam = _model.Overrides.AllocatedRamMb.HasValue;
-        OverrideRamMb = _model.Overrides.AllocatedRamMb ?? 4096;
+        OverrideRamMb = SystemMemoryHelper.ClampRamMb(_model.Overrides.AllocatedRamMb ?? _settingsStore.Current.DefaultRamMb);
         OverrideJava = !string.IsNullOrWhiteSpace(_model.Overrides.JavaExecutablePath);
         OverrideJavaPath = _model.Overrides.JavaExecutablePath ?? string.Empty;
         OverrideJvmArgs = _model.Overrides.AdditionalJvmArgs ?? string.Empty;
@@ -900,7 +1098,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     private void SelectTab(string tabStr)
     {
         if (int.TryParse(tabStr, out var idx))
-            ActiveTabIndex = idx == 6 ? 6 : Math.Clamp(idx, 0, 4);
+            ActiveTabIndex = idx is 6 or 7 ? idx : Math.Clamp(idx, 0, 4);
     }
 
     [RelayCommand]
@@ -926,11 +1124,75 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             ModFilterMode = Math.Clamp(m, 0, 2);
     }
 
+    // Live launch & running state for the currently opened instance
+    [ObservableProperty] private bool _isLaunchingThisInstance;
+    [ObservableProperty] private bool _isRunningThisInstance;
+    [ObservableProperty] private bool _isAnotherInstanceLaunching;
+    [ObservableProperty] private string _launchStatusText = string.Empty;
+    [ObservableProperty] private double _launchProgressPercent;
+    [ObservableProperty] private bool _isLaunchProgressIndeterminate;
+
+    public bool IsIdleThisInstance => !IsLaunchingThisInstance && !IsRunningThisInstance;
+    public bool CanPlayThisInstance => IsIdleThisInstance && !IsAnotherInstanceLaunching;
+
+    partial void OnIsLaunchingThisInstanceChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsIdleThisInstance));
+        OnPropertyChanged(nameof(CanPlayThisInstance));
+    }
+
+    partial void OnIsRunningThisInstanceChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsIdleThisInstance));
+        OnPropertyChanged(nameof(CanPlayThisInstance));
+    }
+
+    partial void OnIsAnotherInstanceLaunchingChanged(bool value) =>
+        OnPropertyChanged(nameof(CanPlayThisInstance));
+
+    public void UpdateLaunchState(
+        string? launchingInstanceId,
+        IReadOnlyCollection<string> runningInstanceIds,
+        string? statusText,
+        double progressPercent,
+        bool isIndeterminate)
+    {
+        var currentId = _model?.Id;
+        var launchingThis = !string.IsNullOrWhiteSpace(currentId) &&
+                            string.Equals(launchingInstanceId, currentId, StringComparison.OrdinalIgnoreCase);
+        var runningThis = !string.IsNullOrWhiteSpace(currentId) &&
+                          runningInstanceIds.Any(id => string.Equals(id, currentId, StringComparison.OrdinalIgnoreCase));
+        var launchingOther = !string.IsNullOrWhiteSpace(launchingInstanceId) && !launchingThis;
+
+        IsLaunchingThisInstance = launchingThis;
+        IsRunningThisInstance = runningThis && !launchingThis;
+        IsAnotherInstanceLaunching = launchingOther;
+        if (launchingThis)
+        {
+            LaunchStatusText = statusText ?? string.Empty;
+            LaunchProgressPercent = progressPercent;
+            IsLaunchProgressIndeterminate = isIndeterminate;
+        }
+        else
+        {
+            LaunchStatusText = string.Empty;
+            LaunchProgressPercent = 0;
+            IsLaunchProgressIndeterminate = false;
+        }
+    }
+
     [RelayCommand]
     private void Play()
     {
-        if (_model is not null)
+        if (_model is not null && CanPlayThisInstance)
             _onPlayInstance(_model);
+    }
+
+    [RelayCommand]
+    private void CancelOrStop()
+    {
+        if (_model is not null)
+            _onCancelOrStopInstance(_model.Id);
     }
 
     [RelayCommand]
@@ -1124,7 +1386,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     private void DeleteInstance()
     {
         if (_model is null) return;
-        DeleteInstanceMoveFolderToRecycleBin = true;
+        DeleteInstanceMoveFolderToRecycleBin = false;
         DeleteInstanceError = null;
         IsDeleteInstanceConfirmOpen = true;
     }
@@ -1144,12 +1406,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         try
         {
-            if (DeleteInstanceMoveFolderToRecycleBin)
-            {
-                var instanceDir = _pathService.GetInstanceDirectory(_model.EffectiveFolderKey);
-                if (Directory.Exists(instanceDir))
-                    await _modManagementService.DeletePathAsync(instanceDir, moveToRecycleBin: true);
-            }
+            var instanceDir = _pathService.GetInstanceDirectory(_model.EffectiveFolderKey);
+            if (Directory.Exists(instanceDir))
+                await _modManagementService.DeletePathAsync(instanceDir, moveToRecycleBin: DeleteInstanceMoveFolderToRecycleBin);
 
             await _instanceRepository.DeleteInstanceAsync(_model.Id);
             IsDeleteInstanceConfirmOpen = false;
@@ -1172,6 +1431,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         var scannedMods = await _modManagementService.ScanInstanceModsAsync(_model);
         var updateLookup = _availableModUpdates.ToDictionary(u => u.InstalledFileName, StringComparer.OrdinalIgnoreCase);
 
+        var oldMods = _allMods;
         _allMods = scannedMods
             .Select(entry =>
             {
@@ -1184,6 +1444,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         ModsCount = _allMods.Count;
         ApplyModFilter();
+        DisposeModRowIcons(oldMods);
 
         var dbAll = await _modRepository.GetByInstanceAsync(_model.Id);
         var dbIconByFile = dbAll
@@ -1211,7 +1472,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             if (dbByBase.TryGetValue(baseName, out var dbItem)) rp.ApplyCatalogMetadata(dbItem);
             if (dbIconByFile.TryGetValue(rp.FileName, out var url)) rp.IconUrl = url;
         }
+        var oldRps = ResourcePacks.ToList();
         LoadCollection(ResourcePacks, rps);
+        DisposeContentIcons(oldRps);
 
         var shaders = ScanFilesAndFolders(Path.Combine(gameDir, "shaderpacks"), [".zip"]);
         foreach (var sh in shaders)
@@ -1221,13 +1484,18 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             if (dbByBase.TryGetValue(baseName, out var dbItem)) sh.ApplyCatalogMetadata(dbItem);
             if (dbIconByFile.TryGetValue(sh.FileName, out var url)) sh.IconUrl = url;
         }
+        var oldShaders = ShaderPacks.ToList();
         LoadCollection(ShaderPacks, shaders);
+        DisposeContentIcons(oldShaders);
 
         LoadCollection(Worlds, ScanDirectories(Path.Combine(gameDir, "saves")));
         RebuildDatapackTargets(gameDir);
         await RefreshWorldBackupsAsync();
+        await RefreshSnapshotsAsync();
+        await RefreshBisectStateAsync();
+        OnPropertyChanged(nameof(CanStartModBisect));
 
-        _ = LoadContentIconsAsync(_allMods.ToList(), rps, shaders.Concat(DataPacks).ToList());
+        _ = LoadContentIconsAsync(_allMods.ToList(), rps, shaders);
 
         // If any installed mods/packs/shaders still lack an icon URL from Modrinth/CurseForge, enrich silently in background
         var needsEnrich = _allMods.Any(m => string.IsNullOrWhiteSpace(m.Entry.IconUrl))
@@ -1291,7 +1559,9 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
     {
         if (_model is null || SelectedDatapackTarget is null)
         {
+            var prev = DataPacks.ToList();
             DataPacks.Clear();
+            DisposeContentIcons(prev);
             return;
         }
 
@@ -1310,8 +1580,32 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
                 dp.IconUrl = url;
         }
 
+        var oldPacks = DataPacks.ToList();
         LoadCollection(DataPacks, packs);
-        _ = LoadContentIconsAsync([], [], packs);
+        DisposeContentIcons(oldPacks);
+        _ = LoadDataPackIconsAsync(packs);
+    }
+
+    private CancellationTokenSource? _datapackIconCts;
+
+    private async Task LoadDataPackIconsAsync(List<LocalContentFileItem> packs)
+    {
+        _datapackIconCts?.Cancel();
+        _datapackIconCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _datapackIconCts = cts;
+        var token = cts.Token;
+
+        using var gate = new SemaphoreSlim(4, 4);
+        var tasks = packs.Select(item => LoadSingleContentItemIconAsync(item, gate, token)).ToList();
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        catch
+        {
+            // Ignore cancellation
+        }
     }
 
     [RelayCommand]
@@ -1422,42 +1716,66 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _iconLoadCts?.Dispose();
         var cts = new CancellationTokenSource();
         _iconLoadCts = cts;
+        var token = cts.Token;
 
         try
         {
-            var tasks = new List<Task>();
+            using var gate = new SemaphoreSlim(6, 6);
+            var tasks = new List<Task>(mods.Count + rps.Count + shaders.Count);
 
-            foreach (var mod in mods.Where(m => !string.IsNullOrWhiteSpace(m.Entry.IconUrl)))
+            foreach (var mod in mods)
             {
                 tasks.Add(Task.Run(async () =>
                 {
-                    var path = await _catalogService.GetCachedContentIconPathAsync(mod.Entry.IconUrl, mod.Entry.ProjectId ?? mod.FileName, cts.Token);
-                    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || cts.IsCancellationRequested) return;
+                    await gate.WaitAsync(token);
                     try
                     {
+                        if (token.IsCancellationRequested) return;
+
+                        string? path = null;
+                        if (!string.IsNullOrWhiteSpace(mod.Entry.IconUrl))
+                        {
+                            path = await _catalogService.GetCachedContentIconPathAsync(
+                                mod.Entry.IconUrl,
+                                mod.Entry.ProjectId ?? mod.FileName,
+                                token);
+                        }
+
+                        // Fallback for manually installed / offline mods: extract embedded icon directly from the .jar
+                        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                            path = LocalArchiveIconExtractor.TryExtractIconToCache(mod.Entry.FullPath, _pathService.CacheDirectory);
+
+                        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || token.IsCancellationRequested)
+                            return;
+
                         await using var fs = File.OpenRead(path);
                         var bmp = Bitmap.DecodeToWidth(fs, 64);
-                        Dispatcher.UIThread.Post(() => mod.IconBitmap = bmp);
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            if (token.IsCancellationRequested)
+                            {
+                                try { bmp.Dispose(); } catch { /* ignore */ }
+                                return;
+                            }
+
+                            var prev = mod.IconBitmap;
+                            mod.IconBitmap = bmp;
+                            if (prev is not null && !ReferenceEquals(prev, bmp))
+                            {
+                                try { prev.Dispose(); } catch { /* ignore */ }
+                            }
+                        });
                     }
                     catch { /* ignore */ }
-                }, cts.Token));
+                    finally
+                    {
+                        gate.Release();
+                    }
+                }, token));
             }
 
-            foreach (var item in rps.Concat(shaders).Where(x => !string.IsNullOrWhiteSpace(x.IconUrl)))
-            {
-                tasks.Add(Task.Run(async () =>
-                {
-                    var path = await _catalogService.GetCachedContentIconPathAsync(item.IconUrl, item.FileName, cts.Token);
-                    if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || cts.IsCancellationRequested) return;
-                    try
-                    {
-                        await using var fs = File.OpenRead(path);
-                        var bmp = Bitmap.DecodeToWidth(fs, 64);
-                        Dispatcher.UIThread.Post(() => item.IconBitmap = bmp);
-                    }
-                    catch { /* ignore */ }
-                }, cts.Token));
-            }
+            foreach (var item in rps.Concat(shaders))
+                tasks.Add(LoadSingleContentItemIconAsync(item, gate, token));
 
             await Task.WhenAll(tasks);
         }
@@ -1467,9 +1785,89 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
+    private Task LoadSingleContentItemIconAsync(LocalContentFileItem item, SemaphoreSlim gate, CancellationToken token) =>
+        Task.Run(async () =>
+        {
+            await gate.WaitAsync(token);
+            try
+            {
+                if (token.IsCancellationRequested) return;
+
+                string? path = null;
+                if (!string.IsNullOrWhiteSpace(item.IconUrl))
+                    path = await _catalogService.GetCachedContentIconPathAsync(item.IconUrl, item.FileName, token);
+
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                    path = LocalArchiveIconExtractor.TryExtractIconToCache(item.FullPath, _pathService.CacheDirectory);
+
+                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || token.IsCancellationRequested)
+                    return;
+
+                await using var fs = File.OpenRead(path);
+                var bmp = Bitmap.DecodeToWidth(fs, 64);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        try { bmp.Dispose(); } catch { /* ignore */ }
+                        return;
+                    }
+
+                    var prev = item.IconBitmap;
+                    item.IconBitmap = bmp;
+                    if (prev is not null && !ReferenceEquals(prev, bmp))
+                    {
+                        try { prev.Dispose(); } catch { /* ignore */ }
+                    }
+                });
+            }
+            catch { /* ignore */ }
+            finally
+            {
+                gate.Release();
+            }
+        }, token);
+
+    public void TrimTransientMemory()
+    {
+        _iconLoadCts?.Cancel();
+        _datapackIconCts?.Cancel();
+        DisposeModRowIcons(_allMods);
+        DisposeContentIcons(ResourcePacks);
+        DisposeContentIcons(ShaderPacks);
+        DisposeContentIcons(DataPacks);
+        LatestLogText = string.Empty;
+    }
+
+    private static void DisposeModRowIcons(IEnumerable<InstalledModRowViewModel> rows)
+    {
+        foreach (var m in rows)
+        {
+            var bmp = m.IconBitmap;
+            m.IconBitmap = null;
+            if (bmp is not null)
+            {
+                try { bmp.Dispose(); } catch { /* ignore */ }
+            }
+        }
+    }
+
+    private static void DisposeContentIcons(IEnumerable<LocalContentFileItem> items)
+    {
+        foreach (var item in items)
+        {
+            var bmp = item.IconBitmap;
+            item.IconBitmap = null;
+            if (bmp is not null)
+            {
+                try { bmp.Dispose(); } catch { /* ignore */ }
+            }
+        }
+    }
+
     [ObservableProperty] private bool _isCheckingCompatibility;
 
-    public bool CanCheckFabricCompatibility => _model?.LoaderType == ModLoaderType.Fabric;
+    public bool CanCheckFabricCompatibility => _model is not null && _model.LoaderType != ModLoaderType.Vanilla;
 
     [RelayCommand]
     private async Task CheckAndFixCompatibilityAsync()
@@ -1481,8 +1879,8 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         IsCheckingCompatibility = true;
         ModsStatusIsError = false;
         ModsStatusMessage = L(
-            "Проверка совместимости fabric.mod.json всех установленных модов...",
-            "Checking fabric.mod.json compatibility across all installed mods...");
+            "Проверка совместимости метаданных всех установленных модов...",
+            "Checking mod metadata compatibility across all installed mods...");
 
         try
         {
@@ -1555,10 +1953,11 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             _availableModUpdates = updates.ToList();
             AvailableUpdatesCount = _availableModUpdates.Count;
 
-            // Reload DB-enriched icon URLs and apply update badges cleanly
+            // Reload DB-enriched icon URLs and apply update badges
             var refreshedMods = await _modManagementService.ScanInstanceModsAsync(targetInstance);
             var updateLookup = _availableModUpdates.ToDictionary(u => u.InstalledFileName, StringComparer.OrdinalIgnoreCase);
 
+            var oldMods = _allMods;
             _allMods = refreshedMods
                 .Select(entry =>
                 {
@@ -1571,6 +1970,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
             ModsCount = _allMods.Count;
             ApplyModFilter();
+            DisposeModRowIcons(oldMods);
 
             var dbAll = await _modRepository.GetByInstanceAsync(targetInstance.Id);
             var dbIconByFile = dbAll
@@ -1618,6 +2018,20 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         try
         {
+            ModsStatusMessage = L("Создание защитного снапшота...", "Creating safety snapshot...");
+            try
+            {
+                await _snapshotService.CreateSnapshotAsync(
+                    _model,
+                    L($"Перед обновлением модов ({_availableModUpdates.Count})", $"Before updating mods ({_availableModUpdates.Count})"),
+                    isAuto: true,
+                    includeConfigs: false);
+            }
+            catch
+            {
+                // Safety snapshot is best-effort and should not block mod updates
+            }
+
             var progress = new Progress<string>(msg => ModsStatusMessage = msg);
             var updated = await _catalogService.ApplyUpdatesAsync(_model, _availableModUpdates, progress);
             _availableModUpdates.Clear();
@@ -1671,17 +2085,42 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
-    // --- Universal Content Version Switcher (Mods, Resource Packs, Shaders, Datapacks) ---
     public ObservableCollection<ModVersionSwitchOptionViewModel> ModVersionOptions { get; } = [];
+    private List<ModVersionSwitchOptionViewModel> _allLoadedVersionOptions = [];
 
     private ContentVersionSwitchTarget? _versionSwitchTarget;
 
-    [ObservableProperty] private bool _isModVersionModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveModVersionModal))] private bool _isModVersionModalOpen;
+    public InstanceDetailViewModel? ActiveModVersionModal => IsModVersionModalOpen ? this : null;
     [ObservableProperty] private InstalledModRowViewModel? _versionSwitchMod;
     [ObservableProperty] private bool _isLoadingModVersions;
     [ObservableProperty] private bool _isApplyingModVersion;
     [ObservableProperty] private bool _showAllMcVersionsForMod;
+    [ObservableProperty] private string _modVersionSearchQuery = string.Empty;
     [ObservableProperty] private string? _modVersionModalError;
+
+    public string ModVersionsCountSummary => ModVersionOptions.Count > 0
+        ? L($"Доступно версий: {ModVersionOptions.Count}", $"Available versions: {ModVersionOptions.Count}")
+        : string.Empty;
+
+    partial void OnModVersionSearchQueryChanged(string value) => ApplyModVersionSearchFilter();
+
+    private void ApplyModVersionSearchFilter()
+    {
+        var term = ModVersionSearchQuery.Trim();
+        ModVersionOptions.Clear();
+        foreach (var opt in _allLoadedVersionOptions)
+        {
+            if (string.IsNullOrWhiteSpace(term) ||
+                opt.VersionNumber.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                opt.FileName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                opt.GameVersionsSummary.Contains(term, StringComparison.OrdinalIgnoreCase))
+            {
+                ModVersionOptions.Add(opt);
+            }
+        }
+        OnPropertyChanged(nameof(ModVersionsCountSummary));
+    }
 
     public string ModVersionModalTitle => _versionSwitchTarget?.DisplayName ?? string.Empty;
 
@@ -1740,7 +2179,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         OnPropertyChanged(nameof(ModVersionModalTitle));
         OnPropertyChanged(nameof(ModVersionModalSubtitle));
         ModVersionModalError = null;
+        ModVersionSearchQuery = string.Empty;
+        _allLoadedVersionOptions.Clear();
         ModVersionOptions.Clear();
+        OnPropertyChanged(nameof(ModVersionsCountSummary));
         ShowAllMcVersionsForMod = false;
         IsModVersionModalOpen = true;
 
@@ -1769,7 +2211,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         OnPropertyChanged(nameof(ModVersionModalTitle));
         OnPropertyChanged(nameof(ModVersionModalSubtitle));
         ModVersionModalError = null;
+        ModVersionSearchQuery = string.Empty;
+        _allLoadedVersionOptions.Clear();
         ModVersionOptions.Clear();
+        OnPropertyChanged(nameof(ModVersionsCountSummary));
         ShowAllMcVersionsForMod = false;
         IsModVersionModalOpen = true;
 
@@ -1784,7 +2229,10 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         VersionSwitchMod = null;
         _versionSwitchTarget = null;
         ModVersionModalError = null;
+        ModVersionSearchQuery = string.Empty;
+        _allLoadedVersionOptions.Clear();
         ModVersionOptions.Clear();
+        OnPropertyChanged(nameof(ModVersionsCountSummary));
     }
 
     private async Task LoadContentSwitchVersionsAsync(ContentVersionSwitchTarget target)
@@ -1890,13 +2338,15 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
                 ? target.FileName[..^9]
                 : target.FileName;
 
-            foreach (var v in versions.Take(40))
+            _allLoadedVersionOptions.Clear();
+            foreach (var v in versions.Take(60))
             {
                 var isCurrent =
                     (!string.IsNullOrWhiteSpace(currentVersionId) && string.Equals(v.VersionId, currentVersionId, StringComparison.OrdinalIgnoreCase)) ||
                     string.Equals(v.FileName, currentBaseFile, StringComparison.OrdinalIgnoreCase);
-                ModVersionOptions.Add(new ModVersionSwitchOptionViewModel(v, isCurrent));
+                _allLoadedVersionOptions.Add(new ModVersionSwitchOptionViewModel(v, isCurrent));
             }
+            ApplyModVersionSearchFilter();
 
             if (ModVersionOptions.Count == 0)
             {
@@ -2010,13 +2460,13 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
-    // --- Smart Conflict-Free Instance Minecraft Upgrade Wizard ---
     public ObservableCollection<string> UpgradeMinecraftVersions { get; } = [];
     public ObservableCollection<ModLoaderVersionInfo> AvailableUpgradeLoaderVersions { get; } = [];
     public ObservableCollection<InstanceUpgradeRowViewModel> UpgradePlanRows { get; } = [];
     public ObservableCollection<string> UpgradeConflictNotes { get; } = [];
 
-    [ObservableProperty] private bool _isUpgradeModalOpen;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ActiveUpgradeModal))] private bool _isUpgradeModalOpen;
+    public InstanceDetailViewModel? ActiveUpgradeModal => IsUpgradeModalOpen ? this : null;
     [ObservableProperty] private string _upgradeTargetMcVersion = string.Empty;
     [ObservableProperty] private ModLoaderType _upgradeTargetLoaderType = ModLoaderType.Fabric;
     [ObservableProperty] private ModLoaderVersionInfo? _selectedUpgradeLoaderVersion;
@@ -2063,7 +2513,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasUpgradeConflictNotes));
         OnPropertyChanged(nameof(CanAnalyzeUpgrade));
         OnPropertyChanged(nameof(CanApplyUpgrade));
-        _ = LoadUpgradeLoaderVersionsAndPlanAsync();
+        _ = RefreshUpgradeVersionsAndLoadAsync(value, autoSelectNewest: false);
     }
 
     partial void OnSelectedUpgradeLoaderVersionChanged(ModLoaderVersionInfo? value)
@@ -2126,22 +2576,52 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         if (!_mojangVersionsLoaded)
             await LoadMojangVersionsAsync();
 
+        IsUpgradeModalOpen = true;
+        UpgradeTargetLoaderType = _model.LoaderType;
+        await RefreshUpgradeVersionsAndLoadAsync(_model.LoaderType, autoSelectNewest: true);
+    }
+
+    private async Task RefreshUpgradeVersionsAndLoadAsync(ModLoaderType targetLoader, bool autoSelectNewest)
+    {
+        if (_model is null)
+            return;
+
+        IReadOnlySet<string>? supportedByLoader = null;
+        if (targetLoader != ModLoaderType.Vanilla)
+        {
+            try
+            {
+                supportedByLoader = await _modLoaderService.GetSupportedMinecraftVersionsAsync(targetLoader);
+            }
+            catch
+            {
+                supportedByLoader = null;
+            }
+        }
+
+        var prevTarget = UpgradeTargetMcVersion;
         UpgradeMinecraftVersions.Clear();
         foreach (var v in AvailableMinecraftVersions)
         {
-            if (_model.LoaderType == ModLoaderType.Vanilla || ModLoaderCompatibility.IsPlausiblySupported(_model.LoaderType, v))
+            var isSupported = targetLoader == ModLoaderType.Vanilla ||
+                              (supportedByLoader is { Count: > 0 }
+                                  ? supportedByLoader.Contains(v)
+                                  : ModLoaderCompatibility.IsPlausiblySupported(targetLoader, v));
+            if (isSupported)
                 UpgradeMinecraftVersions.Add(v);
         }
+
         if (!UpgradeMinecraftVersions.Contains(_model.MinecraftVersion))
             UpgradeMinecraftVersions.Insert(0, _model.MinecraftVersion);
 
-        var newestOther = UpgradeMinecraftVersions.FirstOrDefault(v =>
-            !string.Equals(v, _model.MinecraftVersion, StringComparison.OrdinalIgnoreCase) &&
-            SemanticVersionComparer.Compare(v, _model.MinecraftVersion) > 0);
+        if (autoSelectNewest || string.IsNullOrWhiteSpace(prevTarget) || !UpgradeMinecraftVersions.Contains(prevTarget))
+        {
+            var newestOther = UpgradeMinecraftVersions.FirstOrDefault(v =>
+                !string.Equals(v, _model.MinecraftVersion, StringComparison.OrdinalIgnoreCase) &&
+                SemanticVersionComparer.Compare(v, _model.MinecraftVersion) > 0);
+            UpgradeTargetMcVersion = newestOther ?? UpgradeMinecraftVersions.FirstOrDefault() ?? _model.MinecraftVersion;
+        }
 
-        IsUpgradeModalOpen = true;
-        UpgradeTargetLoaderType = _model.LoaderType;
-        UpgradeTargetMcVersion = newestOther ?? UpgradeMinecraftVersions.FirstOrDefault() ?? _model.MinecraftVersion;
         await LoadUpgradeLoaderVersionsAndPlanAsync();
     }
 
@@ -2299,6 +2779,21 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
 
         try
         {
+            UpgradeStatusMessage = L("Создание защитного снапшота...", "Creating safety snapshot...");
+            try
+            {
+                await _snapshotService.CreateSnapshotAsync(
+                    _model,
+                    L($"Перед обновлением до MC {_currentUpgradePlan.TargetMinecraftVersion}", $"Before upgrade to MC {_currentUpgradePlan.TargetMinecraftVersion}"),
+                    note: $"{_model.MinecraftVersion} ({_model.LoaderType}) -> {_currentUpgradePlan.TargetMinecraftVersion} ({_currentUpgradePlan.TargetLoaderType})",
+                    isAuto: true,
+                    includeConfigs: false);
+            }
+            catch
+            {
+                // Safety snapshot is best-effort and should not block instance upgrade
+            }
+
             var progress = new Progress<string>(msg => UpgradeStatusMessage = msg);
             var result = await _catalogService.ExecuteInstanceUpgradeAsync(
                 _model,
@@ -2381,6 +2876,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
             mod.UpdateEntry(updated);
             ModsStatusMessage = null;
             ApplyModFilter();
+            OnPropertyChanged(nameof(CanStartModBisect));
         }
         catch (Exception ex)
         {
@@ -2417,6 +2913,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
                 ? $"Включено модов: {changed}"
                 : $"Отключено модов: {changed}";
             ApplyModFilter();
+            OnPropertyChanged(nameof(CanStartModBisect));
         }
         catch (Exception ex)
         {
@@ -2464,7 +2961,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _pendingDeleteContentItem = item;
         IsDeletingGeneralContent = true;
         ModDeleteError = null;
-        MoveDeletedModsToRecycleBin = true;
+        MoveDeletedModsToRecycleBin = false;
 
         PendingDeleteModNames.Clear();
         PendingDeleteModNames.Add(item.FileName);
@@ -2479,7 +2976,7 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         _pendingDeleteContentItem = null;
         IsDeletingGeneralContent = false;
         ModDeleteError = null;
-        MoveDeletedModsToRecycleBin = true;
+        MoveDeletedModsToRecycleBin = false;
 
         PendingDeleteModNames.Clear();
         foreach (var t in targets)
@@ -2575,7 +3072,301 @@ public sealed partial class InstanceDetailViewModel : ViewModelBase
         }
     }
 
-    // --- Per-Instance Settings Commands ---
+    private async Task RefreshSnapshotsAsync()
+    {
+        if (_model is null)
+            return;
+
+        try
+        {
+            var list = await _snapshotService.ListSnapshotsAsync(_model);
+            Snapshots.Clear();
+            foreach (var snap in list)
+                Snapshots.Add(new InstanceSnapshotRowViewModel(snap));
+        }
+        catch
+        {
+            Snapshots.Clear();
+        }
+    }
+
+    private async Task RefreshBisectStateAsync()
+    {
+        if (_model is null)
+        {
+            ActiveBisectSession = null;
+            return;
+        }
+
+        try
+        {
+            ActiveBisectSession = await _modBisectService.GetActiveSessionAsync(_model);
+        }
+        catch
+        {
+            ActiveBisectSession = null;
+        }
+    }
+
+    [RelayCommand]
+    private async Task CreateSnapshotAsync()
+    {
+        if (_model is null || IsSnapshotBusy)
+            return;
+
+        IsSnapshotBusy = true;
+        SnapshotsStatusIsError = false;
+        SnapshotsStatusMessage = L("Создание снапшота...", "Creating snapshot...");
+        try
+        {
+            var name = string.IsNullOrWhiteSpace(CreateSnapshotName)
+                ? L($"Снапшот {DateTime.Now:dd.MM.yyyy HH:mm}", $"Snapshot {DateTime.Now:dd.MM.yyyy HH:mm}")
+                : CreateSnapshotName.Trim();
+
+            var created = await _snapshotService.CreateSnapshotAsync(
+                _model,
+                name,
+                note: null,
+                isAuto: false,
+                includeConfigs: CreateSnapshotIncludeConfigs);
+
+            CreateSnapshotName = string.Empty;
+            await RefreshSnapshotsAsync();
+            SnapshotsStatusIsError = false;
+            SnapshotsStatusMessage = L(
+                $"Снапшот «{created.Name}» создан (модов: {created.TotalModsCount}).",
+                $"Snapshot \"{created.Name}\" created ({created.TotalModsCount} mods).");
+        }
+        catch (Exception ex)
+        {
+            SnapshotsStatusIsError = true;
+            SnapshotsStatusMessage = L($"Ошибка создания снапшота: {ex.Message}", $"Snapshot creation failed: {ex.Message}");
+        }
+        finally
+        {
+            IsSnapshotBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ToggleSnapshotDiffAsync(InstanceSnapshotRowViewModel row)
+    {
+        if (_model is null)
+            return;
+
+        if (row.IsDiffExpanded)
+        {
+            row.IsDiffExpanded = false;
+            return;
+        }
+
+        row.IsLoadingDiff = true;
+        row.IsDiffExpanded = true;
+        try
+        {
+            var diff = await _snapshotService.ComputeDiffAsync(_model, row.Snapshot);
+            row.SetDiff(diff);
+        }
+        catch (Exception ex)
+        {
+            row.DiffSummaryText = L($"Ошибка сравнения: {ex.Message}", $"Diff failed: {ex.Message}");
+        }
+        finally
+        {
+            row.IsLoadingDiff = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RestoreSnapshotAsync(InstanceSnapshotRowViewModel row)
+    {
+        if (_model is null || IsSnapshotBusy || IsBisectBusy)
+            return;
+
+        IsSnapshotBusy = true;
+        SnapshotsStatusIsError = false;
+        SnapshotsStatusMessage = L($"Откат к снапшоту «{row.Name}»...", $"Restoring snapshot \"{row.Name}\"...");
+        try
+        {
+            var res = await _snapshotService.RestoreSnapshotAsync(_model, row.Id);
+            SyncFromModel();
+            await _onLibraryChanged();
+            await RefreshFilesAsync();
+
+            if (res.MissingPoolFiles.Count > 0)
+            {
+                SnapshotsStatusIsError = true;
+                SnapshotsStatusMessage = L(
+                    $"Откат выполнен частично: восстановлено {res.RestoredModsCount}, не найдено в пуле: {res.MissingPoolFiles.Count}.",
+                    $"Partially restored: {res.RestoredModsCount} mods restored, {res.MissingPoolFiles.Count} missing from asset pool.");
+            }
+            else
+            {
+                SnapshotsStatusIsError = false;
+                var cfgNote = res.RestoredConfigs ? L(" Конфиги config/ также восстановлены.", " config/ folder restored.") : string.Empty;
+                SnapshotsStatusMessage = L(
+                    $"Сборка восстановлена к «{row.Name}» (модов: {res.RestoredModsCount}, убрано лишних: {res.RemovedExtraModsCount}).{cfgNote}",
+                    $"Instance restored to \"{row.Name}\" ({res.RestoredModsCount} mods restored, {res.RemovedExtraModsCount} removed).{cfgNote}");
+            }
+        }
+        catch (Exception ex)
+        {
+            SnapshotsStatusIsError = true;
+            SnapshotsStatusMessage = L($"Ошибка отката: {ex.Message}", $"Restore failed: {ex.Message}");
+        }
+        finally
+        {
+            IsSnapshotBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task DeleteSnapshotAsync(InstanceSnapshotRowViewModel row)
+    {
+        if (_model is null || IsSnapshotBusy)
+            return;
+
+        try
+        {
+            await _snapshotService.DeleteSnapshotAsync(_model, row.Id);
+            Snapshots.Remove(row);
+            SnapshotsStatusIsError = false;
+            SnapshotsStatusMessage = L($"Снапшот «{row.Name}» удалён.", $"Snapshot \"{row.Name}\" deleted.");
+        }
+        catch (Exception ex)
+        {
+            SnapshotsStatusIsError = true;
+            SnapshotsStatusMessage = L($"Не удалось удалить снапшот: {ex.Message}", $"Failed to delete snapshot: {ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private void RequestStartModBisect()
+    {
+        if (_model is null || HasActiveBisect || IsBisectBusy)
+            return;
+
+        if (_allMods.Count(m => m.IsEnabled) < 2)
+        {
+            ModsStatusIsError = true;
+            ModsStatusMessage = L(
+                "Для поиска сбойного мода нужно минимум 2 включённых мода.",
+                "At least 2 enabled mods are required to run Mod Bisect.");
+            return;
+        }
+
+        IsBisectConfirmOpen = true;
+    }
+
+    [RelayCommand]
+    private void CancelStartModBisect() => IsBisectConfirmOpen = false;
+
+    [RelayCommand]
+    private async Task StartModBisectAsync()
+    {
+        if (_model is null || IsBisectBusy)
+            return;
+
+        IsBisectConfirmOpen = false;
+        IsBisectBusy = true;
+        ModsStatusIsError = false;
+        ModsStatusMessage = L("Подготовка Mod Bisect и защитного снапшота...", "Starting Mod Bisect and creating safety snapshot...");
+        try
+        {
+            ActiveBisectSession = await _modBisectService.StartAsync(_model);
+            await RefreshFilesAsync();
+            ModsStatusIsError = false;
+            ModsStatusMessage = L(
+                "Mod Bisect запущен: половина модов отключена. Запустите игру и проверьте проблему.",
+                "Mod Bisect started: half of your mods were disabled. Launch the game and test.");
+        }
+        catch (Exception ex)
+        {
+            ModsStatusIsError = true;
+            ModsStatusMessage = ex.Message;
+        }
+        finally
+        {
+            IsBisectBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task BisectReportCrashAsync() => ReportBisectStepAsync(issueReproduced: true);
+
+    [RelayCommand]
+    private Task BisectReportOkAsync() => ReportBisectStepAsync(issueReproduced: false);
+
+    private async Task ReportBisectStepAsync(bool issueReproduced)
+    {
+        if (_model is null || IsBisectBusy || !IsBisectRunning)
+            return;
+
+        IsBisectBusy = true;
+        try
+        {
+            ActiveBisectSession = await _modBisectService.ReportStepResultAsync(_model, issueReproduced);
+            await RefreshFilesAsync();
+        }
+        catch (Exception ex)
+        {
+            ModsStatusIsError = true;
+            ModsStatusMessage = L($"Ошибка шага Mod Bisect: {ex.Message}", $"Mod Bisect step failed: {ex.Message}");
+        }
+        finally
+        {
+            IsBisectBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task BisectFinishDisableCulpritAsync() => FinishBisectAsync(ModBisectFinishAction.KeepCulpritDisabled);
+
+    [RelayCommand]
+    private Task BisectFinishDeleteCulpritAsync() => FinishBisectAsync(ModBisectFinishAction.DeleteCulpritToRecycleBin);
+
+    [RelayCommand]
+    private Task BisectCancelRestoreAsync() => FinishBisectAsync(ModBisectFinishAction.CancelRestoreAll);
+
+    private async Task FinishBisectAsync(ModBisectFinishAction action)
+    {
+        if (_model is null || IsBisectBusy)
+            return;
+
+        IsBisectBusy = true;
+        ModsStatusIsError = false;
+        try
+        {
+            var res = await _modBisectService.FinishAndRestoreAsync(_model, action);
+            ActiveBisectSession = null;
+            SyncFromModel();
+            await _onLibraryChanged();
+            await RefreshFilesAsync();
+
+            ModsStatusIsError = false;
+            ModsStatusMessage = action switch
+            {
+                ModBisectFinishAction.KeepCulpritDisabled => L(
+                    $"Остальные моды восстановлены, проблемный мод отключён ({res.CulpritFileName}).",
+                    $"Other mods restored; culprit disabled ({res.CulpritFileName})."),
+                ModBisectFinishAction.DeleteCulpritToRecycleBin => L(
+                    $"Остальные моды восстановлены, проблемный мод перемещён в корзину ({res.CulpritFileName}).",
+                    $"Other mods restored; culprit moved to Recycle Bin ({res.CulpritFileName})."),
+                _ => L(
+                    "Mod Bisect завершён — сборка возвращена в исходное состояние.",
+                    "Mod Bisect cancelled — instance restored to baseline.")
+            };
+        }
+        catch (Exception ex)
+        {
+            ModsStatusIsError = true;
+            ModsStatusMessage = L($"Ошибка завершения Mod Bisect: {ex.Message}", $"Failed to finish Mod Bisect: {ex.Message}");
+        }
+        finally
+        {
+            IsBisectBusy = false;
+        }
+    }
 
     [RelayCommand]
     private async Task BrowseJavaOverrideAsync()

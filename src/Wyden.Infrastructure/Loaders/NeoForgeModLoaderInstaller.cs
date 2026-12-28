@@ -263,11 +263,6 @@ public sealed class NeoForgeModLoaderInstaller : IModLoaderInstaller
         }
     }
 
-    /// <summary>
-    /// Преобразует версию Minecraft в префикс версий NeoForge:
-    /// - 1.21 -> "21.0.", 1.21.4 -> "21.4.", 1.20.4 -> "20.4."
-    /// - 26.4 -> "26.4.0.", 26.1.2 -> "26.1.2." (схема версионирования Mojang 2026+)
-    /// </summary>
     private static string? ComputeNeoForgePrefix(string mcVersion)
     {
         // Only standard numeric release versions (e.g. 1.21.4, 1.21, 26.4, 26.1.2)

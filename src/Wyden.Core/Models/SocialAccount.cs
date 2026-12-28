@@ -1,9 +1,5 @@
 namespace Wyden.Core.Models;
 
-/// <summary>
-/// Независимый социальный профиль (не привязан к Microsoft XUID, работает и для оффлайн-игроков).
-/// Контракт заложен под будущие обновления без UI-заглушек.
-/// </summary>
 public sealed class SocialAccount
 {
     public string SocialId { get; set; } = string.Empty;

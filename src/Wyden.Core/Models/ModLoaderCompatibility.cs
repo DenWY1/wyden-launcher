@@ -1,9 +1,5 @@
 namespace Wyden.Core.Models;
 
-/// <summary>
-/// Базовая проверка совместимости загрузчика модов и версии Minecraft (работает мгновенно и в оффлайн-режиме;
-/// при наличии сети дополняется точным списком поддерживаемых версий от API загрузчиков).
-/// </summary>
 public static class ModLoaderCompatibility
 {
     public static bool IsPlausiblySupported(
@@ -28,11 +24,8 @@ public static class ModLoaderCompatibility
         {
             return loader switch
             {
-                // Fabric появился начиная с Minecraft 1.14 (и поддерживает новые версии 26.x+)
-                ModLoaderType.Fabric => major >= 26 || (major == 1 && minor >= 14),
-                // NeoForge появился с 1.20.1 (legacy) и 1.20.2+ / 26.x+
+                ModLoaderType.Fabric or ModLoaderType.Quilt => major >= 26 || (major == 1 && minor >= 14),
                 ModLoaderType.NeoForge => major >= 26 || (major == 1 && (minor > 20 || (minor == 20 && patch >= 1))),
-                // Minecraft Forge поддерживает релизы с 1.1+ (включая 1.7.10, 1.12.2, 1.20.1, 1.21.x, 26.x)
                 ModLoaderType.Forge => major >= 26 || (major == 1 && minor >= 1),
                 _ => true
             };
@@ -42,9 +35,7 @@ public static class ModLoaderCompatibility
         {
             return loader switch
             {
-                // Fabric поддерживает снапшоты начиная с 18w49a / 1.14+
-                ModLoaderType.Fabric => IsFabricEraSnapshot(ver),
-                // Forge и NeoForge для обычных снапшотов, как правило, не выходят (проверяется живым API)
+                ModLoaderType.Fabric or ModLoaderType.Quilt => IsFabricEraSnapshot(ver),
                 ModLoaderType.Forge => false,
                 ModLoaderType.NeoForge => false,
                 _ => true

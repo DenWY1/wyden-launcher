@@ -13,7 +13,7 @@ body:
     attributes:
       label: Wyden Launcher version
       description: Shown in the top-left corner of the window or in Settings → About.
-      placeholder: "e.g. 0.1.3-beta"
+      placeholder: "e.g. 0.2.0-beta"
     validations:
       required: true
 

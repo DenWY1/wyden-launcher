@@ -7,23 +7,26 @@ Website: https://wydenmc.net
 ## What's in it
 
 **Instances & loaders**
-Installs Vanilla, Fabric, Forge, and NeoForge with strict Minecraft/loader version checks. You can group packs into collections, reorder them via drag-and-drop, clone setups, or export only specific files to `.mrpack` / `.zip`. Deleting an instance sends it to the Recycle Bin instead of wiping it permanently.
+Installs Vanilla, Fabric, Quilt, Forge, and NeoForge with strict Minecraft/loader version checks. You can group packs into collections, reorder them via drag-and-drop, clone setups, take instant snapshots for one-click rollback, or export only specific files to `.mrpack` / `.zip`. Deleted instances can optionally be moved to the Recycle Bin instead of being wiped permanently.
 
 **Modrinth & CurseForge**
 Browse mods, modpacks, resource packs, shaders, and datapacks directly inside the launcher. Dependencies get pulled automatically. You can swap versions anytime, update in one click, and filter by category, client/server side, or open-source license.
 
 **Accounts & Java**
-Supports Microsoft login via Device Code OAuth (you can plug in your own Azure App Client ID if you want), Ely.by / Yggdrasil through `authlib-injector`, and offline profiles. Tokens and API keys stay encrypted locally with Windows DPAPI. Java doesn't need manual setup either - the launcher reads Mojang's metadata and grabs a portable Eclipse Temurin build for whatever version the pack asks for.
+Supports Microsoft login via Device Code OAuth (you can plug in your own Azure App Client ID if you want), Ely.by / Yggdrasil through `authlib-injector`, and offline profiles. Tokens and API keys stay encrypted locally with Windows DPAPI. Java doesn't need manual setup either - the launcher reads Mojang's metadata and grabs a portable OpenJDK build (Java 8, 11, 16, 17, 21, or 25 via Azul Zulu with Eclipse Temurin fallback) for whatever version the pack asks for.
 
 **Skins, worlds & sync**
-Skins and capes render in 3D straight on Skia (Classic/Slim arms, overlay layers, plus equipping or hiding Microsoft capes). You can sync specific `options.txt` keys and `servers.dat` across packs, ping servers and jump right in, back up worlds to ZIP, and view screenshots from every instance in one place.
+Skins and capes render in 3D straight on Skia (Classic/Slim arms, overlay layers, plus equipping or hiding Microsoft capes). You can sync specific `options.txt` keys and `servers.dat` across packs, ping servers and jump right in, back up worlds to ZIP, view screenshots from every instance in one place, and show your live session in Discord Rich Presence.
 
 **Import & debugging**
-If you're moving from Prism/MultiMC, Modrinth App, CurseForge, ATLauncher, TLauncher, or a plain `.minecraft` folder, you can import your setups directly. When something crashes, there's a live log console, an offline crash analyzer, and an optional OpenAI-compatible helper (Ollama, LM Studio, or an external API - off by default).
+If you're moving from Prism/MultiMC, Modrinth App, CurseForge, ATLauncher, TLauncher, or a plain `.minecraft` folder, you can import your setups directly. When something crashes, there's a live log console, an offline crash analyzer, step-by-step Mod Bisect to isolate broken mods, and an optional OpenAI-compatible helper (Ollama, LM Studio, or an external API - off by default).
+
+**Local servers (Developer Mode)**
+Run local Minecraft servers directly on your PC across 15 cores (Vanilla, Paper, Purpur, Spigot, Folia, Fabric, Quilt, Forge, NeoForge, plus hybrid plugin+mod cores like Mohist, Youer, Banner, and Arclight) with a live console, file manager, syntax-highlighted config editor, version-aware `server.properties`, core-filtered plugin/mod catalog, and hot ZIP world backups.
 
 ## Coming soon
 
-Local Minecraft server hosting panel and online social features (friends, presence, chat).
+Online social features (friends, presence, chat) and cloud sync.
 
 ## Repository Structure
 
@@ -42,7 +45,7 @@ installer/               Windows Inno Setup installer, PowerShell bootstrapper, 
 ### Requirements
 - Windows 10/11 (x64)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
-- [Inno Setup 6](https://jrsoftware.org/isinfo.php) *(optional — only needed to compile `WydenSetup.exe`)*
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php) *(optional, only needed to compile `WydenSetup.exe`)*
 
 ### Build, Test & Run
 ```powershell
@@ -53,14 +56,14 @@ dotnet run --project src/Wyden.UI/Wyden.UI.csproj
 
 ### Packaging a Windows Release
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\prepare-release.ps1 -Version 0.1.3-beta -Mode BundledSelfContained
+powershell -NoProfile -ExecutionPolicy Bypass -File .\installer\prepare-release.ps1 -Version 0.2.0-beta -Mode BundledSelfContained
 ```
 
-To use CurseForge API features in local development, enter your key in **Settings → Integrations → Use custom CurseForge API Key**, copy `Directory.Build.secrets.props.example` to `Directory.Build.secrets.props` (git-ignored), or set the `CURSEFORGE_API_KEY` / `WYDEN_CURSEFORGE_API_KEY` environment variable.
+To use a custom CurseForge API key in local development, enable **Developer Mode** and enter your key in **Settings → Integrations → Use custom CurseForge API Key**, copy `Directory.Build.secrets.props.example` to `Directory.Build.secrets.props` (git-ignored), or set the `CURSEFORGE_API_KEY` / `WYDEN_CURSEFORGE_API_KEY` environment variable.
 
 ## Licensing
 
-- **Client application (this repository):** Licensed under the **GNU General Public License v3.0 (GPL-3.0)** — see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- **Client application (this repository):** Licensed under the **GNU General Public License v3.0 (GPL-3.0)**, see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Backend / server services:** Online infrastructure hosted under `wydenmc.net` (future sync, social, and server services) is **All Rights Reserved (ARR)** and is not part of this repository.
 
 ## Legal Notice

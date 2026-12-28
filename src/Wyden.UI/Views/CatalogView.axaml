@@ -10,7 +10,6 @@
     <Grid>
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" Margin="28,22,28,16">
 
-            <!-- Catalog header: title, clean inline search, optional AI finder, platform switch -->
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12" Margin="0,0,0,14">
                 <TextBlock Grid.Column="0"
                            Classes="page-title"
@@ -23,8 +22,8 @@
                          PlaceholderText="{DynamicResource Loc.Catalog.SearchPlaceholder}"
                          KeyDown="OnSearchBoxKeyDown"
                          MaxWidth="440"
-                         MinWidth="240"
-                         HorizontalAlignment="Right">
+                         MinWidth="160"
+                         HorizontalAlignment="Stretch">
                     <TextBox.InnerLeftContent>
                         <ctrl:LucideIcon Data="{StaticResource IconSearch}"
                                          Size="15"
@@ -46,7 +45,6 @@
                     </TextBox.InnerRightContent>
                 </TextBox>
 
-                <!-- Optional AI mod finder (visible only when AI assistant is enabled) -->
                 <Button Grid.Column="2"
                         IsVisible="{Binding IsAiAssistantEnabled}"
                         MinHeight="44"
@@ -71,13 +69,13 @@
                         <Button Classes="seg" Classes.selected="{Binding IsPlatformAll}" Command="{Binding SelectPlatformCommand}" CommandParameter="0" Content="{DynamicResource Loc.Common.All}" />
                         <Button Classes="seg" Classes.selected="{Binding IsPlatformModrinth}" Command="{Binding SelectPlatformCommand}" CommandParameter="1">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Image Source="{Binding ModrinthLogo}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Center" />
+                                <Image Source="{Binding ModrinthLogo}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="MediumQuality" VerticalAlignment="Center" />
                                 <TextBlock Text="Modrinth" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button Classes="seg" Classes.selected="{Binding IsPlatformCurseForge}" Command="{Binding SelectPlatformCommand}" CommandParameter="2">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                <Image Source="{Binding CurseForgeLogo}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="HighQuality" VerticalAlignment="Center" />
+                                <Image Source="{Binding CurseForgeLogo}" Width="15" Height="15" RenderOptions.BitmapInterpolationMode="MediumQuality" VerticalAlignment="Center" />
                                 <TextBlock Text="CurseForge" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
@@ -85,7 +83,6 @@
                 </Border>
             </Grid>
 
-            <!-- Контекстная полоса целевой сборки (при переходе из «+ Добавить контент») -->
             <Border Grid.Row="1"
                     IsVisible="{Binding HasTargetInstance}"
                     Background="{DynamicResource BgSurface}"
@@ -96,7 +93,7 @@
                     Margin="0,0,0,12">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
                     <Border Grid.Column="0" Width="34" Height="34" CornerRadius="7" ClipToBounds="True" VerticalAlignment="Center">
-                        <Image Source="{Binding TargetInstanceIcon}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                        <Image Source="{Binding TargetInstanceIcon}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="MediumQuality" />
                     </Border>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
@@ -135,48 +132,51 @@
                 </Grid>
             </Border>
 
-            <!-- Single clean toolbar: content type + version + loader + sort + Filters toggle -->
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="0,0,0,10">
-                <Border Grid.Column="0"
-                        Background="{DynamicResource BgSurface}"
+            <WrapPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,6">
+                <Border Background="{DynamicResource BgSurface}"
                         BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="3">
+                        Padding="3"
+                        Margin="0,0,10,6"
+                        VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <Button Classes="seg" Classes.selected="{Binding IsTypeMod}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Mod" Content="{DynamicResource Loc.Catalog.Mods}" />
-                        <Button Classes="seg" Classes.selected="{Binding IsTypeModpack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Modpack" Content="{DynamicResource Loc.Catalog.Modpacks}" />
+                        <Button Classes="seg" IsVisible="{Binding !HasTargetInstance}" Classes.selected="{Binding IsTypeModpack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="Modpack" Content="{DynamicResource Loc.Catalog.Modpacks}" />
                         <Button Classes="seg" Classes.selected="{Binding IsTypeResourcePack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="ResourcePack" Content="{DynamicResource Loc.Catalog.ResourcePacks}" />
                         <Button Classes="seg" Classes.selected="{Binding IsTypeShaderPack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="ShaderPack" Content="{DynamicResource Loc.Catalog.Shaders}" />
                         <Button Classes="seg" Classes.selected="{Binding IsTypeDataPack}" Command="{Binding SelectContentTypeCommand}" CommandParameter="DataPack" Content="{DynamicResource Loc.Catalog.DataPacks}" />
                     </StackPanel>
                 </Border>
 
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <ComboBox ItemsSource="{Binding AvailableVersions}"
                               SelectedItem="{Binding SelectedMinecraftVersion}"
-                              MinWidth="154"
+                              MinWidth="136"
                               Height="40"
                               MinHeight="40"
                               Padding="11,0,6,0"
+                              Margin="0,0,8,6"
                               FontSize="13.5"
                               ToolTip.Tip="{DynamicResource Loc.Instances.McVersionHeader}" />
 
                     <ComboBox IsVisible="{Binding ShowLoaderFilter}"
                               ItemsSource="{Binding AvailableLoaders}"
                               SelectedItem="{Binding SelectedLoader}"
-                              MinWidth="124"
+                              MinWidth="116"
                               Height="40"
                               MinHeight="40"
                               Padding="11,0,6,0"
+                              Margin="0,0,8,6"
                               FontSize="13.5"
                               ToolTip.Tip="{DynamicResource Loc.Instances.LoaderLabel}" />
 
                     <ComboBox SelectedIndex="{Binding SelectedSortIndex}"
-                              MinWidth="182"
+                              MinWidth="166"
                               Height="40"
                               MinHeight="40"
                               Padding="11,0,6,0"
+                              Margin="0,0,8,6"
                               FontSize="13.5">
                         <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortRelevance}" />
                         <ComboBoxItem Content="{DynamicResource Loc.Catalog.SortDownloads}" />
@@ -189,6 +189,7 @@
                             Classes.selected="{Binding IsFiltersButtonHighlighted}"
                             MinHeight="40"
                             Padding="12,0"
+                            Margin="0,0,0,6"
                             Command="{Binding ToggleExtraFiltersCommand}"
                             ToolTip.Tip="{DynamicResource Loc.Catalog.CategoryTooltip}">
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -196,10 +197,9 @@
                             <TextBlock Text="{Binding FiltersButtonLabel}" FontSize="13.5" FontWeight="Medium" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                </StackPanel>
-            </Grid>
+                </WrapPanel>
+            </WrapPanel>
 
-            <!-- Collapsible extra filters shelf (hidden by default so header stays clean) -->
             <Border Grid.Row="3"
                     IsVisible="{Binding IsExtraFiltersOpen}"
                     Background="{DynamicResource BgSurface}"
@@ -257,7 +257,6 @@
                 </Grid>
             </Border>
 
-            <!-- Status & warning banners -->
             <StackPanel Grid.Row="4" Spacing="8" Margin="0,0,0,8">
                 <Border IsVisible="{Binding WarningBannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                         Background="{DynamicResource BgSurface}"
@@ -317,43 +316,60 @@
                 </Border>
             </StackPanel>
 
-            <!-- Catalog results list -->
-            <ScrollViewer Grid.Row="5"
-                          x:Name="CatalogScrollViewer"
-                          ScrollChanged="OnCatalogScrollChanged"
-                          HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Auto">
-                <StackPanel Spacing="10" Margin="0,0,4,16">
+            <Grid Grid.Row="5" RowDefinitions="*,Auto">
+                <StackPanel Grid.Row="0" IsVisible="{Binding IsSearching}" Spacing="10" Margin="0,24" VerticalAlignment="Top">
+                    <ProgressBar IsIndeterminate="True" Height="4" MaxWidth="280" HorizontalAlignment="Center" />
+                    <TextBlock Text="{DynamicResource Loc.Catalog.LoadingText}"
+                               Classes="secondary"
+                               HorizontalAlignment="Center" />
+                </StackPanel>
 
-                    <!-- Индикатор первичного поиска -->
-                    <StackPanel IsVisible="{Binding IsSearching}" Spacing="10" Margin="0,24">
-                        <ProgressBar IsIndeterminate="True" Height="4" MaxWidth="280" HorizontalAlignment="Center" />
-                        <TextBlock Text="{DynamicResource Loc.Catalog.LoadingText}"
-                                   Classes="secondary"
-                                   HorizontalAlignment="Center" />
+                <Border Grid.Row="0" Classes="surface-card" Padding="28" VerticalAlignment="Top" IsVisible="{Binding ShowEmptyState}">
+                    <StackPanel Spacing="6" HorizontalAlignment="Center">
+                        <TextBlock Text="{DynamicResource Loc.Catalog.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
+                        <TextBlock Classes="secondary" Text="{DynamicResource Loc.Catalog.EmptyDesc}" HorizontalAlignment="Center" />
                     </StackPanel>
+                </Border>
 
-                    <!-- Пустой результат -->
-                    <Border Classes="surface-card" Padding="28" IsVisible="{Binding ShowEmptyState}">
-                        <StackPanel Spacing="6" HorizontalAlignment="Center">
-                            <TextBlock Text="{DynamicResource Loc.Catalog.EmptyTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" />
-                            <TextBlock Classes="secondary" Text="{DynamicResource Loc.Catalog.EmptyDesc}" HorizontalAlignment="Center" />
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Карточки проектов -->
-                    <ItemsControl ItemsSource="{Binding SearchResults}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:CatalogHitItemViewModel">
+                <ListBox Grid.Row="0"
+                         x:Name="CatalogResultsListBox"
+                         ItemsSource="{Binding SearchResults}"
+                         IsVisible="{Binding ShowResultsList}"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="0,0,4,8"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.Styles>
+                        <Style Selector="ListBoxItem">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="Margin" Value="0" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Background" Value="Transparent" />
+                        </Style>
+                        <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter">
+                            <Setter Property="Background" Value="Transparent" />
+                        </Style>
+                        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+                            <Setter Property="Background" Value="Transparent" />
+                        </Style>
+                    </ListBox.Styles>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:CatalogHitItemViewModel">
                                 <Border Classes="item-card" Padding="14,12" Margin="0,0,0,8">
                                     <Grid ColumnDefinitions="56,*,Auto" ColumnSpacing="14">
 
-                                        <!-- Иконка проекта (реальная кэшированная с Modrinth / CurseForge) -->
                                         <Border Grid.Column="0"
                                                 Width="56"
                                                 Height="56"
                                                 CornerRadius="10"
-                                                Background="{DynamicResource BgBase}"
+                                                Background="{DynamicResource BgHover}"
                                                 BorderBrush="{DynamicResource BorderDefault}"
                                                 BorderThickness="1"
                                                 ClipToBounds="True"
@@ -365,11 +381,10 @@
                                                                  IsVisible="{Binding IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
                                                 <Image Source="{Binding IconBitmap}"
                                                        Stretch="UniformToFill"
-                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                       RenderOptions.BitmapInterpolationMode="MediumQuality" />
                                             </Panel>
                                         </Border>
 
-                                        <!-- Название, теги, описание и статистика -->
                                         <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Text="{Binding Title}"
@@ -433,7 +448,6 @@
                                             </StackPanel>
                                         </StackPanel>
 
-                                        <!-- Кнопки: Открыть на сайте (логотип + ↗) / Версии / Установить -->
                                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                             <Button Height="38"
                                                     MinHeight="38"
@@ -446,7 +460,7 @@
                                                     <Image Source="{Binding PlatformLogo}"
                                                            Width="18"
                                                            Height="18"
-                                                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                                                           RenderOptions.BitmapInterpolationMode="MediumQuality"
                                                            VerticalAlignment="Center" />
                                                     <ctrl:LucideIcon Data="{StaticResource IconExternalLink}"
                                                                      Size="13"
@@ -478,23 +492,20 @@
                                     </Grid>
                                 </Border>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
 
-                    <!-- Infinite feed load-more fallback & progress inside scroll area -->
-                    <StackPanel IsVisible="{Binding ShowInfiniteLoadMore}" Spacing="8" Margin="0,4,0,8">
-                        <ProgressBar IsVisible="{Binding IsLoadingMore}" IsIndeterminate="True" Height="3" MaxWidth="220" HorizontalAlignment="Center" />
-                        <Button IsEnabled="{Binding !IsLoadingMore}"
-                                HorizontalAlignment="Center"
-                                MinHeight="38"
-                                Padding="22,0"
-                                Command="{Binding LoadMoreCommand}"
-                                Content="{DynamicResource Loc.Catalog.LoadMoreBtn}" />
-                    </StackPanel>
+                <StackPanel Grid.Row="1" IsVisible="{Binding ShowInfiniteLoadMore}" Spacing="8" Margin="0,6,0,4">
+                    <ProgressBar IsVisible="{Binding IsLoadingMore}" IsIndeterminate="True" Height="3" MaxWidth="220" HorizontalAlignment="Center" />
+                    <Button IsEnabled="{Binding !IsLoadingMore}"
+                            HorizontalAlignment="Center"
+                            MinHeight="36"
+                            Padding="22,0"
+                            Command="{Binding LoadMoreCommand}"
+                            Content="{DynamicResource Loc.Catalog.LoadMoreBtn}" />
                 </StackPanel>
-            </ScrollViewer>
+            </Grid>
 
-            <!-- Docked bottom catalog footer: results count, page navigation, mode & page size -->
             <Border Grid.Row="6"
                     IsVisible="{Binding ShowBottomFooter}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -510,7 +521,6 @@
                                Foreground="{DynamicResource TextSecondary}"
                                VerticalAlignment="Center" />
 
-                    <!-- Centered numbered pagination (visible in Paged mode) -->
                     <StackPanel Grid.Column="1"
                                 IsVisible="{Binding ShowPaginationBar}"
                                 Orientation="Horizontal"
@@ -572,7 +582,6 @@
                         </Button>
                     </StackPanel>
 
-                    <!-- Right side: Pages / Feed segmented toggle + 25/50/100 selector -->
                     <StackPanel Grid.Column="2"
                                 Orientation="Horizontal"
                                 Spacing="10"
@@ -620,15 +629,17 @@
             </Border>
         </Grid>
 
-        <!-- МОДАЛЬНОЕ ОКНО: ВЫБОР ЦЕЛЕВОЙ СБОРКИ И КОНКРЕТНОЙ ВЕРСИИ ФАЙЛА -->
-        <Grid IsVisible="{Binding IsInstallModalOpen}">
+        <ContentControl IsVisible="{Binding IsInstallModalOpen}" Content="{Binding ActiveInstallModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:CatalogViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
                     BorderThickness="1"
                     CornerRadius="14"
                     Width="620"
-                    MaxHeight="620"
+                    MaxHeight="660"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
@@ -644,29 +655,121 @@
                         </Grid>
                     </Border>
 
-                    <!-- Целевая сборка (или имя новой сборки для модпака) -->
                     <Border Grid.Row="1" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="22,14">
                         <StackPanel Spacing="10">
                             <StackPanel Spacing="6" IsVisible="{Binding ShowModalTargetInstancePicker}">
                                 <TextBlock Classes="secondary" FontSize="13" Text="{DynamicResource Loc.Catalog.PickerTargetInstance}" />
-                                <ComboBox ItemsSource="{Binding AvailableInstances}"
-                                          SelectedItem="{Binding ModalSelectedInstance}"
-                                          IsVisible="{Binding AvailableInstances.Count}"
-                                          HorizontalAlignment="Stretch">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate x:DataType="models:Instance">
-                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                                                <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" />
-                                                <TextBlock Grid.Column="1" Text="{Binding MinecraftVersion}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                    <Panel Grid.Column="0" VerticalAlignment="Center">
+                                        <ComboBox ItemsSource="{Binding AvailableInstances}"
+                                                  SelectedItem="{Binding ModalSelectedInstance}"
+                                                  IsVisible="{Binding AvailableInstances.Count}"
+                                                  HorizontalAlignment="Stretch">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate x:DataType="models:Instance">
+                                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                        <TextBlock Grid.Column="0" Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding MinecraftVersion}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                        <TextBlock Text="{DynamicResource Loc.Showcase.JoinNoInstances}"
+                                                   IsVisible="{Binding !AvailableInstances.Count}"
+                                                   FontSize="13"
+                                                   Foreground="{DynamicResource StatusWarning}"
+                                                   TextWrapping="Wrap" />
+                                    </Panel>
+
+                                    <Button Grid.Column="1"
+                                            MinHeight="40"
+                                            Padding="12,0"
+                                            Classes.selected="{Binding IsInlineCreateInstanceOpen}"
+                                            Command="{Binding ToggleInlineCreateInstanceCommand}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <ctrl:LucideIcon Data="{StaticResource IconPlus}" Size="14" />
+                                            <TextBlock Text="{DynamicResource Loc.Catalog.PickerNewInstanceBtn}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </Grid>
+
+                                <Border IsVisible="{Binding IsInlineCreateInstanceOpen}"
+                                        Background="{DynamicResource BgCard}"
+                                        BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="14"
+                                        Margin="0,4,0,0">
+                                    <StackPanel Spacing="10">
+                                        <StackPanel IsVisible="{Binding IsLoadingInlineCompat}" Spacing="6">
+                                            <ProgressBar IsIndeterminate="True" Height="3" />
+                                            <TextBlock Text="{DynamicResource Loc.Catalog.PickerInlineLoadingCompat}" Classes="secondary" FontSize="12.5" />
+                                        </StackPanel>
+
+                                        <StackPanel IsVisible="{Binding !IsLoadingInlineCompat}" Spacing="10">
+                                            <TextBlock Text="{Binding InlineCompatHint}"
+                                                       IsVisible="{Binding InlineCompatHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondary}"
+                                                       TextWrapping="Wrap" />
+
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Classes="secondary" FontSize="12" Text="{DynamicResource Loc.Catalog.PickerInlineNameLabel}" />
+                                                <TextBox Text="{Binding InlineInstanceName}"
+                                                         PlaceholderText="{Binding InlineSuggestedName}"
+                                                         MinHeight="38"
+                                                         Height="38" />
+                                            </StackPanel>
+
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                                <StackPanel Grid.Column="0" Spacing="4">
+                                                    <TextBlock Classes="secondary" FontSize="12" Text="{DynamicResource Loc.Instances.McVersionHeader}" />
+                                                    <ComboBox ItemsSource="{Binding InlineMcVersions}"
+                                                              SelectedItem="{Binding InlineSelectedMcVersion}"
+                                                              FontFamily="{StaticResource MonoFontFamily}"
+                                                              MinHeight="38"
+                                                              Height="38"
+                                                              HorizontalAlignment="Stretch" />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1" Spacing="4">
+                                                    <TextBlock Classes="secondary" FontSize="12" Text="{DynamicResource Loc.Instances.LoaderLabel}" />
+                                                    <ComboBox ItemsSource="{Binding InlineAvailableLoaders}"
+                                                              SelectedItem="{Binding InlineSelectedLoader}"
+                                                              MinHeight="38"
+                                                              Height="38"
+                                                              HorizontalAlignment="Stretch" />
+                                                </StackPanel>
                                             </Grid>
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                </ComboBox>
-                                <TextBlock Text="{DynamicResource Loc.Showcase.JoinNoInstances}"
-                                           IsVisible="{Binding !AvailableInstances.Count}"
-                                           FontSize="13"
-                                           Foreground="{DynamicResource StatusWarning}"
-                                           TextWrapping="Wrap" />
+
+                                            <StackPanel IsVisible="{Binding IsLoadingInlineLoader}" Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{DynamicResource Loc.Catalog.PickerInlineCheckingLoader}" Classes="secondary" FontSize="12" />
+                                            </StackPanel>
+
+                                            <TextBlock Text="{Binding InlineCreateError}"
+                                                       IsVisible="{Binding InlineCreateError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource StatusWarning}"
+                                                       TextWrapping="Wrap" />
+
+                                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                                <Button MinHeight="34"
+                                                        Padding="12,0"
+                                                        FontSize="13"
+                                                        IsEnabled="{Binding !IsCreatingInlineInstance}"
+                                                        Command="{Binding CloseInlineCreateInstanceCommand}"
+                                                        Content="{DynamicResource Loc.Common.Cancel}" />
+                                                <Button Classes="primary"
+                                                        MinHeight="34"
+                                                        Padding="14,0"
+                                                        FontSize="13"
+                                                        IsEnabled="{Binding CanCreateInlineInstance}"
+                                                        Command="{Binding CreateInlineInstanceCommand}"
+                                                        Content="{Binding InlineCreateButtonLabel}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <StackPanel Spacing="6" IsVisible="{Binding ShowModalDatapackTargetPicker}">
@@ -683,7 +786,6 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- Список доступных версий файла -->
                     <ScrollViewer Grid.Row="2" Margin="22,12" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="8">
                             <TextBlock Classes="secondary" FontSize="12.5" Text="{DynamicResource Loc.Catalog.PickerSelectVersion}" />
@@ -730,9 +832,14 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- МОДАЛЬНОЕ ОКНО: ОПЦИОНАЛЬНЫЕ ЗАВИСИМОСТИ -->
-        <Grid IsVisible="{Binding IsOptionalDepsModalOpen}">
+        <ContentControl IsVisible="{Binding IsOptionalDepsModalOpen}" Content="{Binding ActiveOptionalDepsModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:CatalogViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -765,8 +872,12 @@
                                                     Padding="12,0"
                                                     IsEnabled="{Binding CanInstall}"
                                                     Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).InstallOptionalDependencyCommand}"
-                                                    CommandParameter="{Binding .}"
-                                                    Content="{DynamicResource Loc.Catalog.InstallBtn}" />
+                                                    CommandParameter="{Binding .}">
+                                                <Panel>
+                                                    <TextBlock Text="{DynamicResource Loc.Catalog.InstallBtn}" IsVisible="{Binding !IsInstalled}" />
+                                                    <TextBlock Text="{DynamicResource Loc.Catalog.InstalledBadge}" IsVisible="{Binding IsInstalled}" />
+                                                </Panel>
+                                            </Button>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -778,70 +889,169 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- МОДАЛЬНОЕ ОКНО: FALLBACK ДЛЯ ЗАКРЫТЫХ ОТ API МОДОВ CURSEFORGE -->
-        <Grid IsVisible="{Binding IsBlockedModalOpen}">
+        <ContentControl IsVisible="{Binding IsBlockedModalOpen}" Content="{Binding ActiveBlockedModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:CatalogViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
-                    BorderBrush="{DynamicResource StatusWarning}"
+                    BorderBrush="{DynamicResource BorderDefault}"
                     BorderThickness="1"
                     CornerRadius="14"
-                    Width="580"
-                    MaxHeight="540"
+                    Width="620"
+                    MaxHeight="580"
                     HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Padding="24">
-                <Grid RowDefinitions="Auto,*,Auto" RowSpacing="14">
-                    <StackPanel Grid.Row="0" Spacing="4">
-                        <TextBlock Text="{DynamicResource Loc.Catalog.BlockedTitle}" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
-                        <TextBlock Text="{DynamicResource Loc.Catalog.BlockedDesc}" Classes="secondary" FontSize="13" TextWrapping="Wrap" />
-                    </StackPanel>
+                    VerticalAlignment="Center">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="22,18">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                            <Border Grid.Column="0"
+                                    Width="40"
+                                    Height="40"
+                                    CornerRadius="10"
+                                    Background="{DynamicResource BgCard}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Top">
+                                <ctrl:LucideIcon Data="{StaticResource IconExternalLink}"
+                                                 Size="18"
+                                                 Foreground="{DynamicResource StatusWarning}" />
+                            </Border>
 
-                    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="{DynamicResource Loc.Catalog.BlockedTitle}"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimary}" />
+                                <TextBlock Text="{DynamicResource Loc.Catalog.BlockedDesc}"
+                                           Classes="secondary"
+                                           FontSize="13"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <Button Grid.Column="2"
+                                    Classes="ghost"
+                                    Width="34"
+                                    Height="34"
+                                    MinHeight="34"
+                                    Padding="0"
+                                    VerticalAlignment="Top"
+                                    Command="{Binding CloseAllCatalogModalsCommand}">
+                                <ctrl:LucideIcon Data="{StaticResource IconClose}" Size="16" />
+                            </Button>
+                        </Grid>
+                    </Border>
+
+                    <ScrollViewer Grid.Row="1" Margin="22,16" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="10">
                             <ItemsControl ItemsSource="{Binding BlockedDownloads}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="iface:BlockedCurseForgeDownload">
-                                        <Border Classes="item-card" Padding="12,10" Margin="0,0,0,8">
-                                            <StackPanel Spacing="8">
-                                                <StackPanel Spacing="2">
-                                                    <TextBlock Text="{Binding ProjectTitle}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" />
-                                                    <TextBlock Text="{Binding FileName}" Classes="mono" FontSize="12" Foreground="{DynamicResource TextSecondary}" />
+                                        <Border Classes="item-card" Padding="14,12" Margin="0,0,0,8">
+                                            <StackPanel Spacing="10">
+                                                <StackPanel Spacing="4">
+                                                    <TextBlock Text="{Binding ProjectTitle}"
+                                                               FontSize="15"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimary}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <Border Background="{DynamicResource BgSurface}"
+                                                            BorderBrush="{DynamicResource BorderDefault}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="8,4"
+                                                            HorizontalAlignment="Left">
+                                                        <TextBlock Text="{Binding FileName}"
+                                                                   Classes="mono"
+                                                                   FontSize="12"
+                                                                   Foreground="{DynamicResource TextSecondary}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </Border>
                                                 </StackPanel>
-                                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <Button MinHeight="34"
-                                                            Padding="12,0"
+
+                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                    <Button Grid.Column="0"
+                                                            MinHeight="36"
+                                                            Padding="14,0"
+                                                            HorizontalAlignment="Stretch"
+                                                            HorizontalContentAlignment="Center"
                                                             Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).OpenBlockedInBrowserCommand}"
-                                                            CommandParameter="{Binding .}"
-                                                            Content="{DynamicResource Loc.Catalog.BlockedOpenBrowser}" />
-                                                    <Button Classes="primary"
-                                                            MinHeight="34"
-                                                            Padding="12,0"
+                                                            CommandParameter="{Binding .}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                            <ctrl:LucideIcon Data="{StaticResource IconExternalLink}" Size="14" />
+                                                            <TextBlock Text="{DynamicResource Loc.Catalog.BlockedOpenBrowser}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Button>
+
+                                                    <Button Grid.Column="1"
+                                                            Classes="primary"
+                                                            MinHeight="36"
+                                                            Padding="16,0"
                                                             Command="{Binding $parent[UserControl].((vm:CatalogViewModel)DataContext).ImportBlockedFromDownloadsCommand}"
-                                                            CommandParameter="{Binding .}"
-                                                            Content="{DynamicResource Loc.Catalog.BlockedImportDownloads}" />
-                                                </StackPanel>
+                                                            CommandParameter="{Binding .}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                            <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="14" Foreground="{DynamicResource AccentForeground}" />
+                                                            <TextBlock Text="{DynamicResource Loc.Catalog.BlockedImportDownloads}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
 
-                            <TextBlock Text="{Binding BlockedModalStatus}"
-                                       IsVisible="{Binding BlockedModalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                       FontSize="13"
-                                       Foreground="{DynamicResource StatusWarning}"
-                                       TextWrapping="Wrap" />
+                            <Border IsVisible="{Binding BlockedModalStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                    Background="{DynamicResource BgCard}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12,9">
+                                <TextBlock Text="{Binding BlockedModalStatus}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource StatusWarning}"
+                                           TextWrapping="Wrap" />
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
 
-                    <Button Grid.Row="2" HorizontalAlignment="Right" MinHeight="38" Padding="18,0" Command="{Binding CloseAllCatalogModalsCommand}" Content="{DynamicResource Loc.Common.Done}" />
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" Padding="22,14">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <Button Grid.Column="0"
+                                    IsVisible="{Binding HasMultipleBlockedDownloads}"
+                                    HorizontalAlignment="Left"
+                                    MinHeight="38"
+                                    Padding="14,0"
+                                    Command="{Binding OpenAllBlockedInBrowserCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                    <ctrl:LucideIcon Data="{StaticResource IconExternalLink}" Size="14" />
+                                    <TextBlock Text="{DynamicResource Loc.Catalog.BlockedOpenAllBrowser}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Column="1"
+                                    HorizontalAlignment="Right"
+                                    MinHeight="38"
+                                    Padding="20,0"
+                                    Command="{Binding CloseAllCatalogModalsCommand}"
+                                    Content="{DynamicResource Loc.Common.Done}" />
+                        </Grid>
+                    </Border>
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Optional AI mod recommendation dialog -->
-        <Grid IsVisible="{Binding IsAiModFinderOpen}">
+        <ContentControl IsVisible="{Binding IsAiModFinderOpen}" Content="{Binding ActiveAiModFinderModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:CatalogViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -867,7 +1077,6 @@
                         </Button>
                     </Grid>
 
-                    <!-- Ввод описания + выбор целевой сборки -->
                     <StackPanel Grid.Row="1" Spacing="10">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <TextBox Grid.Column="0"
@@ -897,7 +1106,6 @@
                         </Grid>
                     </StackPanel>
 
-                    <!-- Проверенные через Modrinth результаты -->
                     <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <StackPanel Spacing="10">
                             <StackPanel IsVisible="{Binding IsAiRecommending}" Spacing="8" Margin="0,16">
@@ -929,14 +1137,14 @@
                                                         Width="44"
                                                         Height="44"
                                                         CornerRadius="8"
-                                                        Background="{DynamicResource BgBase}"
+                                                        Background="{DynamicResource BgHover}"
                                                         BorderBrush="{DynamicResource BorderDefault}"
                                                         BorderThickness="1"
                                                         ClipToBounds="True"
                                                         VerticalAlignment="Center">
                                                     <Panel>
                                                         <ctrl:LucideIcon Data="{StaticResource IconBox}" Size="18" Foreground="{DynamicResource TextSecondary}" IsVisible="{Binding HitVm.IconBitmap, Converter={x:Static ObjectConverters.IsNull}}" />
-                                                        <Image Source="{Binding HitVm.IconBitmap}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                        <Image Source="{Binding HitVm.IconBitmap}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="MediumQuality" />
                                                     </Panel>
                                                 </Border>
 
@@ -979,5 +1187,8 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
     </Grid>
 </UserControl>

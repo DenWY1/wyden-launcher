@@ -1,20 +1,30 @@
-## Wyden Launcher 0.1.3-beta
+## Wyden Launcher 0.2.0-beta
 
-### Новое
-- **Умное обновление версии Minecraft («Обновить MC»)** — в шапке и настройках сборки появилась возможность перевести сборку на новую версию игры вместе со всеми модами, ресурспаками и шейдерами. Лаунчер проверяет реальные зависимости внутри `fabric.mod.json`, сам подбирает совместимые пары (включая связки вроде **Sodium + Iris Shaders + Sodium Extra**) и аккуратно отключает несовместимые моды (`.jar.disabled`) вместо удаления.
-- **Проверка совместимости в один клик** — на вкладке «Моды» добавлена кнопка **«Совместимость»**, которая сканирует установленные моды на текущей версии Minecraft и автоматически выравнивает конфликтующие версии.
-- **Смена версий всего контента прямо внутри сборки** — теперь можно менять версию не только у модов, но и у ресурспаков, шейдеров и датапаков прямо во вкладках сборки, без повторного поиска в Каталоге.
-- **Обновлённый оффлайн-анализатор крашей** — сопоставляет ошибки с реальными модами из папки `mods/`, распознаёт конфликты Sodium/Iris/Embeddium/Oculus/Indium, ошибки компиляции шейдеров, неверные аргументы JVM, нехватку места и моды от другого загрузчика. В окне диагностики появились строка точной технической причины и кнопка **«Открыть моды»**.
+### Highlights
+- **Faster Minecraft launch and downloads.** Asset and library verification now caches SHA-1 hashes by file size and modification time and runs in parallel, so repeat launches start right away instead of hanging on file checks. Forge installation downloads libraries in parallel alongside processors, and automatic Java downloads now use Azul Zulu with Eclipse Temurin as fallback.
+- **Local server hosting** *(under Developer Mode)*:
+  - 15 server cores: Vanilla, Paper, Purpur, Spigot, Folia, Fabric, Quilt, NeoForge, Forge, and 6 hybrid plugin+mod cores (Mohist, Youer, Banner, Arclight Forge, Arclight NeoForge, and Arclight Fabric).
+  - Live console with filters and command input, CPU / RAM / disk metrics, player management (OP, Whitelist, Kick, Ban), crash-loop-protected auto-restart, and hot ZIP world backups while the server is running.
+  - Built-in file manager (folders, uploads, rename, move, ZIP archive/extract) and file editor with syntax highlighting for YAML, JSON, TOML, LOG, plus a table editor for `.properties`.
+  - Version-aware `server.properties` editor that hides options not supported by the selected Minecraft version.
+  - Server content catalog (Modrinth + CurseForge) filtered to the active core: `folia` plugins for Folia, `spigot`/`bukkit` for Spigot/Mohist/Banner/Arclight, and plugins, mods, and datapacks together for hybrid cores.
+  - Core and version switch checks that warn about incompatible worlds, caches, mods/plugins, and Java versions, offering a world backup and automatic cleanup before switching.
+- **Lower memory usage and low-end PC tuning.** Modals and settings tabs now load lazily, lists are virtualized, inactive image caches are trimmed automatically, and the 3D skin renderer and background effects are lighter while keeping crisp detail and idle breathing animation. Typical usage stays around 15-30 MB RAM, disabling window blur and animations in Settings reduces UI overhead on older laptops, and a software rendering toggle (no GPU) is available for problematic drivers or weak hardware.
+- **Skins for Ely.by and offline accounts.** Before launching a modded instance, Wyden checks for `CustomSkinLoader` and offers to install or enable it from Modrinth, automatically configuring `CustomSkinLoader.json` and local PNG skins. On Vanilla instances, a pre-launch warning explains that custom skins require a mod loader.
+- **Quilt and full Java 8-25 support.** Added Quilt across instances, catalog (with Fabric mod compatibility), Minecraft version upgrades, and local servers, along with automatic selection and download of Java 8, 11, 16, 17, 21, and 25 (including Minecraft 26.x).
+- **Instance snapshots and Mod Bisect.** Take instant snapshots of any instance's mod list and state and roll back in one click. When a modpack crashes without an obvious culprit, Mod Bisect walks through a step-by-step binary search to isolate the broken mod and restores everything afterward.
+- **Discord Rich Presence.** Displays your launcher state, active instance, singleplayer session, or multiplayer server in Discord, with an option to hide the server address.
 
-### Исправления и улучшения
-- **Совместимость при установке и обновлениях** — «Обновить всё» и установка модов из Каталога теперь учитывают привязки версий (`version_id`) и ограничения уже установленных модов, чтобы обновление одного мода (например, Sodium) не ломало Iris или Sodium Extra.
-- **3D-скины** — исправлен съезд текстур на части скинов (нижние грани головы, второго слоя и обуви больше не переворачиваются задом наперёд, убрано подтекание соседних пикселей на границах граней).
-- **Скины и плащи** — исправлен сброс онлайн-скина на Стива при первом переключении плаща после входа в аккаунт. Убраны ненастоящие встроенные плащи до авторизации — теперь отображаются только реальные плащи профиля Microsoft или Ely.by.
-- **Удаление сборок в Корзину Windows** — переписано на современный Windows `IFileOperation` и добавлена автоматическая очистка зависших фоновых процессов модов (например, скриптов `LyricsPlus`) после закрытия Minecraft, из-за которых Windows не давала удалить папку сборки.
-- **Ложные краши при выходе из игры** — сторожевой таймер выхода Minecraft 26.x (`ClientShutdownWatchdog`, код `-8`) после обычного закрытия игры через меню больше не открывает окно краша и не мешает синхронизации настроек. Также исправлено ложное срабатывание на строку `OptiFine not detected` в логах.
-- **Импорт сборок** — добавлено заметное уведомление об успешном импорте сборки (и в окне импорта, и на странице «Сборки»).
+### Fixes and improvements
+- **Catalog, Modrinth, and CurseForge:** Faster downloads and tab switching via search caching, duplicate projects deduplicated between Modrinth and CurseForge in "All" mode, and fixed missing icons when navigating back. You can now create a new compatible instance directly inside the content install modal with Minecraft version and loader preselected. When a CurseForge author blocks third-party API downloads, Wyden first looks up the exact file on Modrinth by SHA-1 and downloads it directly; if no mirror exists, an updated manual download modal lets you open all pages in the browser at once. Required dependencies installed alongside a mod (such as Sodium with Iris Shaders) now show the "Installed" badge immediately, and the Modpacks tab is hidden when browsing the catalog for an existing instance.
+- **Pre-1.6 Minecraft releases (`1.0`-`1.5.2`):** Fixed launching release versions older than `1.6` by isolating them from the global `.minecraft` folder (preventing crashes from modern `options.txt` files), normalizing `lang` casing (`ru_ru` -> `ru_RU`) and legacy `ao` format during settings sync, and resolving `pre-1.6` assets properly.
+- **Local mod and instance icons:** Wyden extracts embedded icons directly from manually added `.jar` mods and `.zip` packs (Fabric, Quilt, Forge, NeoForge, resource packs, and datapacks). The instance icon picker no longer lags on open, and new instances pick a random icon color and block by default.
+- **Dynamic RAM limit:** Memory sliders for instances and local servers now scale to your PC's actual installed RAM instead of capping at 16 GB, new instances inherit the default memory setting properly, and sliders include clickable tick marks.
+- **3D skins and capes:** Improved lighting and shading contrast on the character model (especially noticeable on dark skins), replaced the flat oval floor shadow with a 3D projected shadow, sped up cape loading, and fixed scaling when resizing the window.
+- **Mod conflicts and version switching:** The compatibility resolver no longer disables working mods unnecessarily and explains conflict causes clearly; improved version selection inside the instance mod list.
+- **UI and installer:** Fixed narrow-window layouts at `1120x720` across Instances, Instance Details, Catalog, Servers, Skins, Local Servers, and modals; fixed a background error when toggling window blur; unchecked "Move to Recycle Bin" by default on deletion; moved the custom CurseForge API key option into Developer Mode; and kept the existing desktop shortcut intact on upgrades so Windows preserves its icon position.
 
-### Файлы релиза
-- **`WydenSetup-0.1.3-beta-win-x64.exe`** — установщик для Windows 10/11 x64 (всё включено, `.NET 10` уже внутри).
-- **`Wyden-0.1.3-beta-win-x64.zip`** — портативная версия без установки.
-- **`SHA256SUMS.txt`** — контрольные суммы для проверки целостности файлов.
+### Release files
+- **`WydenSetup-0.2.0-beta-win-x64.exe`** - Windows 10/11 x64 installer (self-contained, `.NET 10` included).
+- **`Wyden-0.2.0-beta-win-x64.zip`** - Portable build, no installation required.
+- **`SHA256SUMS.txt`** - SHA-256 checksums for verifying downloads.

@@ -8,11 +8,10 @@
              x:DataType="vm:HomeInstancesViewModel">
 
     <Grid>
-        <Grid RowDefinitions="Auto,Auto,*" Margin="26,20,26,16">
+        <Grid RowDefinitions="Auto,Auto,*" Margin="24,18,24,16">
 
-            <!-- Верхняя панель инструментов -->
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,16">
-                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center" Margin="0,0,10,0">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="8" Margin="0,0,0,16">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,4,0">
                     <TextBlock Classes="page-title"
                                Text="{DynamicResource Loc.Instances.Title}"
                                VerticalAlignment="Center" />
@@ -27,12 +26,13 @@
                 <TextBox Grid.Column="1"
                          Text="{Binding SearchQuery}"
                          PlaceholderText="{DynamicResource Loc.Instances.SearchPlaceholder}"
+                         MinWidth="150"
                          MaxWidth="380"
-                         HorizontalAlignment="Right" />
+                         HorizontalAlignment="Stretch" />
 
                 <ComboBox Grid.Column="2"
                           SelectedIndex="{Binding SortModeIndex}"
-                          Width="172"
+                          MinWidth="168"
                           ToolTip.Tip="{DynamicResource Loc.Instances.SortTooltip}">
                     <ComboBoxItem Content="{DynamicResource Loc.Instances.SortRecent}" />
                     <ComboBoxItem Content="{DynamicResource Loc.Instances.SortName}" />
@@ -41,7 +41,6 @@
                     <ComboBoxItem Content="{DynamicResource Loc.Instances.SortManual}" />
                 </ComboBox>
 
-                <!-- Переключатель вида: Компактно (по умолчанию) | Плитки | Список -->
                 <Border Grid.Column="3"
                         Background="{DynamicResource BgSurface}"
                         BorderBrush="{DynamicResource BorderDefault}"
@@ -52,56 +51,59 @@
                         <Button Classes="seg"
                                 Classes.selected="{Binding IsCompactGridMode}"
                                 MinHeight="38"
-                                Padding="10,0"
+                                Padding="8,0"
                                 Command="{Binding SetViewModeCommand}"
                                 CommandParameter="CompactGrid"
                                 ToolTip.Tip="{DynamicResource Loc.Instances.ViewCompact}">
-                            <ctrl:LucideIcon Data="{StaticResource IconGridSmall}" Size="17" />
+                            <ctrl:LucideIcon Data="{StaticResource IconGridSmall}" Size="16" />
                         </Button>
                         <Button Classes="seg"
                                 Classes.selected="{Binding IsGridMode}"
                                 MinHeight="38"
-                                Padding="10,0"
+                                Padding="8,0"
                                 Command="{Binding SetViewModeCommand}"
                                 CommandParameter="Grid"
                                 ToolTip.Tip="{DynamicResource Loc.Instances.ViewGrid}">
-                            <ctrl:LucideIcon Data="{StaticResource IconLayoutGrid}" Size="17" />
+                            <ctrl:LucideIcon Data="{StaticResource IconLayoutGrid}" Size="16" />
                         </Button>
                         <Button Classes="seg"
                                 Classes.selected="{Binding IsListMode}"
                                 MinHeight="38"
-                                Padding="10,0"
+                                Padding="8,0"
                                 Command="{Binding SetViewModeCommand}"
                                 CommandParameter="List"
                                 ToolTip.Tip="{DynamicResource Loc.Instances.ViewList}">
-                            <ctrl:LucideIcon Data="{StaticResource IconList}" Size="17" />
+                            <ctrl:LucideIcon Data="{StaticResource IconList}" Size="16" />
                         </Button>
                     </StackPanel>
                 </Border>
 
                 <Button Grid.Column="4"
+                        Padding="12,0"
                         Command="{Binding OpenImportModalCommand}"
                         ToolTip.Tip="{DynamicResource Loc.Instances.ImportTooltip}">
-                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                        <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="16" />
-                        <TextBlock Text="{DynamicResource Loc.Instances.ImportButton}" VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <ctrl:LucideIcon Data="{StaticResource IconDownload}" Size="15" />
+                        <TextBlock Text="{DynamicResource Loc.Instances.ImportButton}" FontSize="13.5" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
 
                 <Button Grid.Column="5"
                         Classes="primary"
+                        Padding="13,0"
                         Command="{Binding OpenCreateModalCommand}">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                         <ctrl:LucideIcon Data="{StaticResource IconPlus}"
-                                         Size="18"
+                                         Size="17"
                                          Foreground="{DynamicResource AccentForeground}" />
-                        <TextBlock Text="{DynamicResource Loc.Instances.CreateButton}" VerticalAlignment="Center" />
+                        <TextBlock Text="{DynamicResource Loc.Instances.CreateButton}" FontSize="13.5" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
             </Grid>
 
-            <!-- Чипы фильтров + кнопка управления группами -->
-            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,14">
+            <WrapPanel Grid.Row="1"
+                       Orientation="Horizontal"
+                       Margin="0,0,0,14">
                 <ItemsControl ItemsSource="{Binding FilterChips}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -133,12 +135,10 @@
                 </Button>
             </WrapPanel>
 
-            <!-- Область отображения сборок (3 режима, без прыгающей/поднимающей анимации) -->
             <ScrollViewer Grid.Row="2"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
                 <StackPanel Spacing="12">
-                    <!-- Уведомление об успешном импорте сборки -->
                     <Border Background="{DynamicResource BgSurface}"
                             BorderBrush="{DynamicResource StatusSuccess}"
                             BorderThickness="1"
@@ -227,9 +227,8 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- РЕЖИМ ПО УМОЛЧАНИЮ: Компактные плитки -->
                     <ItemsControl x:Name="CompactGridItemsControl"
-                                  ItemsSource="{Binding FilteredInstances}"
+                                  ItemsSource="{Binding CompactGridInstances}"
                                   IsVisible="{Binding IsCompactGridMode}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -336,9 +335,8 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <!-- РЕЖИМ 2: Крупные плитки -->
                     <ItemsControl x:Name="LargeGridItemsControl"
-                                  ItemsSource="{Binding FilteredInstances}"
+                                  ItemsSource="{Binding LargeGridInstances}"
                                   IsVisible="{Binding IsGridMode}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -354,7 +352,6 @@
                                         ClipToBounds="True"
                                         Margin="0,0,12,12">
                                     <Grid RowDefinitions="Auto,Auto">
-                                        <!-- Верх: крупная 3D-иконка, название и мета -->
                                         <Grid Grid.Row="0" Margin="14,16,14,12">
                                             <Button Classes="ghost"
                                                     Classes.selected="{Binding IsPinned}"
@@ -423,7 +420,6 @@
                                             </StackPanel>
                                         </Grid>
 
-                                        <!-- Интегрированная нижняя панель действий без кричащих плашек -->
                                         <Border Grid.Row="1"
                                                 BorderBrush="{DynamicResource BorderDefault}"
                                                 BorderThickness="0,1,0,0">
@@ -503,7 +499,6 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
 
-                    <!-- РЕЖИМ 3: Список -->
                     <StackPanel IsVisible="{Binding IsListMode}" Spacing="8">
                         <Grid ColumnDefinitions="62,2*,104,112,126,104,228"
                               Margin="13,0,13,2"
@@ -517,7 +512,7 @@
                         </Grid>
 
                         <ItemsControl x:Name="ListItemsControl"
-                                      ItemsSource="{Binding FilteredInstances}">
+                                      ItemsSource="{Binding ListInstances}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:InstanceCardViewModel">
                                     <Border Classes="item-card"
@@ -627,7 +622,6 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- Слой плавного призрака перетаскиваемой карточки (нативный XAML без RenderTargetBitmap) -->
         <Canvas x:Name="DragOverlayCanvas"
                 IsHitTestVisible="False"
                 ClipToBounds="True">
@@ -663,8 +657,10 @@
             </Border>
         </Canvas>
 
-        <!-- Create instance modal -->
-        <Grid IsVisible="{Binding IsCreateModalOpen}">
+        <ContentControl IsVisible="{Binding IsCreateModalOpen}" Content="{Binding ActiveCreateModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:HomeInstancesViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -676,7 +672,6 @@
                     CornerRadius="14">
                 <Grid RowDefinitions="Auto,*,Auto">
 
-                    <!-- Верхняя полоса-идентификатор: иконка (карандашик при наведении) + название -->
                     <Border Grid.Row="0"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="0,0,0,1"
@@ -740,71 +735,81 @@
                         </Grid>
                     </Border>
 
-                    <!-- Тело: слева 2x2 карточки платформ + ОЗУ/группа/синхронизация, справа живой браузер версий MC -->
                     <Grid Grid.Row="1" ColumnDefinitions="1.15*,0.85*">
 
-                        <!-- ЛЕВАЯ КОЛОНКА: Платформа и профиль запуска -->
                         <ScrollViewer Grid.Column="0"
                                       HorizontalScrollBarVisibility="Disabled"
                                       VerticalScrollBarVisibility="Auto">
                             <Border Padding="24,18,22,26">
                                 <StackPanel Spacing="14">
 
-                                <!-- 2x2 карточки загрузчиков с настоящими эмблемами -->
-                                <StackPanel Spacing="10">
+                                <StackPanel Spacing="8">
                                     <TextBlock Text="{DynamicResource Loc.Instances.PlatformHeader}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
-                                    <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
-                                        <Button Grid.Row="0" Grid.Column="0"
+                                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                                        <Button Grid.Column="0"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewFabric}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="Fabric">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemFabric}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="Fabric" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemFabric}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Fabric" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="0" Grid.Column="1"
+                                        <Button Grid.Column="1"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewNeoForge}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="NeoForge">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemNeoForge}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="NeoForge" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemNeoForge}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="NeoForge" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="1" Grid.Column="0"
+                                        <Button Grid.Column="2"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewForge}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="Forge">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemForge}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="Forge" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemForge}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Forge" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                    </Grid>
+
+                                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                        <Button Grid.Column="0"
+                                                Classes="card-select"
+                                                Classes.selected="{Binding IsNewQuilt}"
+                                                Padding="10,9"
+                                                Command="{Binding SetNewLoaderCommand}"
+                                                CommandParameter="Quilt">
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemQuilt}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Quilt" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
 
-                                        <Button Grid.Row="1" Grid.Column="1"
+                                        <Button Grid.Column="1"
                                                 Classes="card-select"
                                                 Classes.selected="{Binding IsNewVanilla}"
-                                                Padding="12,10"
+                                                Padding="10,9"
                                                 Command="{Binding SetNewLoaderCommand}"
                                                 CommandParameter="Vanilla">
-                                            <Grid ColumnDefinitions="32,*" ColumnSpacing="10">
-                                                <Image Grid.Column="0" Source="{Binding EmblemVanilla}" Width="28" Height="28" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
-                                                <TextBlock Grid.Column="1" Text="Vanilla" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                            <Grid ColumnDefinitions="24,*" ColumnSpacing="8">
+                                                <Image Grid.Column="0" Source="{Binding EmblemVanilla}" Width="24" Height="24" Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                <TextBlock Grid.Column="1" Text="Vanilla" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                                             </Grid>
                                         </Button>
                                     </Grid>
                                 </StackPanel>
 
-                                <!-- Версия загрузчика (живые версии Fabric / Forge / NeoForge) -->
                                 <StackPanel Spacing="8" IsVisible="{Binding ShowLoaderVersionPicker}">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                         <TextBlock Grid.Column="0"
@@ -866,7 +871,6 @@
                                     </ComboBox>
                                 </StackPanel>
 
-                                <!-- Ползунок выделенной памяти (ОЗУ) прямо при создании сборки -->
                                 <StackPanel Spacing="6">
                                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                                         <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Instances.RamHeader}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
@@ -880,14 +884,20 @@
                                                 Command="{Binding ResetNewRamToDefaultCommand}"
                                                 Content="{DynamicResource Loc.Common.Reset}" />
                                     </Grid>
-                                    <Slider Minimum="1024"
-                                            Maximum="16384"
-                                            TickFrequency="512"
-                                            IsSnapToTickEnabled="True"
-                                            Value="{Binding NewInstanceRamMb}" />
+                                    <StackPanel Spacing="0">
+                                        <Slider Minimum="1024"
+                                                Maximum="{Binding MaxAllocatableRamMb}"
+                                                TickFrequency="512"
+                                                IsSnapToTickEnabled="True"
+                                                Value="{Binding NewInstanceRamMb}" />
+                                        <ctrl:RamTickRuler Margin="0,-6,0,0"
+                                                           Minimum="1024"
+                                                           Maximum="{Binding MaxAllocatableRamMb}"
+                                                           Value="{Binding NewInstanceRamMb, Mode=TwoWay}"
+                                                           UnitLabel="{DynamicResource Loc.Common.GbUnit}" />
+                                    </StackPanel>
                                 </StackPanel>
 
-                                <!-- Коллекция (с возможностью создать новую прямо здесь) и синхронизация -->
                                 <StackPanel Spacing="10">
                                     <StackPanel Spacing="6">
                                         <TextBlock Text="{DynamicResource Loc.Instances.GroupLabel}" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondary}" />
@@ -924,7 +934,6 @@
                                             </Button>
                                         </Grid>
 
-                                        <!-- Инлайн-форма создания новой коллекции -->
                                         <StackPanel IsVisible="{Binding IsInlineGroupCreateOpen}" Spacing="6" Margin="0,4,0,0">
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                                 <TextBox Grid.Column="0"
@@ -956,7 +965,6 @@
                             </Border>
                         </ScrollViewer>
 
-                        <!-- ПРАВАЯ КОЛОНКА: Поисковый список версий Minecraft -->
                         <Border Grid.Column="1"
                                 BorderBrush="{DynamicResource BorderDefault}"
                                 BorderThickness="1,0,0,0"
@@ -990,27 +998,34 @@
                                     </Grid>
                                 </Border>
 
-                                <ScrollViewer Grid.Row="3"
-                                              HorizontalScrollBarVisibility="Disabled"
-                                              VerticalScrollBarVisibility="Auto">
-                                    <Border Padding="0,0,14,4">
-                                        <StackPanel>
-                                        <Border IsVisible="{Binding HasNoCompatibleVersionsInChannel}"
-                                                Background="{DynamicResource BgCard}"
-                                                BorderBrush="{DynamicResource BorderDefault}"
-                                                BorderThickness="1"
-                                                CornerRadius="8"
-                                                Padding="14,16"
-                                                Margin="0,4,0,0">
-                                            <TextBlock Text="{DynamicResource Loc.Instances.NoCompatibleVersionsInChannel}"
-                                                       Classes="secondary"
-                                                       FontSize="12.5"
-                                                       TextAlignment="Center"
-                                                       TextWrapping="Wrap" />
-                                        </Border>
+                                <Grid Grid.Row="3">
+                                    <Border IsVisible="{Binding HasNoCompatibleVersionsInChannel}"
+                                            Background="{DynamicResource BgCard}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="14,16"
+                                            Margin="0,4,14,0"
+                                            VerticalAlignment="Top">
+                                        <TextBlock Text="{DynamicResource Loc.Instances.NoCompatibleVersionsInChannel}"
+                                                   Classes="secondary"
+                                                   FontSize="12.5"
+                                                   TextAlignment="Center"
+                                                   TextWrapping="Wrap" />
+                                    </Border>
 
-                                        <ItemsControl ItemsSource="{Binding FilteredVersionItems}">
-                                        <ItemsControl.ItemTemplate>
+                                    <ListBox Classes="flat-virtual"
+                                             ItemsSource="{Binding FilteredVersionItems}"
+                                             IsVisible="{Binding !HasNoCompatibleVersionsInChannel}"
+                                             Padding="0,0,14,4"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel />
+                                            </ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                        <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="vm:VersionOptionItem">
                                                 <Button Classes="quick-item"
                                                         Classes.selected="{Binding IsSelected}"
@@ -1042,16 +1057,13 @@
                                                     </Grid>
                                                 </Button>
                                             </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        </StackPanel>
-                                    </Border>
-                                </ScrollViewer>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                </Grid>
                             </Grid>
                         </Border>
                     </Grid>
 
-                    <!-- Футер -->
                     <Border Grid.Row="2"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="0,1,0,0"
@@ -1082,9 +1094,14 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Модальное окно «Управление группами» -->
-        <Grid IsVisible="{Binding IsGroupManagerOpen}">
+        <ContentControl IsVisible="{Binding IsGroupManagerOpen}" Content="{Binding ActiveGroupManagerModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:HomeInstancesViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1160,9 +1177,14 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- Всплывающее окно подтверждения удаления сборки -->
-        <Grid IsVisible="{Binding IsDeleteConfirmOpen}">
+        <ContentControl IsVisible="{Binding IsDeleteConfirmOpen}" Content="{Binding ActiveDeleteConfirmModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:HomeInstancesViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1226,9 +1248,14 @@
                 </StackPanel>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
 
-        <!-- МАСТЕР ИМПОРТА СБОРОК (другие лаунчеры + .mrpack / .zip) -->
-        <Grid IsVisible="{Binding IsImportModalOpen}">
+        <ContentControl IsVisible="{Binding IsImportModalOpen}" Content="{Binding ActiveImportModal}">
+            <ContentControl.ContentTemplate>
+                <DataTemplate x:DataType="vm:HomeInstancesViewModel">
+        <Grid>
             <Border Background="{DynamicResource BgBase}" Opacity="0.82" />
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -1251,13 +1278,11 @@
                         </Grid>
                     </Border>
 
-                    <!-- Закреплённый баннер прогресса / успеха / ошибки импорта (виден даже при прокрутке) -->
                     <StackPanel Grid.Row="1"
                                 Margin="24,14,24,0"
                                 Spacing="8"
                                 IsVisible="{Binding ImportStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                        <!-- Выполняется импорт -->
-                        <Border Background="{DynamicResource BgBase}"
+                        <Border Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource AccentPrimary}"
                                 BorderThickness="1"
                                 CornerRadius="8"
@@ -1276,8 +1301,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Успешный импорт -->
-                        <Border Background="{DynamicResource BgBase}"
+                        <Border Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource StatusSuccess}"
                                 BorderThickness="1"
                                 CornerRadius="8"
@@ -1299,8 +1323,7 @@
                             </Grid>
                         </Border>
 
-                        <!-- Ошибка импорта -->
-                        <Border Background="{DynamicResource BgBase}"
+                        <Border Background="{DynamicResource BgCard}"
                                 BorderBrush="{DynamicResource StatusDanger}"
                                 BorderThickness="1"
                                 CornerRadius="8"
@@ -1325,7 +1348,6 @@
                     <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                         <StackPanel Margin="24,18" Spacing="18">
 
-                            <!-- Импорт из файла .mrpack / .zip -->
                             <Border Classes="surface-card" Padding="16">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
@@ -1342,7 +1364,6 @@
                                 </Grid>
                             </Border>
 
-                            <!-- Найденные сборки в других лаунчерах -->
                             <StackPanel Spacing="10">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <TextBlock Grid.Column="0" Text="{DynamicResource Loc.Import.DetectedTitle}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
@@ -1365,10 +1386,10 @@
                                                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3">
                                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                                             <TextBlock Text="{Binding Name}" FontSize="14.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" />
-                                                            <Border Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                                            <Border Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderHover}" BorderThickness="1" CornerRadius="4" Padding="6,2">
                                                                 <TextBlock Text="{Binding SourceLauncher}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
                                                             </Border>
-                                                            <Border Background="{DynamicResource BgBase}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="4" Padding="6,2">
+                                                            <Border Background="{DynamicResource BgHover}" BorderBrush="{DynamicResource BorderHover}" BorderThickness="1" CornerRadius="4" Padding="6,2">
                                                                 <TextBlock Text="{Binding MinecraftVersion}" Classes="mono" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" />
                                                             </Border>
                                                         </StackPanel>
@@ -1398,5 +1419,8 @@
                 </Grid>
             </Border>
         </Grid>
+                </DataTemplate>
+            </ContentControl.ContentTemplate>
+        </ContentControl>
     </Grid>
 </UserControl>

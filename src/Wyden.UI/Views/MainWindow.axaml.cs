@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
@@ -43,9 +44,8 @@ public partial class MainWindow : Window
         };
         KeyDown += (_, args) =>
         {
-            if (args.Key == Key.Escape && DataContext is MainWindowViewModel vm)
+            if (args.Key == Key.Escape && DataContext is MainWindowViewModel vm && vm.DismissActiveModals())
             {
-                vm.DismissActiveModals();
                 args.Handled = true;
             }
         };
@@ -141,12 +141,23 @@ public partial class MainWindow : Window
         {
             // Never block closing the app if settings persistence fails
         }
+
+        try
+        {
+            _boundVm?.ClearPresenceOnExitAsync().Wait(TimeSpan.FromMilliseconds(800));
+            _boundVm?.ServerHost.StopAllServersAsync().Wait(TimeSpan.FromSeconds(4));
+        }
+        catch
+        {
+            // Best-effort graceful shutdown of local hosted servers
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         if (_boundVm is not null)
         {
+            _boundVm.PropertyChanged -= OnViewModelPropertyChanged;
             _boundVm.WindowActionRequested -= OnWindowActionRequested;
             _boundVm.RestoreWindowRequested -= OnRestoreWindowRequested;
             _boundVm.HomeShowcase.OpenSocialChatWindowRequested -= OnOpenSocialChatWindowRequested;
@@ -156,10 +167,38 @@ public partial class MainWindow : Window
         _boundVm = DataContext as MainWindowViewModel;
         if (_boundVm is not null)
         {
+            _boundVm.PropertyChanged += OnViewModelPropertyChanged;
             _boundVm.WindowActionRequested += OnWindowActionRequested;
             _boundVm.RestoreWindowRequested += OnRestoreWindowRequested;
             _boundVm.HomeShowcase.OpenSocialChatWindowRequested += OnOpenSocialChatWindowRequested;
             _boundVm.HomeShowcase.CloseSocialChatWindowRequested += OnCloseSocialChatWindowRequested;
+            ApplyWindowBlurState(_boundVm.EnableWindowBlur);
+        }
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_boundVm is not null && e.PropertyName == nameof(MainWindowViewModel.EnableWindowBlur))
+            ApplyWindowBlurState(_boundVm.EnableWindowBlur);
+    }
+
+    private void ApplyWindowBlurState(bool enableBlur)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ApplyWindowBlurState(enableBlur));
+            return;
+        }
+
+        if (enableBlur && !Program.IsSoftwareRenderActive)
+        {
+            TransparencyLevelHint = [WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.None];
+            Background = Brushes.Transparent;
+        }
+        else
+        {
+            TransparencyLevelHint = [WindowTransparencyLevel.None];
+            ClearValue(BackgroundProperty);
         }
     }
 

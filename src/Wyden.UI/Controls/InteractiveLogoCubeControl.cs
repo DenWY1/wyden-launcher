@@ -8,11 +8,6 @@ using Avalonia.Threading;
 
 namespace Wyden.UI.Controls;
 
-/// <summary>
-/// Interactive 3D W/D/N logo cube rendered directly via Avalonia DrawingContext.
-/// Runs zero timers at rest; supports drag-rotation with inertia, smooth return to
-/// canonical isometric view, Shift+click / 5-click wireframe easter egg, and IsBusy spin.
-/// </summary>
 public sealed class InteractiveLogoCubeControl : Control, ICustomHitTest
 {
     private const double HitPadding = 2.0;
@@ -126,6 +121,8 @@ public sealed class InteractiveLogoCubeControl : Control, ICustomHitTest
     public static readonly StyledProperty<IBrush?> SecondaryBrushProperty =
         AvaloniaProperty.Register<InteractiveLogoCubeControl, IBrush?>(nameof(SecondaryBrush));
 
+    private static readonly IPen CachedEdgePen = new Pen(new SolidColorBrush(Color.FromRgb(0x0B, 0x0C, 0x0F)).ToImmutable(), 0.75).ToImmutable();
+
     private readonly DispatcherTimer _timer;
     private Quaternion _rotation = CanonicalRotation;
     private float _velYaw;
@@ -151,7 +148,8 @@ public sealed class InteractiveLogoCubeControl : Control, ICustomHitTest
     {
         ClipToBounds = false;
         Cursor = new Cursor(StandardCursorType.Hand);
-        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(16), DispatcherPriority.Render, OnAnimationTick);
+        var intervalMs = (Program.IsSoftwareRenderActive || Environment.ProcessorCount <= 2) ? 33 : 16;
+        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(intervalMs), DispatcherPriority.Render, OnAnimationTick);
     }
 
     public double Size
@@ -577,7 +575,7 @@ public sealed class InteractiveLogoCubeControl : Control, ICustomHitTest
             visible[j + 1] = key;
         }
 
-        var edgePen = new Pen(new SolidColorBrush(Color.FromRgb(0x0B, 0x0C, 0x0F)), 0.75);
+        var edgePen = CachedEdgePen;
 
         for (var i = 0; i < visCount; i++)
         {
@@ -612,7 +610,7 @@ public sealed class InteractiveLogoCubeControl : Control, ICustomHitTest
                     break;
 
                 case FaceKind.BackDark:
-                    // Subtle geometric inset square on rear faces so 360° spins look intentional
+                    // geometric inset square on rear faces so 360° spins look intentional
                     DrawRearFaceInset(context, face, ShadeColor(Color.FromRgb(0x23, 0x28, 0x34), shade), cx, cy, scale);
                     break;
             }

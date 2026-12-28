@@ -1,9 +1,5 @@
 namespace Wyden.Infrastructure.Loaders;
 
-/// <summary>
-/// Парсинг Maven-координат в формате group:artifact:version[:classifier][@ext]
-/// (поддерживает обёртку [...] из Forge/NeoForge install_profile.json).
-/// </summary>
 internal static class MavenArtifactHelper
 {
     public static string ToRelativePath(string rawCoordinates)
@@ -37,11 +33,6 @@ internal static class MavenArtifactHelper
         return $"{groupPath}/{artifact}/{version}/{artifact}-{version}{classifier}.{extension}";
     }
 
-    /// <summary>
-    /// Возвращает ключ дедупликации библиотек: group:artifact[:classifier] (без версии).
-    /// Позволяет библиотекам загрузчика (например, новая версия org.ow2.asm:asm)
-    /// корректно заменять более старую версию из базового Vanilla JSON.
-    /// </summary>
     public static string GetDeduplicationKey(string rawCoordinates)
     {
         if (string.IsNullOrWhiteSpace(rawCoordinates))
@@ -80,7 +71,6 @@ internal static class MavenArtifactHelper
             ? "https://libraries.minecraft.net/"
             : baseUrl.Trim();
 
-        // Старые Forge JSON указывали http(s)://files.minecraftforge.net/maven/, который переехал на maven.minecraftforge.net
         if (effectiveBase.Contains("files.minecraftforge.net/maven", StringComparison.OrdinalIgnoreCase))
             effectiveBase = "https://maven.minecraftforge.net/";
 

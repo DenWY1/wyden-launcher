@@ -13,10 +13,9 @@
                 ClipToBounds="True">
             <Image Source="{Binding #Root.IconSource}"
                    Stretch="UniformToFill"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                   RenderOptions.BitmapInterpolationMode="MediumQuality" />
         </Border>
 
-        <!-- Крупный чёткий официальный значок загрузчика в левом нижнем углу -->
         <Border Width="{Binding #Root.BadgeSize}"
                 Height="{Binding #Root.BadgeSize}"
                 HorizontalAlignment="Left"
@@ -30,7 +29,7 @@
                 IsVisible="{Binding #Root.LoaderSource, Converter={x:Static ObjectConverters.IsNotNull}}">
             <Image Source="{Binding #Root.LoaderSource}"
                    Stretch="Uniform"
-                   RenderOptions.BitmapInterpolationMode="HighQuality" />
+                   RenderOptions.BitmapInterpolationMode="MediumQuality" />
         </Border>
     </Grid>
 </UserControl>

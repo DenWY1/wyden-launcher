@@ -49,6 +49,16 @@ public partial class HomeInstancesView : UserControl
         PointerCaptureLost += OnPointerCaptureLost;
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _animTimer.Stop();
+        _slideAnims.Clear();
+        _pendingDragCard = null;
+        _pendingDragBorder = null;
+        _draggingCard = null;
+    }
+
     private void OnCardPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (_isDragging) return;
@@ -146,7 +156,7 @@ public partial class HomeInstancesView : UserControl
         _swapInProgress = false;
         _draggingCard = card;
 
-        // Populate lightweight native XAML ghost card (crash-proof, razor-sharp HiDPI)
+        // Populate lightweight native XAML ghost card (crash-proof, sharp HiDPI)
         DragGhostIcon.IconSource = card.IconBitmap;
         DragGhostIcon.LoaderSource = card.LoaderEmblem;
         DragGhostTitle.Text = card.Name;
@@ -181,7 +191,7 @@ public partial class HomeInstancesView : UserControl
         if (itemsControl is null || panel is null)
             return;
 
-        // Convert cursor into pure layout coordinates of the ItemsPanel (immune to TranslateTransform!)
+        // Convert cursor into ItemsPanel layout coordinates.
         var cursorInPanel = this.TranslatePoint(cursorInView, panel);
         if (cursorInPanel is null)
             return;
@@ -203,7 +213,7 @@ public partial class HomeInstancesView : UserControl
         if (hoveredTarget is null)
             return;
 
-        // FLIP Step 1 (FIRST): record every visible container's layout position (plus any active slide offset!)
+        // Record current layout positions for FLIP animation.
         var beforePositions = new Dictionary<string, Point>(StringComparer.Ordinal);
         foreach (var child in panel.Children)
         {

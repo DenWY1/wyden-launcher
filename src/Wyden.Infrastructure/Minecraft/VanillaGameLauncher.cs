@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Wyden.Core.Helpers;
 using Wyden.Core.Interfaces;
 using Wyden.Core.Models;
 using Wyden.Infrastructure.Loaders;
@@ -12,10 +13,6 @@ using Microsoft.Data.Sqlite;
 
 namespace Wyden.Infrastructure.Minecraft;
 
-/// <summary>
-/// Нативное ядро запуска Minecraft:
-/// Vanilla + Fabric + Forge (modern/legacy) + NeoForge (включая inheritsFrom-слияние, пост-процессоры, natives, ассеты и авто-Java).
-/// </summary>
 public sealed class VanillaGameLauncher : IGameLauncher
 {
     private const string ResourcesBaseUrl = "https://resources.download.minecraft.net";
@@ -34,6 +31,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
     private readonly ISettingsSyncService _settingsSync;
     private readonly ILauncherDatabase _database;
     private readonly IFileLinkService _fileLinkService;
+    private readonly ISkinModService _skinModService;
 
     private readonly ConcurrentDictionary<string, Process> _runningProcesses = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, WindowsProcessJob> _runningJobs = new(StringComparer.Ordinal);
@@ -56,7 +54,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
         IPresenceService presenceService,
         ISettingsSyncService settingsSync,
         ILauncherDatabase database,
-        IFileLinkService fileLinkService)
+        IFileLinkService fileLinkService,
+        ISkinModService skinModService)
     {
         _pathService = pathService;
         _settingsStore = settingsStore;
@@ -71,6 +70,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
         _settingsSync = settingsSync;
         _database = database;
         _fileLinkService = fileLinkService;
+        _skinModService = skinModService;
     }
 
     public event EventHandler<GameLogLine>? LogReceived;
@@ -78,10 +78,17 @@ public sealed class VanillaGameLauncher : IGameLauncher
     public event EventHandler<GameExitedEventArgs>? GameExited;
 
     public bool IsRunning(string instanceId) =>
-        _runningProcesses.TryGetValue(instanceId, out var proc) && !proc.HasExited;
+        _runningProcesses.TryGetValue(instanceId, out var proc) && !SafeHasExited(proc);
 
     public IReadOnlyList<string> GetRunningInstanceIds() =>
-        _runningProcesses.Where(kv => !kv.Value.HasExited).Select(kv => kv.Key).ToList();
+        _runningProcesses.Where(kv => !SafeHasExited(kv.Value)).Select(kv => kv.Key).ToList();
+
+    private static bool SafeHasExited(Process proc)
+    {
+        try { return proc.HasExited; }
+        catch (ObjectDisposedException) { return true; }
+        catch (InvalidOperationException) { return true; }
+    }
 
     public IReadOnlyList<GameLogLine> GetRecentLogs()
     {
@@ -135,12 +142,13 @@ public sealed class VanillaGameLauncher : IGameLauncher
             LaunchProgressChanged?.Invoke(this, new GameLaunchProgress(instance.Id, stage, percent, detail, indeterminate));
         }
 
+        var launchPrepSw = Stopwatch.StartNew();
         var loaderSummary = instance.LoaderType == ModLoaderType.Vanilla
             ? "Vanilla"
             : $"{instance.LoaderType} {instance.LoaderVersion ?? "latest"}";
         EmitLauncherLog($"Подготовка запуска «{instance.Name}» (Minecraft {instance.MinecraftVersion}, {loaderSummary}, аккаунт {account.Username})...");
 
-        // 1. Ensure isolated instance folders exist (named after instance name)
+        // Ensure isolated instance folders exist (named after instance name)
         _pathService.EnsureDirectoriesExist();
         var folderKey = _pathService.MigrateLegacyInstanceFolderIfNeeded(instance.Id, instance.Name, instance.FolderName);
         if (!string.Equals(instance.FolderName, folderKey, StringComparison.Ordinal))
@@ -157,39 +165,79 @@ public sealed class VanillaGameLauncher : IGameLauncher
         Directory.CreateDirectory(Path.Combine(gameDir, "screenshots"));
         Directory.CreateDirectory(Path.Combine(gameDir, "logs"));
 
-        // 2. Fetch & parse base Mojang version metadata JSON
+        // Prepare CustomSkinLoader config & local offline skin PNG if CustomSkinLoader is installed
+        try
+        {
+            await _skinModService.PrepareSkinModConfigBeforeLaunchAsync(
+                instance,
+                account,
+                msg => EmitLauncherLog(msg),
+                ct).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            EmitLauncherLog($"Не удалось обновить конфигурацию CustomSkinLoader: {ex.Message}", GameLogLevel.Warn);
+        }
+
+        // Fetch & parse base Mojang version metadata JSON
         Report("Загрузка метаданных Mojang...", 4, instance.MinecraftVersion, indeterminate: true);
         var baseVersionJsonPath = await _versionCatalog.EnsureVersionJsonAsync(instance.MinecraftVersion, ct).ConfigureAwait(false);
         var baseVersionJsonText = await File.ReadAllTextAsync(baseVersionJsonPath, ct).ConfigureAwait(false);
         var baseMeta = ParseVersionMetadata(baseVersionJsonText);
         EmitLauncherLog($"Базовые метаданные загружены: {baseMeta.Id} (требуется Java {baseMeta.RequiredJavaMajor}).");
 
-        // 3. Resolve / auto-download Eclipse Temurin Java (also needed by Forge/NeoForge processors)
-        Report($"Проверка Java {baseMeta.RequiredJavaMajor}...", 10, null, indeterminate: true);
-        var javaExePath = await ResolveJavaExecutableAsync(instance, baseMeta.RequiredJavaMajor,
-            new Progress<double>(p => Report($"Загрузка Eclipse Temurin Java {baseMeta.RequiredJavaMajor}...", 10 + p * 0.16, $"{p:0}%")),
-            ct).ConfigureAwait(false);
-        EmitLauncherLog($"Java готова: {javaExePath}");
+        // Start auth token preparation in parallel with Java/libraries/assets verification to hide HTTP latency
+        var authSessionTask = _authSessionService.PrepareLaunchSessionAsync(account, msg => EmitLauncherLog(msg), ct);
+        _ = authSessionTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
-        // 4. Download base Vanilla client JAR (required by Fabric classpath AND Forge/NeoForge processors)
-        Report("Проверка клиента Minecraft...", 27, $"{baseMeta.Id}.jar");
+        // Resolve Java + verify/download Vanilla client JAR + asset index in parallel
+        Report($"Подготовка Java {baseMeta.RequiredJavaMajor} и клиента...", 10, null, indeterminate: true);
         var baseVersionDir = Path.Combine(_pathService.VersionsDirectory, baseMeta.Id);
         Directory.CreateDirectory(baseVersionDir);
         var clientJarPath = Path.Combine(baseVersionDir, $"{baseMeta.Id}.jar");
+
+        var javaTask = ResolveJavaExecutableAsync(
+            instance,
+            baseMeta.RequiredJavaMajor,
+            new Progress<double>(p => Report($"Загрузка Java {baseMeta.RequiredJavaMajor}...", 10 + p * 0.16, $"{p:0}%")),
+            ct);
+
+        Task clientJarTask = Task.CompletedTask;
         if (!string.IsNullOrWhiteSpace(baseMeta.ClientJarUrl))
         {
-            TrySeedClientJarFromExternalCaches(baseMeta.Id, clientJarPath, baseMeta.ClientJarSize);
-            await _downloadManager.DownloadFileAsync(new DownloadTaskItem
+            clientJarTask = Task.Run(async () =>
             {
-                Title = $"Minecraft {baseMeta.Id} client.jar",
-                Url = baseMeta.ClientJarUrl,
-                DestinationPath = clientJarPath,
-                ExpectedSha1 = baseMeta.ClientJarSha1,
-                TotalBytes = baseMeta.ClientJarSize
-            }, new Progress<double>(p => Report("Загрузка клиента Minecraft...", 27 + p * 0.06, $"{p:0}%")), ct).ConfigureAwait(false);
+                TrySeedClientJarFromExternalCaches(baseMeta.Id, clientJarPath, baseMeta.ClientJarSize);
+                await _downloadManager.DownloadFileAsync(new DownloadTaskItem
+                {
+                    Title = $"Minecraft {baseMeta.Id} client.jar",
+                    Url = baseMeta.ClientJarUrl,
+                    DestinationPath = clientJarPath,
+                    ExpectedSha1 = baseMeta.ClientJarSha1,
+                    TotalBytes = baseMeta.ClientJarSize
+                }, new Progress<double>(p => Report("Загрузка клиента Minecraft...", 27 + p * 0.06, $"{p:0}%")), ct).ConfigureAwait(false);
+            }, ct);
         }
 
-        // 5. Install mod loader (Fabric / Forge / NeoForge) & merge inheritsFrom profile metadata
+        Task assetIndexPrefetchTask = Task.CompletedTask;
+        if (baseMeta.AssetIndex is not null)
+        {
+            var baseIndexPath = Path.Combine(_pathService.AssetsDirectory, "indexes", $"{baseMeta.AssetIndex.Id}.json");
+            assetIndexPrefetchTask = _downloadManager.DownloadFileAsync(new DownloadTaskItem
+            {
+                Title = $"Asset Index {baseMeta.AssetIndex.Id}",
+                Url = baseMeta.AssetIndex.Url,
+                DestinationPath = baseIndexPath,
+                ExpectedSha1 = baseMeta.AssetIndex.Sha1,
+                TotalBytes = baseMeta.AssetIndex.Size
+            }, null, ct);
+        }
+
+        await Task.WhenAll(javaTask, clientJarTask, assetIndexPrefetchTask).ConfigureAwait(false);
+        var javaExePath = await javaTask.ConfigureAwait(false);
+        EmitLauncherLog($"Java готова: {javaExePath}");
+
+        // Install mod loader (Fabric / Forge / NeoForge) & merge inheritsFrom profile metadata
         var versionMeta = baseMeta;
         if (instance.LoaderType != ModLoaderType.Vanilla)
         {
@@ -212,7 +260,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
             {
                 EmitLauncherLog($"Загрузчик требует Java {versionMeta.RequiredJavaMajor} — обновляем runtime...");
                 javaExePath = await ResolveJavaExecutableAsync(instance, versionMeta.RequiredJavaMajor,
-                    new Progress<double>(p => Report($"Загрузка Eclipse Temurin Java {versionMeta.RequiredJavaMajor}...", 48, $"{p:0}%")),
+                    new Progress<double>(p => Report($"Загрузка Java {versionMeta.RequiredJavaMajor}...", 48, $"{p:0}%")),
                     ct).ConfigureAwait(false);
             }
 
@@ -222,7 +270,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
         var effectiveVersionDir = Path.Combine(_pathService.VersionsDirectory, versionMeta.Id);
         Directory.CreateDirectory(effectiveVersionDir);
 
-        // 6. Evaluate merged libraries + download missing JARs + extract legacy Windows natives
+        // Evaluate merged libraries + download missing JARs + extract legacy Windows natives
         Report("Проверка библиотек...", 52, null, indeterminate: true);
         var classpathEntries = new List<string>();
         var classpathSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -277,9 +325,13 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
         if (libraryDownloads.Count > 0)
         {
-            var seededLibs = await Task.Run(() => TrySeedBatchFromExternalCaches(libraryDownloads, _pathService.LibrariesDirectory, isAssets: false), ct).ConfigureAwait(false);
-            if (seededLibs > 0)
-                EmitLauncherLog($"Повторно использовано библиотек из локального кэша других лаунчеров: {seededLibs}.");
+            var missingLibs = libraryDownloads.Where(t => !File.Exists(t.DestinationPath)).ToList();
+            if (missingLibs.Count > 0)
+            {
+                var seededLibs = await Task.Run(() => TrySeedBatchFromExternalCaches(missingLibs, _pathService.LibrariesDirectory, isAssets: false), ct).ConfigureAwait(false);
+                if (seededLibs > 0)
+                    EmitLauncherLog($"Повторно использовано библиотек из локального кэша других лаунчеров: {seededLibs}.");
+            }
 
             await _downloadManager.DownloadBatchAsync(
                 $"Библиотеки {versionMeta.Id}",
@@ -302,7 +354,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
         if (RequiresVanillaClientJarOnClasspath(versionMeta) && classpathSeen.Add(clientJarPath))
             classpathEntries.Add(clientJarPath);
 
-        // 7. Download asset index & missing asset objects
+        // Download asset index & missing asset objects
         var gameAssetsPath = _pathService.AssetsDirectory;
         if (versionMeta.AssetIndex is not null)
         {
@@ -318,11 +370,23 @@ public sealed class VanillaGameLauncher : IGameLauncher
             }, null, ct).ConfigureAwait(false);
 
             var indexText = await File.ReadAllTextAsync(indexPath, ct).ConfigureAwait(false);
-            var (assetTasks, isVirtual, mapToResources, assetMap) = ParseAssetIndex(indexText, _pathService.AssetsDirectory);
+            var (assetTasks, isVirtual, mapToResources, assetMap) = await Task.Run(
+                () => ParseAssetIndex(indexText, _pathService.AssetsDirectory), ct).ConfigureAwait(false);
 
             if (assetTasks.Count > 0)
             {
-                var seededAssets = await Task.Run(() => TrySeedBatchFromExternalCaches(assetTasks, _pathService.AssetsDirectory, isAssets: true), ct).ConfigureAwait(false);
+                var seededAssets = await Task.Run(() =>
+                {
+                    var missing = new ConcurrentBag<DownloadTaskItem>();
+                    Parallel.ForEach(assetTasks, t =>
+                    {
+                        if (!File.Exists(t.DestinationPath))
+                            missing.Add(t);
+                    });
+                    return missing.IsEmpty
+                        ? 0
+                        : TrySeedBatchFromExternalCaches(missing.ToList(), _pathService.AssetsDirectory, isAssets: true);
+                }, ct).ConfigureAwait(false);
                 if (seededAssets > 0)
                     EmitLauncherLog($"Повторно использовано ассетов из локального кэша других лаунчеров: {seededAssets}.");
 
@@ -330,7 +394,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
                     $"Ассеты Minecraft {baseMeta.Id}",
                     assetTasks,
                     new Progress<DownloadBatchProgress>(bp =>
-                        Report("Загрузка ассетов...", 75 + bp.Percentage * 0.20, $"{bp.CompletedFiles}/{bp.TotalFiles}")),
+                        Report("Проверка и загрузка ассетов...", 75 + bp.Percentage * 0.20, $"{bp.CompletedFiles}/{bp.TotalFiles}")),
                     ct).ConfigureAwait(false);
             }
 
@@ -340,12 +404,11 @@ public sealed class VanillaGameLauncher : IGameLauncher
                     ? Path.Combine(gameDir, "resources")
                     : Path.Combine(_pathService.AssetsDirectory, "virtual", versionMeta.AssetIndex.Id);
                 await Task.Run(() => MaterializeLegacyAssets(_pathService.AssetsDirectory, targetAssetDir, assetMap), ct).ConfigureAwait(false);
-                if (isVirtual)
-                    gameAssetsPath = targetAssetDir;
+                gameAssetsPath = targetAssetDir;
             }
         }
 
-        // 7. Run optional Pre-Launch command
+        // Run optional Pre-Launch command
         var settings = _settingsStore.Current;
         var preCmd = !string.IsNullOrWhiteSpace(instance.Overrides.PreLaunchCommand)
             ? instance.Overrides.PreLaunchCommand
@@ -356,11 +419,9 @@ public sealed class VanillaGameLauncher : IGameLauncher
             await RunHookCommandAsync(preCmd, gameDir, "Pre-Launch", ct).ConfigureAwait(false);
         }
 
-        // 8. Refresh auth session (Microsoft DPAPI / Ely.by + authlib-injector) & build JVM + Game arguments
+        // Await parallel auth session preparation & build JVM + Game arguments
         Report("Авторизация и подготовка запуска...", 97, account.Username);
-        var authSession = await _authSessionService
-            .PrepareLaunchSessionAsync(account, msg => EmitLauncherLog(msg), ct)
-            .ConfigureAwait(false);
+        var authSession = await authSessionTask.ConfigureAwait(false);
 
         Report("Запуск Minecraft...", 98, versionMeta.Id);
         var requestedRamMb = Math.Max(512, instance.Overrides.AllocatedRamMb ?? settings.DefaultRamMb);
@@ -377,9 +438,14 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 : $"{options.QuickPlayServerAddress}:25565")
             : null;
 
+        var authSessionToken = string.IsNullOrWhiteSpace(authSession.AccessToken) || authSession.AccessToken == "0"
+            ? "0"
+            : $"token:{authSession.AccessToken}:{authSession.Uuid}";
+
         var tokens = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["${auth_player_name}"] = authSession.Username,
+            ["${auth_session}"] = authSessionToken,
             ["${version_name}"] = versionMeta.Id,
             ["${game_directory}"] = gameDir,
             ["${assets_root}"] = _pathService.AssetsDirectory,
@@ -460,11 +526,14 @@ public sealed class VanillaGameLauncher : IGameLauncher
         foreach (var arg in expandedGameArgs)
             startInfo.ArgumentList.Add(arg);
 
-        if (settings.StartFullscreen && !expandedGameArgs.Contains("--fullscreen"))
+        var isPre16LaunchWrapper = string.Equals(versionMeta.MainClass, "net.minecraft.launchwrapper.Launch", StringComparison.Ordinal) &&
+            !IsVersionAtLeast(baseMeta.Id, 1, 6);
+
+        if (settings.StartFullscreen && !isPre16LaunchWrapper && !expandedGameArgs.Contains("--fullscreen"))
             startInfo.ArgumentList.Add("--fullscreen");
 
-        // Ensure quick-join server arguments work both on 1.20+ and older versions
-        if (!string.IsNullOrWhiteSpace(options.QuickPlayServerAddress))
+        // Ensure quick-join server arguments work both on 1.20+ and 1.6-1.19.4
+        if (!string.IsNullOrWhiteSpace(options.QuickPlayServerAddress) && !isPre16LaunchWrapper)
         {
             var alreadyHasQuickPlay = expandedGameArgs.Contains("--quickPlayMultiplayer");
             if (!alreadyHasQuickPlay)
@@ -488,13 +557,15 @@ public sealed class VanillaGameLauncher : IGameLauncher
         {
             var sanitizedArgs = startInfo.ArgumentList.Select(a =>
             {
-                var safe = authSession.AccessToken != "0" && a == authSession.AccessToken ? "***REDACTED_TOKEN***" : a;
+                var safe = authSession.AccessToken != "0" && a.Contains(authSession.AccessToken, StringComparison.Ordinal)
+                    ? "***REDACTED_TOKEN***"
+                    : a;
                 return safe.Contains(' ') ? $"\"{safe}\"" : safe;
             });
             EmitLauncherLog($"[JVM] {javaExePath} {string.Join(' ', sanitizedArgs)}");
         }
 
-        // 8.5. Apply shared settings sync (safe line-by-line options.txt merge + servers.dat) before starting the process
+        // Apply shared settings sync (safe line-by-line options.txt merge + servers.dat) before starting the process
         // Wait for any in-flight post-exit pull from a recently closed instance so we never read stale MasterOptions.
         await WaitForPendingPostExitSyncAsync(ct).ConfigureAwait(false);
         if (instance.SyncSettingsEnabled)
@@ -511,7 +582,33 @@ public sealed class VanillaGameLauncher : IGameLauncher
             }
         }
 
-        // 9. Start Minecraft process and wire live stdout/stderr streaming
+        // Pre-1.6 (1.1-1.5.2) StringTranslate opens /lang/<lang>.lang from client.jar with no null check.
+        // Lowercase (ru_ru from 1.11+) or missing language codes crash on startup with NullPointerException.
+        if (string.Equals(baseMeta.AssetIndex?.Id, "pre-1.6", StringComparison.OrdinalIgnoreCase) ||
+            !IsVersionAtLeast(baseMeta.Id, 1, 6))
+        {
+            try
+            {
+                var langFix = SanitizePre16OptionsLanguage(gameDir, clientJarPath);
+                if (langFix is not null)
+                    EmitLauncherLog($"Исправлен язык в options.txt для Minecraft {baseMeta.Id}: {langFix.Value.OldLang} -> {langFix.Value.NewLang}.");
+            }
+            catch (Exception ex)
+            {
+                EmitLauncherLog($"Не удалось проверить язык в options.txt: {ex.Message}", GameLogLevel.Warn);
+            }
+        }
+
+        // Pre-1.6 (1.0-1.5.2, beta, alpha) calls Minecraft.getAppDir("minecraft") via %APPDATA%\.minecraft
+        // BEFORE LaunchWrapper's VanillaTweakInjector redirects gameDir, causing 1.2-1.5.2 to read
+        // modern %APPDATA%\.minecraft\options.txt (e.g. lang:ru_ru) and crash with NullPointerException.
+        if (isPre16LaunchWrapper)
+        {
+            var isolatedAppData = PreparePre16IsolatedAppData(instance.Id, gameDir);
+            startInfo.Environment["APPDATA"] = isolatedAppData;
+        }
+
+        // Start Minecraft process and wire live stdout/stderr streaming
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
         if (!process.Start())
             throw new InvalidOperationException("Не удалось запустить процесс javaw.exe.");
@@ -521,7 +618,8 @@ public sealed class VanillaGameLauncher : IGameLauncher
         _runningProcesses[instance.Id] = process;
         if (WindowsProcessJob.TryAttach(process) is { } procJob)
             _runningJobs[instance.Id] = procJob;
-        EmitLauncherLog($"Процесс Minecraft запущен (PID {process.Id}).");
+        launchPrepSw.Stop();
+        EmitLauncherLog($"Подготовка завершена за {launchPrepSw.Elapsed.TotalSeconds:0.00} с — процесс Minecraft запущен (PID {process.Id}).");
         Report("Игра запущена", 100, $"PID {process.Id}");
 
         // Persist LastPlayedAt, instance.json manifest, presence & LaunchHistory row
@@ -555,9 +653,6 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
         process.Exited += (_, _) =>
         {
-            _runningProcesses.TryRemove(instance.Id, out _);
-            if (_runningJobs.TryRemove(instance.Id, out var exitedJob))
-                exitedJob.TerminateRemainingChildrenAndDispose();
             var wasKilledByUser = _userKilledInstances.TryRemove(instance.Id, out _);
             var exitCode = 0;
             try { exitCode = process.ExitCode; } catch { /* ignore */ }
@@ -612,7 +707,12 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 }
             });
 
+            // Register post-exit sync BEFORE removing from _runningProcesses so immediate relaunch waits for sync
             TrackPostExitSyncTask(postExitTask);
+
+            _runningProcesses.TryRemove(new KeyValuePair<string, Process>(instance.Id, process));
+            if (_runningJobs.TryRemove(instance.Id, out var exitedJob))
+                exitedJob.TerminateRemainingChildrenAndDispose();
 
             process.Dispose();
             GameExited?.Invoke(this, new GameExitedEventArgs(instance.Id, exitCode, duration, wasKilledByUser, isCrash));
@@ -704,32 +804,17 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
     private int ClampRamToSystemLimits(int requestedRamMb)
     {
-        try
+        var totalMb = SystemMemoryHelper.TotalSystemRamMb;
+        var safeMaxMb = SystemMemoryHelper.MaxAllocatableRamMb;
+        if (requestedRamMb > safeMaxMb)
         {
-            var totalBytes = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
-            if (totalBytes <= 0)
-                return requestedRamMb;
-
-            var totalMb = (int)(totalBytes / (1024L * 1024L));
-            if (totalMb < 2048)
-                return Math.Min(requestedRamMb, 1024);
-
-            var osReserveMb = Math.Clamp(totalMb / 6, 1024, 2048);
-            var safeMaxMb = Math.Max(1024, totalMb - osReserveMb);
-            if (requestedRamMb > safeMaxMb)
-            {
-                EmitLauncherLog(
-                    $"Выделено {requestedRamMb} МБ ОЗУ при {totalMb} МБ на ПК — автоматически ограничено до {safeMaxMb} МБ для стабильного запуска.",
-                    GameLogLevel.Warn);
-                return safeMaxMb;
-            }
-        }
-        catch
-        {
-            // Keep requested RAM if memory info is unavailable
+            EmitLauncherLog(
+                $"Выделено {requestedRamMb} МБ ОЗУ при {totalMb} МБ на ПК — автоматически ограничено до {safeMaxMb} МБ для стабильного запуска.",
+                GameLogLevel.Warn);
+            return safeMaxMb;
         }
 
-        return requestedRamMb;
+        return Math.Max(512, requestedRamMb);
     }
 
     private void EmitLauncherLog(string message, GameLogLevel level = GameLogLevel.Launcher)
@@ -814,17 +899,11 @@ public sealed class VanillaGameLauncher : IGameLauncher
         await cmd.ExecuteNonQueryAsync().ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Отличает реальный краш игры от штатного закрытия окна (в том числе Alt+F4 / WM_CLOSE / кнопки «Остановить»).
-    /// </summary>
     private bool DetectRealCrash(string gameDir, DateTimeOffset startedAt, int exitCode, bool wasKilledByUser)
     {
         if (wasKilledByUser || exitCode == 0)
             return false;
 
-        // 1. Свежий файл crash-report за текущую сессию — однозначный краш,
-        // КРОМЕ Minecraft 26.x ClientShutdownWatchdog ("Client shutdown from post-main", exit -8),
-        // который срабатывает через ~5 сек ПОСЛЕ штатного выхода через меню, если мод оставил non-daemon поток.
         var hasShutdownWatchdogReport = false;
         try
         {
@@ -856,7 +935,6 @@ public sealed class VanillaGameLauncher : IGameLauncher
         if (hasShutdownWatchdogReport)
             return false;
 
-        // 2. Анализируем хвост буфера логов текущей сессии и latest.log.
         var tailLines = new List<string>(80);
         lock (_logsLock)
         {
@@ -910,7 +988,6 @@ public sealed class VanillaGameLauncher : IGameLauncher
         if (hasCleanShutdown)
             return false;
 
-        // 3. Типичные коды ручного закрытия окна Windows (Alt+F4 / WM_CLOSE / Ctrl+C / закрытие процесса):
         // -1 (0xFFFFFFFF), -1073741510 (0xC000013A STATUS_CONTROL_C_EXIT), -805306369 (0xCFFFFFFF), 130 (SIGINT), 143 (SIGTERM), 255.
         if (exitCode is -1 or -1073741510 or -805306369 or 130 or 143 or 255)
             return false;
@@ -920,6 +997,31 @@ public sealed class VanillaGameLauncher : IGameLauncher
 
     private static void ExtractNatives(List<(string JarPath, IReadOnlyList<string> Excludes)> nativeJars, string nativesDir)
     {
+        var stampPath = Path.Combine(nativesDir, ".wyden-natives.stamp");
+        var sb = new StringBuilder();
+        foreach (var (jarPath, _) in nativeJars)
+        {
+            if (!File.Exists(jarPath)) continue;
+            var fi = new FileInfo(jarPath);
+            sb.Append(Path.GetFileName(jarPath)).Append('|').Append(fi.Length).Append('|').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
+        }
+        var currentStamp = sb.ToString();
+
+        try
+        {
+            if (currentStamp.Length > 0 &&
+                File.Exists(stampPath) &&
+                string.Equals(File.ReadAllText(stampPath), currentStamp, StringComparison.Ordinal) &&
+                Directory.EnumerateFiles(nativesDir, "*.dll", SearchOption.AllDirectories).Any())
+            {
+                return;
+            }
+        }
+        catch
+        {
+            // Fall through and extract
+        }
+
         foreach (var (jarPath, excludes) in nativeJars)
         {
             if (!File.Exists(jarPath)) continue;
@@ -938,7 +1040,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
                     if (excludes.Any(ex => normalized.StartsWith(ex, StringComparison.OrdinalIgnoreCase)))
                         continue;
 
-                    var targetPath = Path.Combine(nativesDir, entry.FullName.Replace('/', Path.DirectorySeparatorChar));
+                    var targetPath = Storage.ZipSlipGuard.GetSafeExtractPath(nativesDir, entry.FullName);
                     var parent = Path.GetDirectoryName(targetPath);
                     if (!string.IsNullOrWhiteSpace(parent))
                         Directory.CreateDirectory(parent);
@@ -952,6 +1054,13 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 // Ignore non-critical locked native dlls already extracted
             }
         }
+
+        try
+        {
+            if (currentStamp.Length > 0)
+                File.WriteAllText(stampPath, currentStamp);
+        }
+        catch { /* ignore stamp write errors */ }
     }
 
     private static (List<DownloadTaskItem> Tasks, bool IsVirtual, bool MapToResources, Dictionary<string, string> KeyToHash) ParseAssetIndex(
@@ -1118,7 +1227,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
         }
     }
 
-    // --- Mojang / Mod Loader JSON Parsing, inheritsFrom Merging & Rule Evaluation ---
+    // Mojang / Mod Loader JSON parsing, inheritsFrom merging, and rule evaluation
 
     private sealed record ArtifactInfo(string Path, string Url, string? Sha1, long Size);
     private sealed record AssetIndexInfo(string Id, string Url, string? Sha1, long Size);
@@ -1149,12 +1258,16 @@ public sealed class VanillaGameLauncher : IGameLauncher
     private static VersionMetadata MergeWithParent(VersionMetadata parent, VersionMetadata child)
     {
         // Child libraries take precedence over parent libraries with the same group:artifact[:classifier]
-        // (crucial for Fabric's newer ASM and Forge/NeoForge's overridden libs)
+        // (needed for Fabric's newer ASM and Forge/NeoForge's overridden libs).
+        // Evaluate OS rules before deduplicating so a non-Windows entry never shadows a Windows entry.
         var mergedLibs = new List<LibraryInfo>();
         var seenArtifactKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         void AddLibrary(LibraryInfo lib)
         {
+            if (!EvaluateRules(lib.Rules, hasCustomResolution: false, hasQuickPlayMultiplayer: false))
+                return;
+
             if (lib.Artifact is not null && lib.WindowsNativeArtifact is null && !string.IsNullOrWhiteSpace(lib.MavenName))
             {
                 var dedupKey = MavenArtifactHelper.GetDeduplicationKey(lib.MavenName);
@@ -1178,7 +1291,7 @@ public sealed class VanillaGameLauncher : IGameLauncher
             else
             {
                 // Base version was legacy (no arguments.jvm), but child added JVM args:
-                // synthesize standard natives + classpath args so JVM can still launch!
+                // synthesize standard natives and classpath args so JVM can still launch.
                 mergedJvm.Add(new ArgEntry(["-Djava.library.path=${natives_directory}"], []));
                 mergedJvm.Add(new ArgEntry(["-cp", "${classpath}"], []));
             }
@@ -1460,7 +1573,9 @@ public sealed class VanillaGameLauncher : IGameLauncher
                 matches = false;
 
             if (matches && !string.IsNullOrWhiteSpace(rule.OsArch) &&
-                string.Equals(rule.OsArch, "x86", StringComparison.OrdinalIgnoreCase))
+                !string.Equals(rule.OsArch, "x64", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(rule.OsArch, "amd64", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(rule.OsArch, "x86_64", StringComparison.OrdinalIgnoreCase))
                 matches = false;
 
             if (matches && !string.IsNullOrWhiteSpace(rule.OsVersion))
@@ -1569,14 +1684,170 @@ public sealed class VanillaGameLauncher : IGameLauncher
         return args;
     }
 
-    private static bool IsVersionAtLeast(string versionId, int targetMajor, int targetMinor)
+    private string PreparePre16IsolatedAppData(string instanceId, string gameDir)
     {
-        var parts = versionId.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
+        var safeId = string.Concat(instanceId.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        if (string.IsNullOrWhiteSpace(safeId))
+            safeId = "legacy";
+
+        var legacyAppData = Path.Combine(Path.GetTempPath(), "Wyden", "legacy-appdata", safeId);
+        Directory.CreateDirectory(legacyAppData);
+
+        var dotMinecraftLink = Path.Combine(legacyAppData, ".minecraft");
+        var normalizedTarget = Path.GetFullPath(gameDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        try
+        {
+            if (Directory.Exists(dotMinecraftLink))
+            {
+                var attrs = File.GetAttributes(dotMinecraftLink);
+                if ((attrs & FileAttributes.ReparsePoint) != 0)
+                {
+                    var existingTarget = new DirectoryInfo(dotMinecraftLink).LinkTarget;
+                    if (!string.IsNullOrWhiteSpace(existingTarget) &&
+                        string.Equals(
+                            Path.GetFullPath(existingTarget).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                            normalizedTarget,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        return legacyAppData;
+                    }
+
+                    // Safe: deleting a junction removes only the link, never the target folder contents
+                    Directory.Delete(dotMinecraftLink, recursive: false);
+                }
+                else
+                {
+                    // Fallback plain directory from a non-NTFS run; keep options.txt synced inside it
+                    SyncFallbackLegacyOptions(gameDir, dotMinecraftLink);
+                    return legacyAppData;
+                }
+            }
+
+            using var proc = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = $"/c mklink /J \"{dotMinecraftLink}\" \"{normalizedTarget}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            });
+            proc?.WaitForExit(3000);
+
+            if (Directory.Exists(dotMinecraftLink))
+                return legacyAppData;
+        }
+        catch
+        {
+            // Fall through to plain directory fallback (e.g. non-NTFS drive)
+        }
+
+        Directory.CreateDirectory(dotMinecraftLink);
+        SyncFallbackLegacyOptions(gameDir, dotMinecraftLink);
+        return legacyAppData;
+    }
+
+    private static void SyncFallbackLegacyOptions(string gameDir, string dotMinecraftDir)
+    {
+        try
+        {
+            var src = Path.Combine(gameDir, "options.txt");
+            var dst = Path.Combine(dotMinecraftDir, "options.txt");
+            if (File.Exists(src))
+                File.Copy(src, dst, overwrite: true);
+        }
+        catch
+        {
+            // Best effort
+        }
+    }
+
+    public static (string OldLang, string NewLang)? SanitizePre16OptionsLanguage(string gameDir, string clientJarPath)
+    {
+        var optionsPath = Path.Combine(gameDir, "options.txt");
+        if (!File.Exists(optionsPath) || !File.Exists(clientJarPath))
+            return null;
+
+        var lines = File.ReadAllLines(optionsPath, Encoding.UTF8);
+        var langLineIdx = -1;
+        string? currentLang = null;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (line.StartsWith("lang:", StringComparison.Ordinal))
+            {
+                langLineIdx = i;
+                currentLang = line[5..].Trim();
+                break;
+            }
+        }
+
+        if (langLineIdx < 0 || string.IsNullOrWhiteSpace(currentLang))
+            return null;
+
+        var availableLangs = new HashSet<string>(StringComparer.Ordinal);
+        using (var zip = ZipFile.OpenRead(clientJarPath))
+        {
+            foreach (var entry in zip.Entries)
+            {
+                var full = entry.FullName.Replace('\\', '/');
+                if (full.StartsWith("lang/", StringComparison.Ordinal) &&
+                    full.EndsWith(".lang", StringComparison.Ordinal) &&
+                    full.Length > 10 &&
+                    full.IndexOf('/', 5) < 0)
+                {
+                    var code = full[5..^5];
+                    if (!string.Equals(code, "stats_US", StringComparison.OrdinalIgnoreCase))
+                        availableLangs.Add(code);
+                }
+            }
+        }
+
+        // Versions like b1.7.3 / 1.0 have no localized lang switch table
+        if (availableLangs.Count == 0 || availableLangs.Contains(currentLang))
+            return null;
+
+        var resolved = availableLangs.FirstOrDefault(c => string.Equals(c, currentLang, StringComparison.OrdinalIgnoreCase));
+        if (resolved is null)
+            resolved = availableLangs.Contains("en_US") ? "en_US" : availableLangs.First();
+
+        lines[langLineIdx] = $"lang:{resolved}";
+        var tempPath = $"{optionsPath}.{Guid.NewGuid():N}.tmp";
+        File.WriteAllLines(tempPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.Move(tempPath, optionsPath, overwrite: true);
+        return (currentLang, resolved);
+    }
+
+    public static bool IsVersionAtLeast(string versionId, int targetMajor, int targetMinor)
+    {
+        if (string.IsNullOrWhiteSpace(versionId))
+            return false;
+
+        var trimmed = versionId.Trim();
+        var parts = trimmed.Split(['.', '-', ' '], StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length >= 2 && int.TryParse(parts[0], out var maj) && int.TryParse(parts[1], out var min))
             return maj > targetMajor || (maj == targetMajor && min >= targetMinor);
 
-        // Snapshots like 24w.. / 25w.. are 1.20.5+
-        return versionId.Contains('w');
+        // Snapshots like 24w09a -> compare snapshot year/week against release timeline
+        if (trimmed.Length >= 5 &&
+            char.IsDigit(trimmed[0]) &&
+            char.IsDigit(trimmed[1]) &&
+            (trimmed[2] == 'w' || trimmed[2] == 'W') &&
+            char.IsDigit(trimmed[3]) &&
+            char.IsDigit(trimmed[4]) &&
+            int.TryParse(trimmed[..2], out var snapYear) &&
+            int.TryParse(trimmed.Substring(3, 2), out var snapWeek))
+        {
+            if (targetMajor == 1 && targetMinor >= 20)
+                return snapYear >= 23;
+            if (targetMajor == 1 && targetMinor >= 6)
+                return snapYear > 13 || (snapYear == 13 && snapWeek >= 16);
+            return true;
+        }
+
+        return false;
     }
 
     private void TrackPostExitSyncTask(Task task)
@@ -1608,6 +1879,6 @@ public sealed class VanillaGameLauncher : IGameLauncher
             return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
         }
 
-        return "0.1.2-beta";
+        return "0.2.0-beta";
     }
 }

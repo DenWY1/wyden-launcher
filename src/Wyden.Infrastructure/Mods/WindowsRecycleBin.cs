@@ -3,11 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace Wyden.Infrastructure.Mods;
 
-/// <summary>
-/// Нативное перемещение файлов и папок в Корзину Windows.
-/// Выполняется в выделенном STA-потоке через современный COM IFileOperation
-/// с резервным переходом на SHFileOperationW с явным двойным нуль-терминатором.
-/// </summary>
 public static class WindowsRecycleBin
 {
     private const uint FO_DELETE = 0x0003;

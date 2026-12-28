@@ -6,12 +6,10 @@
              x:DataType="vm:ScreenshotsViewModel">
 
     <Grid>
-        <!-- РЕЖИМ ГАЛЕРЕИ СКРИНШОТОВ -->
         <Grid RowDefinitions="Auto,*"
               Margin="26,20,26,20"
               IsVisible="{Binding !IsLightboxOpen}">
 
-            <!-- Верхняя панель: заголовок, поиск, фильтр по сборке, обновить -->
             <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10" Margin="0,0,0,18">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <TextBlock Classes="page-title" Text="{DynamicResource Loc.Screenshots.Title}" VerticalAlignment="Center" />
@@ -38,7 +36,6 @@
                 </Button>
             </Grid>
 
-            <!-- Сетка скриншотов со всех сборок -->
             <ScrollViewer Grid.Row="1"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto">
@@ -82,10 +79,9 @@
                                                     CommandParameter="{Binding .}">
                                                 <Image Source="{Binding Thumbnail}"
                                                        Stretch="UniformToFill"
-                                                       RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                       RenderOptions.BitmapInterpolationMode="MediumQuality" />
                                             </Button>
 
-                                            <!-- Компактный шильдик разрешения и размера -->
                                             <Border Background="{DynamicResource BgBase}"
                                                     Opacity="0.82"
                                                     CornerRadius="5"
@@ -153,7 +149,6 @@
             </ScrollViewer>
         </Grid>
 
-        <!-- ПОЛНОЦЕННЫЙ ВСТРОЕННЫЙ ПРОСМОТРЩИК СКРИНШОТА (С ЛЕНТОЙ МИНИАТЮР, КОПИРОВАНИЕМ И FULLSCREEN) -->
         <Grid IsVisible="{Binding IsLightboxOpen}">
             <Border Background="{DynamicResource BgSurface}"
                     BorderBrush="{DynamicResource BorderDefault}"
@@ -164,7 +159,6 @@
                     IsVisible="{Binding !IsFullscreenViewer}">
                 <Grid RowDefinitions="Auto,*,Auto,Auto">
 
-                    <!-- Верхняя панель: ← Скриншоты | Имя файла + мета | Открыть папку · Копировать · Удалить · × -->
                     <Border Grid.Row="0"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="0,0,0,1"
@@ -229,7 +223,6 @@
                         </Grid>
                     </Border>
 
-                    <!-- Центральная сцена изображения с боковыми кнопками < и > -->
                     <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="16,18,16,14">
                         <Button Grid.Column="0"
                                 Width="40"
@@ -273,7 +266,6 @@
                         </Button>
                     </Grid>
 
-                    <!-- Нижняя лента миниатюр (Filmstrip) с пометкой «Текущий» -->
                     <Border Grid.Row="2"
                             IsVisible="{Binding ShowFilmstrip}"
                             Padding="20,4,20,14">
@@ -305,16 +297,14 @@
                                                     <Image Source="{Binding Thumbnail}"
                                                            Opacity="{Binding FilmstripOpacity}"
                                                            Stretch="UniformToFill"
-                                                           RenderOptions.BitmapInterpolationMode="HighQuality" />
+                                                           RenderOptions.BitmapInterpolationMode="MediumQuality" />
 
-                                                    <!-- Яркая рамка выбранного скриншота -->
                                                     <Border CornerRadius="8"
                                                             BorderBrush="{DynamicResource TextPrimary}"
                                                             BorderThickness="2"
                                                             IsVisible="{Binding IsSelected}"
                                                             IsHitTestVisible="False" />
 
-                                                    <!-- Бейдж «Текущий» -->
                                                     <Border Background="{DynamicResource BgBase}"
                                                             Opacity="0.88"
                                                             CornerRadius="4"
@@ -338,7 +328,6 @@
                         </ScrollViewer>
                     </Border>
 
-                    <!-- Нижняя статусная полоса: Скриншот X из Y + ← → | Полноэкранный режим | Формат: PNG · X МБ -->
                     <Border Grid.Row="3"
                             BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="0,1,0,0"
@@ -391,7 +380,6 @@
                 </Grid>
             </Border>
 
-            <!-- ПОЛНОЭКРАННЫЙ РЕЖИМ ПРОСМОТРЩИКА (максимальная область кадра без ленты) -->
             <Border Background="{DynamicResource BgBase}"
                     IsVisible="{Binding IsFullscreenViewer}">
                 <Grid RowDefinitions="Auto,*,Auto">

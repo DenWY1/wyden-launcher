@@ -8,10 +8,6 @@ using Wyden.Infrastructure.Storage;
 
 namespace Wyden.Infrastructure.Backup;
 
-/// <summary>
-/// ZIP-бэкапы миров с безопасным восстановлением (staging + защита Zip Slip + сохранение копии перед откатом)
-/// и экспорт сборок в .mrpack (стандарт Modrinth) или переносимый .zip.
-/// </summary>
 public sealed class BackupService : IBackupService
 {
     private const string WorldMarkerEntryName = ".wyden-world.txt";
@@ -92,31 +88,87 @@ public sealed class BackupService : IBackupService
         var zipPath = Path.Combine(backupDir, $"{safeName}_{stamp}.zip");
         var tempZip = $"{zipPath}.{Guid.NewGuid():N}.tmp";
 
-        await Task.Run(() =>
+        try
         {
-            using (var zip = ZipFile.Open(tempZip, ZipArchiveMode.Create))
+            await Task.Run(() =>
             {
-                // Store exact original world folder name inside marker
-                var marker = zip.CreateEntry(WorldMarkerEntryName, CompressionLevel.Fastest);
-                using (var sw = new StreamWriter(marker.Open(), Encoding.UTF8))
-                    sw.Write(worldFolderName);
-
-                foreach (var file in Directory.EnumerateFiles(worldDir, "*", SearchOption.AllDirectories))
+                using (var zip = ZipFile.Open(tempZip, ZipArchiveMode.Create))
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (Path.GetFileName(file).Equals("session.lock", StringComparison.OrdinalIgnoreCase))
-                        continue;
+                    // Store exact original world folder name inside marker
+                    var marker = zip.CreateEntry(WorldMarkerEntryName, CompressionLevel.Fastest);
+                    using (var sw = new StreamWriter(marker.Open(), Encoding.UTF8))
+                        sw.Write(worldFolderName);
 
-                    var rel = Path.GetRelativePath(worldDir, file).Replace('\\', '/');
-                    zip.CreateEntryFromFile(file, rel, CompressionLevel.Optimal);
+                    foreach (var file in Directory.EnumerateFiles(worldDir, "*", SearchOption.AllDirectories))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        var fileName = Path.GetFileName(file);
+                        if (fileName.Equals("session.lock", StringComparison.OrdinalIgnoreCase)
+                            || fileName.Equals("level.dat_new", StringComparison.OrdinalIgnoreCase)
+                            || fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                            continue;
+
+                        var rel = Path.GetRelativePath(worldDir, file).Replace('\\', '/');
+                        AddFileToZipShared(zip, file, rel, ct);
+                    }
                 }
-            }
 
-            File.Move(tempZip, zipPath, overwrite: true);
-        }, ct).ConfigureAwait(false);
+                File.Move(tempZip, zipPath, overwrite: true);
+            }, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (File.Exists(tempZip))
+            {
+                try { File.Delete(tempZip); } catch { /* ignore */ }
+            }
+        }
 
         var fi = new FileInfo(zipPath);
         return new WorldBackupInfo(fi.Name, fi.FullName, worldFolderName, fi.Length, DateTimeOffset.UtcNow);
+    }
+
+    private static void AddFileToZipShared(ZipArchive zip, string sourcePath, string entryName, CancellationToken ct)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                using var src = new FileStream(
+                    sourcePath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete,
+                    bufferSize: 65536,
+                    FileOptions.SequentialScan);
+
+                var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+                try
+                {
+                    var mtime = File.GetLastWriteTimeUtc(sourcePath);
+                    if (mtime.Year is >= 1980 and <= 2107)
+                        entry.LastWriteTime = new DateTimeOffset(mtime, TimeSpan.Zero);
+                }
+                catch { /* ignore invalid timestamp */ }
+
+                using var dst = entry.Open();
+                src.CopyTo(dst);
+                return;
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+            catch (IOException) when (attempt < 2)
+            {
+                Thread.Sleep(80 * (attempt + 1));
+            }
+        }
     }
 
     public async Task RestoreWorldBackupAsync(string instanceId, string backupFilePath, CancellationToken ct = default)
@@ -142,7 +194,7 @@ public sealed class BackupService : IBackupService
             Directory.CreateDirectory(stagingDir);
             try
             {
-                // 1. Extract safely to staging directory first (Zip Slip protected)
+                // Extract safely to staging directory first (Zip Slip protected)
                 using (var zip = ZipFile.OpenRead(backupFilePath))
                 {
                     foreach (var entry in zip.Entries)
@@ -161,7 +213,7 @@ public sealed class BackupService : IBackupService
                     }
                 }
 
-                // 2. Atomic swap: move existing world aside before moving restored staging folder into place
+                // Atomic swap: move existing world aside before moving restored staging folder into place
                 string? rollbackDir = null;
                 if (Directory.Exists(targetWorldDir))
                 {
@@ -265,6 +317,8 @@ public sealed class BackupService : IBackupService
 
         if (instance.LoaderType == ModLoaderType.Fabric && !string.IsNullOrWhiteSpace(instance.LoaderVersion))
             deps["fabric-loader"] = instance.LoaderVersion;
+        else if (instance.LoaderType == ModLoaderType.Quilt && !string.IsNullOrWhiteSpace(instance.LoaderVersion))
+            deps["quilt-loader"] = instance.LoaderVersion;
         else if (instance.LoaderType == ModLoaderType.NeoForge && !string.IsNullOrWhiteSpace(instance.LoaderVersion))
             deps["neoforge"] = instance.LoaderVersion;
         else if (instance.LoaderType == ModLoaderType.Forge && !string.IsNullOrWhiteSpace(instance.LoaderVersion))

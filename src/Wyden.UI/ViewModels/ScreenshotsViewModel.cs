@@ -91,9 +91,6 @@ public sealed class ScreenshotFilterOption(string id, string label)
     public override string ToString() => Label;
 }
 
-/// <summary>
-/// Gallery and viewer for screenshots across all Wyden instances.
-/// </summary>
 public sealed partial class ScreenshotsViewModel : ViewModelBase
 {
     private const string AllInstancesKey = "__all__";
@@ -104,6 +101,7 @@ public sealed partial class ScreenshotsViewModel : ViewModelBase
     private readonly ILocalizationService _localization;
 
     private List<ScreenshotItemViewModel> _allScreenshots = [];
+    private CancellationTokenSource? _refreshCts;
     private CancellationTokenSource? _copyFeedbackCts;
 
     public ScreenshotsViewModel(
@@ -149,10 +147,16 @@ public sealed partial class ScreenshotsViewModel : ViewModelBase
     public async Task RefreshAsync()
     {
         if (IsLoading) return;
+        _refreshCts?.Cancel();
+        _refreshCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _refreshCts = cts;
+        var token = cts.Token;
         IsLoading = true;
         try
         {
-            var instances = await _instanceRepository.GetAllInstancesAsync();
+            var instances = await _instanceRepository.GetAllInstancesAsync(token);
+            if (token.IsCancellationRequested) return;
             var prevFilterId = SelectedInstanceFilter?.Id ?? AllInstancesKey;
             var prevSelectedPath = SelectedScreenshot?.FullPath;
 
@@ -161,11 +165,13 @@ public sealed partial class ScreenshotsViewModel : ViewModelBase
                 var found = new List<ScreenshotItemViewModel>();
                 foreach (var inst in instances)
                 {
+                    if (token.IsCancellationRequested) break;
                     var dir = Path.Combine(_pathService.GetInstanceGameDirectory(inst.EffectiveFolderKey), "screenshots");
                     if (!Directory.Exists(dir)) continue;
 
                     foreach (var file in Directory.EnumerateFiles(dir))
                     {
+                        if (token.IsCancellationRequested) break;
                         var ext = Path.GetExtension(file);
                         if (!ext.Equals(".png", StringComparison.OrdinalIgnoreCase) &&
                             !ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase) &&
@@ -177,7 +183,7 @@ public sealed partial class ScreenshotsViewModel : ViewModelBase
                             var info = new FileInfo(file);
                             var (pxW, pxH) = TryReadImageDimensionsFast(file);
                             using var fs = File.OpenRead(file);
-                            var thumb = Bitmap.DecodeToWidth(fs, 420);
+                            var thumb = Bitmap.DecodeToWidth(fs, 240);
                             found.Add(new ScreenshotItemViewModel(
                                 file,
                                 info.Name,
@@ -191,13 +197,31 @@ public sealed partial class ScreenshotsViewModel : ViewModelBase
                         }
                         catch
                         {
-                            // Skip unreadable/corrupted image files gracefully
+                            // Skip unreadable/corrupted image files
                         }
                     }
                 }
 
+                if (token.IsCancellationRequested)
+                {
+                    foreach (var item in found)
+                    {
+                        try { item.Thumbnail.Dispose(); } catch { /* ignore */ }
+                    }
+                    return [];
+                }
+
                 return found.OrderByDescending(s => s.TakenAt).ToList();
             });
+
+            if (token.IsCancellationRequested)
+            {
+                foreach (var item in loaded)
+                {
+                    try { item.Thumbnail.Dispose(); } catch { /* ignore */ }
+                }
+                return;
+            }
 
             foreach (var old in _allScreenshots)
                 old.Thumbnail.Dispose();
@@ -271,6 +295,19 @@ public sealed partial class ScreenshotsViewModel : ViewModelBase
         SelectedScreenshot = null;
         LightboxFullImage?.Dispose();
         LightboxFullImage = null;
+    }
+
+    public void ReleaseMemory()
+    {
+        _refreshCts?.Cancel();
+        CloseLightbox();
+        FilteredScreenshots.Clear();
+        foreach (var item in _allScreenshots)
+        {
+            try { item.Thumbnail.Dispose(); } catch { /* ignore */ }
+        }
+        _allScreenshots.Clear();
+        IsEmpty = true;
     }
 
     [RelayCommand]

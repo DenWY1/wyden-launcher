@@ -6,11 +6,6 @@ using Wyden.Core.Interfaces;
 
 namespace Wyden.Infrastructure.Mods;
 
-/// <summary>
-/// Читает метаданные и обязательные зависимости непосредственно из локальных .jar / .jar.disabled модов:
-/// Fabric (fabric.mod.json + вложенные META-INF/jars), NeoForge (META-INF/neoforge.mods.toml),
-/// Forge (META-INF/mods.toml) и Legacy Forge (mcmod.info).
-/// </summary>
 internal static class ModJarInspector
 {
     private static readonly HashSet<string> BuiltInRuntimeIds = new(StringComparer.OrdinalIgnoreCase)
@@ -40,6 +35,10 @@ internal static class ModJarInspector
 
             var manifestVersion = ReadManifestImplementationVersion(zip);
 
+            var quiltEntry = zip.GetEntry("quilt.mod.json");
+            if (quiltEntry is not null)
+                return ParseQuiltModJson(zip, quiltEntry);
+
             var fabricEntry = zip.GetEntry("fabric.mod.json");
             if (fabricEntry is not null)
                 return ParseFabricModJson(zip, fabricEntry);
@@ -58,10 +57,130 @@ internal static class ModJarInspector
         }
         catch
         {
-            // Non-standard or corrupted archive — gracefully fall back to filename
+            // Non-standard or corrupt archive; fall back to filename.
         }
 
         return new ParsedModMetadata(null, null, null, null, [], []);
+    }
+
+    private static ParsedModMetadata ParseQuiltModJson(ZipArchive zip, ZipArchiveEntry entry)
+    {
+        using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+        var json = reader.ReadToEnd();
+        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("quilt_loader", out var ql) || ql.ValueKind != JsonValueKind.Object)
+        {
+            var fabricFallback = zip.GetEntry("fabric.mod.json");
+            return fabricFallback is not null
+                ? ParseFabricModJson(zip, fabricFallback)
+                : new ParsedModMetadata(null, null, null, null, [], []);
+        }
+
+        var id = GetString(ql, "id");
+        var version = GetString(ql, "version");
+        string? name = null;
+        string? description = null;
+        if (ql.TryGetProperty("metadata", out var metaEl) && metaEl.ValueKind == JsonValueKind.Object)
+        {
+            name = GetString(metaEl, "name");
+            description = GetString(metaEl, "description");
+        }
+
+        var provided = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(id))
+            provided.Add(id);
+
+        if (ql.TryGetProperty("provides", out var provEl) && provEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var p in provEl.EnumerateArray())
+            {
+                if (p.ValueKind == JsonValueKind.String)
+                {
+                    var pv = p.GetString();
+                    if (!string.IsNullOrWhiteSpace(pv)) provided.Add(pv);
+                }
+                else if (p.ValueKind == JsonValueKind.Object)
+                {
+                    var pv = GetString(p, "id");
+                    if (!string.IsNullOrWhiteSpace(pv)) provided.Add(pv);
+                }
+            }
+        }
+
+        IndexNestedJarIds(zip, provided);
+
+        var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (ql.TryGetProperty("depends", out var depEl) && depEl.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in depEl.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    var depId = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(depId) && !BuiltInRuntimeIds.Contains(depId) && !provided.Contains(depId))
+                        required.Add(depId);
+                }
+                else if (item.ValueKind == JsonValueKind.Object)
+                {
+                    var isOptional = item.TryGetProperty("optional", out var optEl) && optEl.ValueKind == JsonValueKind.True;
+                    if (isOptional) continue;
+                    var depId = GetString(item, "id");
+                    if (!string.IsNullOrWhiteSpace(depId) && !BuiltInRuntimeIds.Contains(depId) && !provided.Contains(depId))
+                        required.Add(depId);
+                }
+            }
+        }
+
+        return new ParsedModMetadata(id, name, version, description, provided.ToList(), required.ToList());
+    }
+
+    private static void IndexNestedJarIds(ZipArchive zip, HashSet<string> provided)
+    {
+        foreach (var nestedEntry in zip.Entries)
+        {
+            var full = nestedEntry.FullName.Replace('\\', '/');
+            if (!full.StartsWith("META-INF/jars/", StringComparison.OrdinalIgnoreCase) ||
+                !full.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            try
+            {
+                using var ms = new MemoryStream();
+                using (var nes = nestedEntry.Open())
+                    nes.CopyTo(ms);
+                ms.Position = 0;
+
+                using var nestedZip = new ZipArchive(ms, ZipArchiveMode.Read);
+                var nestedQmj = nestedZip.GetEntry("quilt.mod.json");
+                if (nestedQmj is not null)
+                {
+                    using var qr = new StreamReader(nestedQmj.Open(), Encoding.UTF8);
+                    using var qdoc = JsonDocument.Parse(qr.ReadToEnd(), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                    if (qdoc.RootElement.TryGetProperty("quilt_loader", out var nql))
+                    {
+                        var qid = GetString(nql, "id");
+                        if (!string.IsNullOrWhiteSpace(qid)) provided.Add(qid);
+                    }
+                }
+
+                var nestedFmj = nestedZip.GetEntry("fabric.mod.json");
+                if (nestedFmj is not null)
+                {
+                    using var nr = new StreamReader(nestedFmj.Open(), Encoding.UTF8);
+                    using var ndoc = JsonDocument.Parse(nr.ReadToEnd(), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                    var nestedId = GetString(ndoc.RootElement, "id");
+                    if (!string.IsNullOrWhiteSpace(nestedId))
+                        provided.Add(nestedId);
+                }
+            }
+            catch
+            {
+                // Ignore malformed nested jar
+            }
+        }
     }
 
     private static ParsedModMetadata ParseFabricModJson(ZipArchive zip, ZipArchiveEntry entry)
@@ -91,37 +210,7 @@ internal static class ModJarInspector
         }
 
         // Also index embedded JiJ (Jar-in-Jar) mod IDs (critical for Fabric API & bundled library mods)
-        foreach (var nestedEntry in zip.Entries)
-        {
-            var full = nestedEntry.FullName.Replace('\\', '/');
-            if (!full.StartsWith("META-INF/jars/", StringComparison.OrdinalIgnoreCase) ||
-                !full.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            try
-            {
-                using var ms = new MemoryStream();
-                using (var nes = nestedEntry.Open())
-                    nes.CopyTo(ms);
-                ms.Position = 0;
-
-                using var nestedZip = new ZipArchive(ms, ZipArchiveMode.Read);
-                var nestedFmj = nestedZip.GetEntry("fabric.mod.json");
-                if (nestedFmj is null) continue;
-
-                using var nr = new StreamReader(nestedFmj.Open(), Encoding.UTF8);
-                using var ndoc = JsonDocument.Parse(nr.ReadToEnd(), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-                var nestedId = GetString(ndoc.RootElement, "id");
-                if (!string.IsNullOrWhiteSpace(nestedId))
-                    provided.Add(nestedId);
-            }
-            catch
-            {
-                // Ignore malformed nested jar
-            }
-        }
+        IndexNestedJarIds(zip, provided);
 
         var required = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (root.TryGetProperty("depends", out var depEl) && depEl.ValueKind == JsonValueKind.Object)
@@ -201,26 +290,28 @@ internal static class ModJarInspector
             if (string.IsNullOrWhiteSpace(line) || line.StartsWith('#'))
                 continue;
 
-            if (line.StartsWith("[[") && line.EndsWith("]]"))
+            var cleanLine = StripTomlInlineComment(line).Trim();
+            if (string.IsNullOrWhiteSpace(cleanLine))
+                continue;
+
+            if (cleanLine.StartsWith("[[") && cleanLine.EndsWith("]]"))
             {
                 if (currentSection.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
                     FlushDependency();
 
-                currentSection = line[2..^2].Trim().Trim('"', '\'');
+                currentSection = cleanLine[2..^2].Trim().Trim('"', '\'');
                 continue;
             }
 
-            if (line.StartsWith('[') && line.EndsWith(']'))
+            if (cleanLine.StartsWith('[') && cleanLine.EndsWith(']'))
             {
                 if (currentSection.StartsWith("dependencies.", StringComparison.OrdinalIgnoreCase))
                     FlushDependency();
 
-                currentSection = line[1..^1].Trim().Trim('"', '\'');
+                currentSection = cleanLine[1..^1].Trim().Trim('"', '\'');
                 continue;
             }
 
-            // Strip inline comments outside quotes
-            var cleanLine = StripTomlInlineComment(line);
             var match = TomlKeyValueRegex.Match(cleanLine);
             if (!match.Success)
                 continue;

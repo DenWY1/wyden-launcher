@@ -9,11 +9,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Loaders;
 
-/// <summary>
-/// Универсальный обработчик установщиков Forge (modern spec >= 1 и legacy 1.12.2/1.8.9/1.7.10)
-/// и NeoForge: извлекает встроенные maven-артефакты, загружает библиотеки процессоров
-/// и выполняет клиентские процессоры (DOWNLOAD_MOJMAPS, jarsplitter, AutoRenamingTool, binarypatcher) через Java.
-/// </summary>
 public sealed class ForgeInstallerProcessor
 {
     private const string MarkerFileName = ".wyden-installed";
@@ -104,7 +99,7 @@ public sealed class ForgeInstallerProcessor
             using var doc = JsonDocument.Parse(profileJsonText);
             var root = doc.RootElement;
 
-            // Legacy Forge (1.12.2, 1.8.9, 1.7.10) — has "install" + "versionInfo" instead of "spec"
+            // Legacy Forge (1.12.2 and older) uses install + versionInfo instead of spec.
             if (!root.TryGetProperty("spec", out _) &&
                 root.TryGetProperty("install", out var legacyInstall) &&
                 root.TryGetProperty("versionInfo", out var legacyVersionInfo))
@@ -214,7 +209,7 @@ public sealed class ForgeInstallerProcessor
         var jsonEntryName = (root.TryGetProperty("json", out var jp) ? jp.GetString() : "/version.json") ?? "/version.json";
         jsonEntryName = jsonEntryName.TrimStart('/');
 
-        // 1. Extract bundled maven/* artifacts from the installer JAR directly into libraries/
+        // Extract bundled maven/* artifacts from the installer JAR directly into libraries/
         progress?.Report(new ModLoaderInstallProgress("Распаковка встроенных библиотек...", 10, profileId));
         var extractedBundled = 0;
         foreach (var entry in archive.Entries)
@@ -224,7 +219,7 @@ public sealed class ForgeInstallerProcessor
             if (!normalized.StartsWith("maven/", StringComparison.OrdinalIgnoreCase)) continue;
 
             var relLibPath = normalized["maven/".Length..];
-            var destPath = Path.Combine(_pathService.LibrariesDirectory, relLibPath.Replace('/', Path.DirectorySeparatorChar));
+            var destPath = Storage.ZipSlipGuard.GetSafeExtractPath(_pathService.LibrariesDirectory, relLibPath);
             var parent = Path.GetDirectoryName(destPath);
             if (!string.IsNullOrWhiteSpace(parent))
                 Directory.CreateDirectory(parent);
@@ -236,7 +231,17 @@ public sealed class ForgeInstallerProcessor
         if (extractedBundled > 0)
             logCallback?.Invoke($"Извлечено встроенных артефактов из установщика: {extractedBundled}");
 
-        // 2. Download installer processor libraries
+        // Pre-read version.json from installer JAR so we can download Forge runtime libraries
+        // in parallel with the CPU-bound Java processors instead of waiting sequentially afterwards.
+        var versionEntry = archive.GetEntry(jsonEntryName)
+            ?? throw new InvalidDataException($"В установщике не найден {jsonEntryName}.");
+        string versionJsonContent;
+        using (var reader = new StreamReader(versionEntry.Open(), Encoding.UTF8))
+            versionJsonContent = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
+
+        var runtimeLibDownloads = ExtractDownloadableLibrariesFromVersionJson(versionJsonContent, fallbackMavenBaseUrl);
+
+        // Download installer processor libraries
         progress?.Report(new ModLoaderInstallProgress("Загрузка библиотек установщика...", 18, profileId));
         var libDownloads = new List<DownloadTaskItem>();
         if (root.TryGetProperty("libraries", out var libsEl) && libsEl.ValueKind == JsonValueKind.Array)
@@ -260,7 +265,23 @@ public sealed class ForgeInstallerProcessor
                 ct).ConfigureAwait(false);
         }
 
-        // 3. Build processor variable dictionary from install_profile.json "data" (client side)
+        // Overlap runtime library downloads with Java processors so network and CPU work concurrently
+        Task runtimeLibPrefetchTask = Task.CompletedTask;
+        if (runtimeLibDownloads.Count > 0)
+        {
+            var seenProcPaths = new HashSet<string>(libDownloads.Select(d => d.DestinationPath), StringComparer.OrdinalIgnoreCase);
+            var remainingRuntimeLibs = runtimeLibDownloads
+                .Where(d => !seenProcPaths.Contains(d.DestinationPath) && !File.Exists(d.DestinationPath))
+                .ToList();
+            if (remainingRuntimeLibs.Count > 0)
+            {
+                logCallback?.Invoke($"Параллельная загрузка {remainingRuntimeLibs.Count} библиотек {profileId}...");
+                runtimeLibPrefetchTask = _downloadManager.DownloadBatchAsync($"Библиотеки {profileId}", remainingRuntimeLibs, null, ct);
+                _ = runtimeLibPrefetchTask.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            }
+        }
+
+        // Build processor variable dictionary from install_profile.json "data" (client side)
         var variables = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["SIDE"] = "client",
@@ -284,7 +305,7 @@ public sealed class ForgeInstallerProcessor
             }
         }
 
-        // 4. Execute client-side processors sequentially via Java
+        // Execute client-side processors sequentially via Java
         var processors = new List<JsonElement>();
         if (root.TryGetProperty("processors", out var procsEl) && procsEl.ValueKind == JsonValueKind.Array)
         {
@@ -351,20 +372,26 @@ public sealed class ForgeInstallerProcessor
             await RunJavaProcessorAsync(consoleJavaPath, cpList, mainClass, procArgs, procName, logCallback, ct).ConfigureAwait(false);
         }
 
-        // 5. Save version.json into versions/<profileId>/<profileId>.json & write marker
-        progress?.Report(new ModLoaderInstallProgress("Сохранение профиля загрузчика...", 96, profileId));
-        var versionEntry = archive.GetEntry(jsonEntryName)
-            ?? throw new InvalidDataException($"В установщике не найден {jsonEntryName}.");
+        // Wait for background runtime library prefetch (ignore non-fatal errors here; launcher will retry if needed)
+        try
+        {
+            await runtimeLibPrefetchTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            // Non-fatal prefetch error: VanillaGameLauncher will verify & download any remaining libraries
+        }
 
+        // Save version.json into versions/<profileId>/<profileId>.json & write marker
+        progress?.Report(new ModLoaderInstallProgress("Сохранение профиля загрузчика...", 96, profileId));
         var versionDir = Path.Combine(_pathService.VersionsDirectory, profileId);
         Directory.CreateDirectory(versionDir);
         var versionJsonPath = Path.Combine(versionDir, $"{profileId}.json");
-
-        using (var reader = new StreamReader(versionEntry.Open(), Encoding.UTF8))
-        {
-            var versionJsonContent = await reader.ReadToEndAsync(ct).ConfigureAwait(false);
-            await File.WriteAllTextAsync(versionJsonPath, versionJsonContent, Encoding.UTF8, ct).ConfigureAwait(false);
-        }
+        await File.WriteAllTextAsync(versionJsonPath, versionJsonContent, Encoding.UTF8, ct).ConfigureAwait(false);
 
         await File.WriteAllTextAsync(
             Path.Combine(versionDir, MarkerFileName),
@@ -399,13 +426,11 @@ public sealed class ForgeInstallerProcessor
 
         var destPath = Path.Combine(_pathService.LibrariesDirectory, relPath.Replace('/', Path.DirectorySeparatorChar));
 
-        // Пустой url означает встроенный или сгенерированный артефакт (уже извлечён из maven/)
         if (string.IsNullOrWhiteSpace(url))
         {
             if (File.Exists(destPath))
                 return null;
 
-            // Если нет downloads, но есть name + опциональный url — собираем Maven URL
             if (!libEl.TryGetProperty("downloads", out _))
             {
                 var baseUrl = libEl.TryGetProperty("url", out var repoProp)
@@ -449,7 +474,7 @@ public sealed class ForgeInstallerProcessor
             var entry = archive.GetEntry(entryName);
             if (entry is not null)
             {
-                var extractedPath = Path.Combine(tempExtractDir, entryName.Replace('/', Path.DirectorySeparatorChar));
+                var extractedPath = Storage.ZipSlipGuard.GetSafeExtractPath(tempExtractDir, entryName);
                 var parent = Path.GetDirectoryName(extractedPath);
                 if (!string.IsNullOrWhiteSpace(parent))
                     Directory.CreateDirectory(parent);
@@ -495,7 +520,7 @@ public sealed class ForgeInstallerProcessor
             var entry = archive.GetEntry(entryName);
             if (entry is not null)
             {
-                var extractedPath = Path.Combine(tempExtractDir, entryName.Replace('/', Path.DirectorySeparatorChar));
+                var extractedPath = Storage.ZipSlipGuard.GetSafeExtractPath(tempExtractDir, entryName);
                 var parent = Path.GetDirectoryName(extractedPath);
                 if (!string.IsNullOrWhiteSpace(parent))
                     Directory.CreateDirectory(parent);
@@ -611,8 +636,15 @@ public sealed class ForgeInstallerProcessor
         // Honor manual HTTP / SOCKS5 proxy inside Java processors (e.g. DOWNLOAD_MOJMAPS)
         AddProxyJvmArguments(psi);
 
-        psi.ArgumentList.Add("-Xmx1024M");
+        psi.ArgumentList.Add("-Xmx1536M");
         psi.ArgumentList.Add("-Dfile.encoding=UTF-8");
+        // Short-lived CLI processors finish ~30% faster with C1-only compilation (avoids heavy C2 JIT warmup)
+        if (!procName.Contains("specialsource", StringComparison.OrdinalIgnoreCase) &&
+            !procName.Contains("renamer", StringComparison.OrdinalIgnoreCase))
+        {
+            psi.ArgumentList.Add("-XX:+TieredCompilation");
+            psi.ArgumentList.Add("-XX:TieredStopAtLevel=1");
+        }
         psi.ArgumentList.Add("-cp");
         psi.ArgumentList.Add(string.Join(Path.PathSeparator, classpath));
         psi.ArgumentList.Add(mainClass);
@@ -716,6 +748,31 @@ public sealed class ForgeInstallerProcessor
         }
 
         return javaExecutablePath;
+    }
+
+    private List<DownloadTaskItem> ExtractDownloadableLibrariesFromVersionJson(string versionJsonContent, string fallbackMavenBaseUrl)
+    {
+        var result = new List<DownloadTaskItem>();
+        try
+        {
+            using var doc = JsonDocument.Parse(versionJsonContent);
+            if (!doc.RootElement.TryGetProperty("libraries", out var libsEl) || libsEl.ValueKind != JsonValueKind.Array)
+                return result;
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var lib in libsEl.EnumerateArray())
+            {
+                var task = BuildLibraryDownloadTask(lib, fallbackMavenBaseUrl);
+                if (task is not null && !string.IsNullOrWhiteSpace(task.Url) && seen.Add(task.DestinationPath) && !File.Exists(task.DestinationPath))
+                    result.Add(task);
+            }
+        }
+        catch
+        {
+            // Non-fatal prefetch parse error
+        }
+
+        return result;
     }
 
     private static string ComputeSha1(string filePath)

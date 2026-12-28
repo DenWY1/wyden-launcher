@@ -35,7 +35,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly IHttpClientFactoryService _httpFactory;
     private readonly ISecretProtector _secretProtector;
     private readonly IGameLauncher _gameLauncher;
+    private readonly ISkinModService _skinModService;
     private readonly IDownloadManager _downloadManager;
+    private readonly IPresenceService _presenceService;
     private readonly ISeasonalService _seasonalService;
     private readonly IThemeManager _themeManager;
     private readonly ILocalizationService _localization;
@@ -67,7 +69,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IHttpClientFactoryService httpFactory,
         ISecretProtector secretProtector,
         IGameLauncher gameLauncher,
+        ISkinModService skinModService,
         IDownloadManager downloadManager,
+        IPresenceService presenceService,
         IJavaManager javaManager,
         IMinecraftVersionCatalog versionCatalog,
         IModLoaderService modLoaderService,
@@ -78,6 +82,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ISettingsSyncService settingsSync,
         IInstanceImporter instanceImporter,
         IBackupService backupService,
+        IInstanceSnapshotService snapshotService,
+        IModBisectService modBisectService,
+        ILocalServerHostService localServerHostService,
         ICrashAnalyzer crashAnalyzer,
         IAiAssistantClient aiAssistantClient,
         IMicrosoftAuthService microsoftAuth,
@@ -98,7 +105,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _httpFactory = httpFactory;
         _secretProtector = secretProtector;
         _gameLauncher = gameLauncher;
+        _skinModService = skinModService;
         _downloadManager = downloadManager;
+        _presenceService = presenceService;
         _seasonalService = seasonalService;
         _themeManager = themeManager;
         _localization = localization;
@@ -114,7 +123,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             gameLauncher,
             dialogService,
             () => { Navigate(NavSection.Settings); Settings!.ActiveTabIndex = 4; },
-            instanceId => _ = OpenInstanceModsByIdAsync(instanceId));
+            instanceId => _ = OpenInstanceModsByIdAsync(instanceId),
+            instanceId => _ = OpenInstanceModBisectByIdAsync(instanceId));
 
         HomeInstances = new HomeInstancesViewModel(
             instanceRepository,
@@ -144,9 +154,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             manifestService,
             settingsStore,
             backupService,
+            snapshotService,
+            modBisectService,
             IconEditor,
             () => Navigate(_instanceDetailReturnSection),
             inst => LaunchByModel(inst),
+            instId => _ = CancelOrStopInstanceByIdAsync(instId),
             OpenCatalogForInstance,
             instId => _ = CrashAnalyzer.AnalyzeAndOpenAsync(instId, 0),
             ReloadLibraryAsync);
@@ -160,6 +173,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 Servers?.RefreshLinkedInstanceLabels();
                 return Task.CompletedTask;
             });
+
+        SkinModLaunchModal = new SkinModLaunchModalViewModel(
+            skinModService,
+            (inst, host, port) => LaunchInstanceInternalAsync(inst, host, port, skipSkinModCheck: true));
 
         HomeShowcase = new HomeShowcaseViewModel(
             pathService,
@@ -196,6 +213,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             settingsSync,
             javaManager,
             updateCheckService,
+            presenceService,
             themeManager,
             localization,
             dialogService,
@@ -217,13 +235,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             pathService,
             dialogService,
             profileService,
-            HandleAppearanceChanged);
+            HandleAppearanceChanged,
+            () => _ = OpenAccountsModalAsync());
         Screenshots = new ScreenshotsViewModel(instanceRepository, pathService, dialogService, localization);
         Catalog = new CatalogViewModel(
             catalogService,
             instanceRepository,
             modRepository,
             versionCatalog,
+            modLoaderService,
+            manifestService,
             pathService,
             aiAssistantClient,
             dialogService,
@@ -244,7 +265,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             javaManager,
             localization,
             () => _ = CrashAnalyzer.AnalyzeAndOpenAsync(SelectedInstance?.Id ?? string.Empty, 0));
-        ServerHost = new ServerHostViewModel();
+        ServerHost = new ServerHostViewModel(
+            localServerHostService,
+            versionCatalog,
+            catalogService,
+            dialogService,
+            serverRepository,
+            async () =>
+            {
+                await Servers.ReloadFromDbAsync();
+                await HomeShowcase.ReloadServersFromDbAsync();
+            });
 
         _gameLauncher.LaunchProgressChanged += (_, p) => Dispatcher.UIThread.Post(() => HandleLaunchProgress(p));
         _gameLauncher.GameExited += (_, args) => Dispatcher.UIThread.Post(() => HandleGameExited(args));
@@ -256,11 +287,70 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         };
 
         _localization.LanguageChanged += (_, _) => OnLanguageChanged();
-        _settingsStore.SettingsChanged += (_, updated) => RefreshSidebarStatus(updated);
+        _settingsStore.SettingsChanged += (_, updated) =>
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                RefreshSidebarStatus(updated);
+            else
+                Dispatcher.UIThread.Post(() => RefreshSidebarStatus(updated));
+        };
         HomeShowcase.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(HomeShowcaseViewModel.IsFriendsDrawerOpen))
+            {
                 OnPropertyChanged(nameof(ShowFriendsDrawer));
+                OnPropertyChanged(nameof(ActiveFriendsDrawer));
+                if (!ShowFriendsDrawer)
+                    ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1800);
+            }
+        };
+        Accounts.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(AccountsViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(ActiveAccountsOverlay));
+                if (!Accounts.IsOpen)
+                    ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1800);
+            }
+        };
+        JoinServerModal.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(JoinServerModalViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(ActiveJoinServerOverlay));
+                if (!JoinServerModal.IsOpen)
+                    ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1800);
+            }
+        };
+        SkinModLaunchModal.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SkinModLaunchModalViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(ActiveSkinModOverlay));
+                if (!SkinModLaunchModal.IsOpen)
+                    ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1800);
+            }
+        };
+        CrashAnalyzer.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(CrashAnalyzerViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(ActiveCrashAnalyzerOverlay));
+                if (!CrashAnalyzer.IsOpen)
+                    ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1800);
+            }
+        };
+        IconEditor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(IconEditorViewModel.IsOpen))
+            {
+                OnPropertyChanged(nameof(ActiveIconEditorOverlay));
+                if (!IconEditor.IsOpen)
+                {
+                    IsometricVoxelIconEngine.TrimPickerCache();
+                    ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1800);
+                }
+            }
         };
         _currentPage = HomeShowcase;
         _activeSeason = _seasonalService.ActiveSeason;
@@ -269,6 +359,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public IconEditorViewModel IconEditor { get; }
     public JoinServerModalViewModel JoinServerModal { get; }
+    public SkinModLaunchModalViewModel SkinModLaunchModal { get; }
     public CrashAnalyzerViewModel CrashAnalyzer { get; }
     public HomeInstancesViewModel HomeInstances { get; }
     public HomeShowcaseViewModel HomeShowcase { get; }
@@ -319,6 +410,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public bool IsIdlePlayState => !IsLaunching && !IsSelectedInstanceRunning;
     public bool ShowTopLaunchStrip => IsLaunching && CurrentPage is not HomeShowcaseViewModel;
     public bool ShowFriendsDrawer => CurrentPage is HomeShowcaseViewModel && HomeShowcase.IsFriendsDrawerOpen;
+    public MainWindowViewModel? ActiveFriendsDrawer => ShowFriendsDrawer ? this : null;
+    public AccountsViewModel? ActiveAccountsOverlay => Accounts.IsOpen ? Accounts : null;
+    public JoinServerModalViewModel? ActiveJoinServerOverlay => JoinServerModal.IsOpen ? JoinServerModal : null;
+    public SkinModLaunchModalViewModel? ActiveSkinModOverlay => SkinModLaunchModal.IsOpen ? SkinModLaunchModal : null;
+    public CrashAnalyzerViewModel? ActiveCrashAnalyzerOverlay => CrashAnalyzer.IsOpen ? CrashAnalyzer : null;
+    public IconEditorViewModel? ActiveIconEditorOverlay => IconEditor.IsOpen ? IconEditor : null;
     public bool IsLogoCubeBusy => IsLaunching || _hasActiveDownloadTasks || Catalog.IsBusyInstalling;
     public bool AreAmbientAnimationsPaused => !_isWindowFocused || _isWindowMinimized || IsSelectedInstanceRunning || !EnableAnimations;
     public bool ShowCompanion => CompanionMode switch
@@ -339,10 +436,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public string LauncherVersion => LauncherDiagnostics.CurrentVersion;
 
     public bool IsShowcaseHomeMode => HomeMode == HomeScreenMode.CharacterShowcase;
-    // Нижняя панель показывается ТОЛЬКО на экране «Сборки» и только когда есть выбранная сборка
     public bool ShowBottomLaunchBar => CurrentPage is HomeInstancesViewModel && SelectedInstance is not null;
-    public double SidebarSurfaceOpacity => EnableWindowBlur ? 0.94 : 1.0;
-    public double WorkspaceBaseOpacity => EnableWindowBlur ? 0.99 : 1.0;
+    public double SidebarSurfaceOpacity => (EnableWindowBlur && !Program.IsSoftwareRenderActive) ? 0.94 : 1.0;
+    public double WorkspaceBaseOpacity => 1.0;
 
     public bool IsNavHome => ActiveSection == NavSection.Home;
     public bool IsNavInstances => ActiveSection == NavSection.Instances;
@@ -372,11 +468,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ? string.Empty
             : $"{SelectedInstance.FullVersionSummary}  ·  {SelectedInstance.RamLabel}";
 
-    partial void OnCurrentPageChanged(ViewModelBase value)
+    partial void OnCurrentPageChanged(ViewModelBase? oldValue, ViewModelBase newValue)
     {
         OnPropertyChanged(nameof(ShowBottomLaunchBar));
         OnPropertyChanged(nameof(ShowTopLaunchStrip));
         OnPropertyChanged(nameof(ShowFriendsDrawer));
+        OnPropertyChanged(nameof(ActiveFriendsDrawer));
+
+        if (oldValue is not null && !ReferenceEquals(oldValue, newValue))
+        {
+            Dispatcher.UIThread.Post(() => ReleaseLeftPageTransientMemory(oldValue), DispatcherPriority.Background);
+            ProcessMemoryTrimmer.ScheduleDebouncedTrim(delayMs: 1200, compactLoh: true, trimWorkingSet: true, minCooldownSeconds: 2, maxDeferralMs: 2800);
+        }
     }
 
     [RelayCommand]
@@ -416,6 +519,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(AreAmbientAnimationsPaused));
         OnPropertyChanged(nameof(IsWinterSnowActive));
+        HomeShowcase.EnableAnimations = value;
+        Skins.EnableAnimations = value;
     }
 
     partial void OnCompanionModeChanged(CompanionDisplayMode value)
@@ -442,6 +547,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _isWindowFocused = isFocused;
         _isWindowMinimized = isMinimized;
         OnPropertyChanged(nameof(AreAmbientAnimationsPaused));
+
+        if (isMinimized)
+        {
+            TrimInactiveTransientCaches();
+            MinecraftCharacterRenderer.ReleasePooledBuffers();
+            // Wait 150ms so 3D viewport detaches/disposes its buffers before compacting LOH & trimming working set
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(150);
+                if (_isWindowMinimized)
+                    ProcessMemoryTrimmer.RequestTrim(compactLoh: true, trimWorkingSet: true, minCooldownSeconds: 2);
+            });
+        }
     }
 
     [RelayCommand]
@@ -553,9 +671,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ReloadLibraryAsync());
         _ = HomeShowcase.InitializeServersAsync();
         _ = Settings.CheckForUpdatesSilentAsync();
+        _ = _presenceService.UpdatePresenceAsync(new PresenceState(PresenceActivityKind.InLauncher));
 
-        Navigate(NavSection.Home);
+        Navigate(HomeMode == HomeScreenMode.CharacterShowcase ? NavSection.Home : NavSection.Instances);
+
+        // Trim one-time startup allocations (XAML parsing, SQLite init, font/asset setup) once initial frame settles
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(2000);
+            ProcessMemoryTrimmer.RequestTrim(compactLoh: true, trimWorkingSet: true, minCooldownSeconds: 0);
+        });
     }
+
+    public Task ClearPresenceOnExitAsync() =>
+        _presenceService.UpdatePresenceAsync(new PresenceState(PresenceActivityKind.Offline));
 
     [RelayCommand]
     private async Task OpenAccountsModalAsync()
@@ -574,10 +703,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     public void Navigate(NavSection section)
     {
+        if (section == NavSection.Home && HomeMode == HomeScreenMode.InstancesGrid)
+            section = NavSection.Instances;
+
         ActiveSection = section;
         CurrentPage = section switch
         {
-            NavSection.Home => HomeMode == HomeScreenMode.CharacterShowcase ? HomeShowcase : HomeInstances,
+            NavSection.Home => HomeShowcase,
             NavSection.Instances => HomeInstances,
             NavSection.Catalog => Catalog,
             NavSection.Servers => Servers,
@@ -588,6 +720,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             NavSection.ServerHost => ServerHost,
             _ => HomeInstances
         };
+        OnPropertyChanged(nameof(ShowBottomLaunchBar));
 
         if (section == NavSection.Screenshots)
             _ = Screenshots.RefreshAsync();
@@ -597,6 +730,44 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _ = Catalog.EnsureInitializedAsync();
         else if (section == NavSection.Servers)
             _ = Servers.EnsureLoadedAsync();
+        else if (section == NavSection.ServerHost)
+            _ = ServerHost.LoadServersAsync();
+    }
+
+    private void ReleaseLeftPageTransientMemory(ViewModelBase leftPage)
+    {
+        if (ReferenceEquals(CurrentPage, leftPage))
+            return;
+
+        if (leftPage is ScreenshotsViewModel)
+            Screenshots.ReleaseMemory();
+        else if (leftPage is SkinsViewModel)
+            Skins.TrimWardrobeMemory();
+        else if (leftPage is CatalogViewModel)
+            Catalog.TrimMemory();
+        else if (leftPage is InstanceDetailViewModel)
+            InstanceDetail.TrimTransientMemory();
+        else if (leftPage is ServerHostViewModel)
+            ServerHost.TrimTransientMemory();
+
+        if (CurrentPage is not HomeShowcaseViewModel and not SkinsViewModel)
+            MinecraftCharacterRenderer.ReleasePooledBuffers();
+    }
+
+    private void TrimInactiveTransientCaches()
+    {
+        if (CurrentPage is not ScreenshotsViewModel)
+            Screenshots.ReleaseMemory();
+        if (CurrentPage is not SkinsViewModel)
+            Skins.TrimWardrobeMemory();
+        if (CurrentPage is not CatalogViewModel)
+            Catalog.TrimMemory();
+        if (CurrentPage is not InstanceDetailViewModel)
+            InstanceDetail.TrimTransientMemory();
+        if (CurrentPage is not ServerHostViewModel)
+            ServerHost.TrimTransientMemory();
+        if (!IconEditor.IsOpen)
+            IsometricVoxelIconEngine.TrimPickerCache();
     }
 
     [RelayCommand]
@@ -650,6 +821,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _ = LaunchInstanceInternalAsync(card.Model);
     }
 
+    private async Task CancelOrStopInstanceByIdAsync(string instanceId)
+    {
+        if (IsLaunching && string.Equals(_launchingInstanceId, instanceId, StringComparison.OrdinalIgnoreCase) && _launchCts is not null)
+        {
+            _launchCts.Cancel();
+            return;
+        }
+
+        if (_gameLauncher.IsRunning(instanceId))
+        {
+            await _gameLauncher.KillAsync(instanceId);
+            SyncRunningFlags();
+        }
+    }
+
     private void LaunchByModel(Instance instance)
     {
         var card = _instanceCards.FirstOrDefault(c => c.Id == instance.Id);
@@ -658,9 +844,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _ = LaunchInstanceInternalAsync(instance);
     }
 
-    private async Task LaunchInstanceInternalAsync(Instance instance, string? quickPlayHost = null, int? quickPlayPort = null)
+    private bool _isLaunchPreflightActive;
+
+    private async Task LaunchInstanceInternalAsync(
+        Instance instance,
+        string? quickPlayHost = null,
+        int? quickPlayPort = null,
+        bool skipSkinModCheck = false)
     {
-        if (IsLaunching)
+        if (IsLaunching || _isLaunchPreflightActive)
             return;
 
         if (_gameLauncher.IsRunning(instance.Id))
@@ -677,6 +869,33 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             AccountType = AccountType.Offline
         };
 
+        if (!skipSkinModCheck)
+        {
+            _isLaunchPreflightActive = true;
+            try
+            {
+                var skinCheck = await _skinModService.InspectBeforeLaunchAsync(instance, account);
+                var needsPrompt = skinCheck.Kind is
+                    SkinModRequirementKind.MissingOnModded or
+                    SkinModRequirementKind.DisabledOnModded or
+                    SkinModRequirementKind.VanillaUnsupported;
+
+                if (needsPrompt && !_skinModService.IsPromptDismissed(skinCheck.SuppressionKey))
+                {
+                    SkinModLaunchModal.Open(instance, account, skinCheck, quickPlayHost, quickPlayPort);
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                LauncherDiagnostics.LogError("MainWindowViewModel.InspectSkinModBeforeLaunch", ex);
+            }
+            finally
+            {
+                _isLaunchPreflightActive = false;
+            }
+        }
+
         StatusBannerText = null;
         _hasUnacknowledgedCrash = false;
         _launchCts?.Dispose();
@@ -689,10 +908,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         HomeShowcase.LaunchStatusText = LaunchStatusText;
         HomeShowcase.LaunchProgressPercent = 0;
         HomeShowcase.IsLaunchProgressIndeterminate = true;
+        SyncInstanceDetailLaunchState();
 
         if (_settingsStore.Current.AutoOpenLogsOnLaunch)
             Navigate(NavSection.Downloads);
 
+        string? postLaunchBanner = null;
         try
         {
             var hadAuthenticIcons = IsometricVoxelIconEngine.HasAuthenticMinecraftTextures;
@@ -714,14 +935,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             var behavior = _settingsStore.Current.WindowBehaviorOnLaunch;
             if (behavior != LauncherWindowBehavior.KeepOpen)
                 WindowActionRequested?.Invoke(this, behavior);
+
+            TrimInactiveTransientCaches();
+            ProcessMemoryTrimmer.RequestTrim(compactLoh: true, trimWorkingSet: true, minCooldownSeconds: 3);
         }
         catch (OperationCanceledException)
         {
-            StatusBannerText = _localization.GetString("Loc.Launch.CancelledNotice", "Запуск отменён.");
+            postLaunchBanner = _localization.GetString("Loc.Launch.CancelledNotice", "Запуск отменён.");
         }
         catch (Exception ex)
         {
-            StatusBannerText = $"{_localization.GetString("Loc.Launch.ErrorPrefix", "Ошибка запуска:")} {ex.Message}";
+            postLaunchBanner = $"{_localization.GetString("Loc.Launch.ErrorPrefix", "Ошибка запуска:")} {ex.Message}";
         }
         finally
         {
@@ -729,6 +953,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             _launchingInstanceId = null;
             SyncRunningFlags();
         }
+
+        if (!string.IsNullOrWhiteSpace(postLaunchBanner))
+            StatusBannerText = postLaunchBanner;
     }
 
     private void HandleLaunchProgress(GameLaunchProgress p)
@@ -744,6 +971,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         HomeShowcase.LaunchStatusText = text;
         HomeShowcase.LaunchProgressPercent = p.Percent;
         HomeShowcase.IsLaunchProgressIndeterminate = p.IsIndeterminate;
+        SyncInstanceDetailLaunchState();
     }
 
     private void HandleGameExited(GameExitedEventArgs args)
@@ -781,6 +1009,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var anySelectedRunning = SelectedInstance is not null && _gameLauncher.IsRunning(SelectedInstance.Id);
         var anyRunning = _gameLauncher.GetRunningInstanceIds().Count > 0;
         IsSelectedInstanceRunning = anySelectedRunning || anyRunning;
+        SyncInstanceDetailLaunchState();
+    }
+
+    private void SyncInstanceDetailLaunchState()
+    {
+        InstanceDetail.UpdateLaunchState(
+            IsLaunching ? _launchingInstanceId : null,
+            _gameLauncher.GetRunningInstanceIds(),
+            LaunchStatusText,
+            LaunchProgressPercent,
+            IsLaunchProgressIndeterminate);
     }
 
     public async Task OpenInstanceModsByIdAsync(string instanceId)
@@ -793,6 +1032,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             await OpenInstanceDetailAsync(inst, initialTab: 0);
     }
 
+    public async Task OpenInstanceModBisectByIdAsync(string instanceId)
+    {
+        if (string.IsNullOrWhiteSpace(instanceId))
+            return;
+
+        var inst = await _instanceRepository.GetInstanceByIdAsync(instanceId);
+        if (inst is not null)
+        {
+            await OpenInstanceDetailAsync(inst, initialTab: 0);
+            if (!InstanceDetail.HasActiveBisect)
+                InstanceDetail.RequestStartModBisectCommand.Execute(null);
+        }
+    }
+
     public async Task OpenInstanceDetailAsync(Instance instance, int initialTab = 0, NavSection? returnTo = null)
     {
         if (returnTo.HasValue)
@@ -800,6 +1053,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         var groups = await _instanceRepository.GetAllGroupsAsync();
         await InstanceDetail.LoadInstanceAsync(instance, groups, initialTab);
+        SyncInstanceDetailLaunchState();
         ActiveSection = _instanceDetailReturnSection;
         CurrentPage = InstanceDetail;
     }
@@ -810,30 +1064,32 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         Navigate(NavSection.Catalog);
     }
 
-    public void DismissActiveModals()
+    public bool DismissActiveModals()
     {
-        if (IconEditor.IsOpen) { IconEditor.CloseCommand.Execute(null); return; }
-        if (CrashAnalyzer.IsOpen) { CrashAnalyzer.CloseCommand.Execute(null); return; }
-        if (Catalog.IsInstallModalOpen || Catalog.IsOptionalDepsModalOpen || Catalog.IsBlockedModalOpen || Catalog.IsAiModFinderOpen) { Catalog.CloseAllCatalogModalsCommand.Execute(null); return; }
-        if (InstanceDetail.IsUpgradeModalOpen) { InstanceDetail.CloseUpgradeModalCommand.Execute(null); return; }
-        if (InstanceDetail.IsModVersionModalOpen) { InstanceDetail.CloseModVersionModalCommand.Execute(null); return; }
-        if (InstanceDetail.IsDeleteInstanceConfirmOpen) { InstanceDetail.CancelDeleteInstanceCommand.Execute(null); return; }
-        if (InstanceDetail.IsModDeleteModalOpen) { InstanceDetail.CancelDeleteModsCommand.Execute(null); return; }
-        if (InstanceDetail.IsExportModalOpen) { InstanceDetail.CloseExportModalCommand.Execute(null); return; }
-        if (InstanceDetail.IsInstanceSettingsModalOpen) { InstanceDetail.CloseInstanceSettingsModalCommand.Execute(null); return; }
-        if (Servers.IsEditorModalOpen) { Servers.CloseEditorModalCommand.Execute(null); return; }
-        if (Accounts.IsOfflineModalOpen || Accounts.IsMicrosoftStubOpen || Accounts.IsElyByStubOpen) { Accounts.CloseSubModalsCommand.Execute(null); return; }
-        if (Accounts.IsOpen) { Accounts.CloseOverlayCommand.Execute(null); return; }
-        if (Screenshots.IsLightboxOpen) { Screenshots.CloseLightboxCommand.Execute(null); return; }
-        if (HomeInstances.IsImportModalOpen) { HomeInstances.CloseImportModalCommand.Execute(null); return; }
-        if (HomeInstances.IsDeleteConfirmOpen) { HomeInstances.CancelDeleteInstanceCommand.Execute(null); return; }
-        if (HomeInstances.IsCreateModalOpen) { HomeInstances.CloseCreateModalCommand.Execute(null); return; }
-        if (HomeInstances.IsGroupManagerOpen) { HomeInstances.CloseGroupManagerCommand.Execute(null); return; }
-        if (JoinServerModal.IsOpen) { JoinServerModal.CloseCommand.Execute(null); return; }
-        if (HomeShowcase.IsFriendsDrawerOpen) { HomeShowcase.CloseFriendsDrawerCommand.Execute(null); return; }
-        if (HomeShowcase.IsAddServerModalOpen) { HomeShowcase.CloseAddServerModalCommand.Execute(null); return; }
-        if (ServerHost.IsCreateStubModalOpen) { ServerHost.CloseCreateServerStubCommand.Execute(null); return; }
-        if (Skins.IsEditorOpen) { Skins.CloseEditorCommand.Execute(null); return; }
+        if (SkinModLaunchModal.IsOpen) { SkinModLaunchModal.CloseCommand.Execute(null); return true; }
+        if (IconEditor.IsOpen) { IconEditor.CloseCommand.Execute(null); return true; }
+        if (CrashAnalyzer.IsOpen) { CrashAnalyzer.CloseCommand.Execute(null); return true; }
+        if (Catalog.IsInstallModalOpen || Catalog.IsOptionalDepsModalOpen || Catalog.IsBlockedModalOpen || Catalog.IsAiModFinderOpen) { Catalog.CloseAllCatalogModalsCommand.Execute(null); return true; }
+        if (InstanceDetail.IsUpgradeModalOpen) { InstanceDetail.CloseUpgradeModalCommand.Execute(null); return true; }
+        if (InstanceDetail.IsModVersionModalOpen) { InstanceDetail.CloseModVersionModalCommand.Execute(null); return true; }
+        if (InstanceDetail.IsDeleteInstanceConfirmOpen) { InstanceDetail.CancelDeleteInstanceCommand.Execute(null); return true; }
+        if (InstanceDetail.IsModDeleteModalOpen) { InstanceDetail.CancelDeleteModsCommand.Execute(null); return true; }
+        if (InstanceDetail.IsExportModalOpen) { InstanceDetail.CloseExportModalCommand.Execute(null); return true; }
+        if (InstanceDetail.IsInstanceSettingsModalOpen) { InstanceDetail.CloseInstanceSettingsModalCommand.Execute(null); return true; }
+        if (Servers.IsEditorModalOpen) { Servers.CloseEditorModalCommand.Execute(null); return true; }
+        if (Accounts.IsOfflineModalOpen || Accounts.IsMicrosoftStubOpen || Accounts.IsElyByStubOpen) { Accounts.CloseSubModalsCommand.Execute(null); return true; }
+        if (Accounts.IsOpen) { Accounts.CloseOverlayCommand.Execute(null); return true; }
+        if (Screenshots.IsLightboxOpen) { Screenshots.CloseLightboxCommand.Execute(null); return true; }
+        if (HomeInstances.IsImportModalOpen) { HomeInstances.CloseImportModalCommand.Execute(null); return true; }
+        if (HomeInstances.IsDeleteConfirmOpen) { HomeInstances.CancelDeleteInstanceCommand.Execute(null); return true; }
+        if (HomeInstances.IsCreateModalOpen) { HomeInstances.CloseCreateModalCommand.Execute(null); return true; }
+        if (HomeInstances.IsGroupManagerOpen) { HomeInstances.CloseGroupManagerCommand.Execute(null); return true; }
+        if (JoinServerModal.IsOpen) { JoinServerModal.CloseCommand.Execute(null); return true; }
+        if (HomeShowcase.IsFriendsDrawerOpen) { HomeShowcase.CloseFriendsDrawerCommand.Execute(null); return true; }
+        if (HomeShowcase.IsAddServerModalOpen) { HomeShowcase.CloseAddServerModalCommand.Execute(null); return true; }
+        if (ServerHost.TryDismissActiveModal()) return true;
+        if (Skins.IsEditorOpen) { Skins.CloseEditorCommand.Execute(null); return true; }
+        return false;
     }
 
     private void SelectInstance(InstanceCardViewModel card)
@@ -852,24 +1108,36 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         SkinModelVariant variant,
         WriteableBitmap headPreview)
     {
+        var previous = ActiveHeadPreview;
         ActiveHeadPreview = headPreview;
         HomeShowcase.UpdateAppearance(skin, cape, variant);
         Accounts.UpdateActiveAvatar(ActiveAccount?.Id, headPreview);
+        if (previous is not null && !ReferenceEquals(previous, headPreview))
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                try { previous.Dispose(); } catch { /* ignore */ }
+            }, DispatcherPriority.Background);
+        }
     }
 
     private void HandleHomeModeSettingChanged(HomeScreenMode newMode)
     {
         HomeMode = newMode;
-        if (ActiveSection == NavSection.Home)
+        if (ActiveSection == NavSection.Home && newMode == HomeScreenMode.InstancesGrid)
         {
-            CurrentPage = newMode == HomeScreenMode.CharacterShowcase ? HomeShowcase : HomeInstances;
+            Navigate(NavSection.Instances);
+            return;
         }
+        OnPropertyChanged(nameof(ShowBottomLaunchBar));
     }
 
     private void RefreshSidebarStatus(LauncherSettings settings)
     {
         EnableWindowBlur = settings.EnableWindowBlur;
         EnableAnimations = settings.EnableAnimations;
+        HomeShowcase.EnableAnimations = settings.EnableAnimations;
+        Skins.EnableAnimations = settings.EnableAnimations;
         CompanionMode = settings.CompanionMode;
         ActiveSeason = _seasonalService.ActiveSeason;
         ShowDevServerHostNav = settings.DeveloperModeEnabled && settings.DevEnableLocalServerHost;
@@ -930,7 +1198,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var groups = await _instanceRepository.GetAllGroupsAsync();
         var instances = await _instanceRepository.GetAllInstancesAsync();
 
-        // Автоматическая миграция старых GUID-папок в папки с названием сборки
         foreach (var inst in instances)
         {
             var resolvedFolder = _pathService.MigrateLegacyInstanceFolderIfNeeded(inst.Id, inst.Name, inst.FolderName);

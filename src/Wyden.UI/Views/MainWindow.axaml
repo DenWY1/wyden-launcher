@@ -14,6 +14,7 @@
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="-1"
         WindowDecorations="BorderOnly"
+        Classes.no-anim="{Binding !EnableAnimations}"
         TransparencyLevelHint="AcrylicBlur, Blur, None"
         Background="Transparent">
 
@@ -22,7 +23,6 @@
             BorderThickness="1">
         <Grid RowDefinitions="44,*">
 
-            <!-- Custom TitleBar (44px) -->
             <Grid Grid.Row="0"
                   ClipToBounds="False"
                   PointerPressed="OnTitleBarPointerPressed"
@@ -66,7 +66,6 @@
                     <Border Grid.Column="1" Background="Transparent" />
 
                     <StackPanel Grid.Column="2" Orientation="Horizontal">
-                        <!-- Friends panel toggle button -->
                         <Button Classes="friends-pill"
                                 Classes.active="{Binding ShowFriendsDrawer}"
                                 IsVisible="{Binding HomeShowcase.ShowDevSocialTab}"
@@ -135,10 +134,8 @@
                 </Grid>
             </Grid>
 
-            <!-- Основная рабочая область: стабильный Сайдбар (256px) + Контент -->
             <Grid Grid.Row="1" ColumnDefinitions="256,*">
 
-                <!-- Left navigation sidebar -->
                 <Grid Grid.Column="0" ClipToBounds="False">
                     <Border Background="{DynamicResource BgSurface}"
                             Opacity="{Binding SidebarSurfaceOpacity}"
@@ -152,7 +149,6 @@
 
                     <Grid RowDefinitions="Auto,*,Auto" Margin="14,16" ClipToBounds="False">
 
-                        <!-- Блок аккаунта сверху слева (открывает глобальное всплывающее окно аккаунтов) -->
                         <Button Grid.Row="0"
                                 Command="{Binding OpenAccountsModalCommand}"
                                 Padding="12"
@@ -197,10 +193,10 @@
                             </Grid>
                         </Button>
 
-                        <!-- Фиксированный список навигации (порядок никогда не смещается) -->
                         <StackPanel Grid.Row="1" Spacing="5">
                             <Button Classes="nav"
                                     Classes.active="{Binding IsNavHome}"
+                                    IsVisible="{Binding IsShowcaseHomeMode}"
                                     Command="{Binding NavigateToCommand}"
                                     CommandParameter="Home">
                                 <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
@@ -261,13 +257,13 @@
                                 </StackPanel>
                             </Button>
 
-                            <!-- Пункт локального хостинга серверов (появляется при включённом Режиме разработчика) -->
                             <StackPanel IsVisible="{Binding ShowDevServerHostNav}" Spacing="6" Margin="0,6,0,0">
                                 <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="8,2" />
                                 <Button Classes="nav"
                                         Classes.active="{Binding IsNavServerHost}"
                                         Command="{Binding NavigateToCommand}"
-                                        CommandParameter="ServerHost">
+                                        CommandParameter="ServerHost"
+                                        ToolTip.Tip="{DynamicResource Loc.ServerHost.Subtitle}">
                                     <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
                                         <ctrl:LucideIcon Data="{StaticResource IconTerminal}" Size="20" />
                                         <TextBlock Text="{DynamicResource Loc.Nav.ServerHost}" VerticalAlignment="Center" />
@@ -276,7 +272,6 @@
                             </StackPanel>
                         </StackPanel>
 
-                        <!-- Bottom pinned Settings button with geometric arctic fox companion sitting on the 1px divider -->
                         <Grid Grid.Row="2" ClipToBounds="False">
                             <Border BorderBrush="{DynamicResource BorderDefault}"
                                     BorderThickness="0,1,0,0"
@@ -293,7 +288,6 @@
                                 </Button>
                             </Border>
 
-                            <!-- Non-hit-tested overlay container so only the fox geometry intercepts clicks -->
                             <Canvas IsHitTestVisible="False"
                                     ClipToBounds="False"
                                     VerticalAlignment="Top"
@@ -314,14 +308,12 @@
                     </Grid>
                 </Grid>
 
-                <!-- Правая рабочая область -->
                 <Grid Grid.Column="1">
                     <Border Background="{DynamicResource BgBase}"
                             Opacity="{Binding WorkspaceBaseOpacity}"
                             IsHitTestVisible="False" />
 
                     <Grid RowDefinitions="Auto,Auto,*,Auto">
-                        <!-- Информационный баннер -->
                         <Border Grid.Row="0"
                                 IsVisible="{Binding StatusBannerText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                 Background="{DynamicResource BgCard}"
@@ -346,7 +338,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- Живая полоса прогресса запуска (отображается вне Главной во время загрузки/подготовки) -->
                         <Border Grid.Row="1"
                                 IsVisible="{Binding ShowTopLaunchStrip}"
                                 Background="{DynamicResource BgSurface}"
@@ -386,14 +377,8 @@
                             </Grid>
                         </Border>
 
-                        <!-- Плавная анимация переключения страниц (CrossFade 160ms) -->
-                        <TransitioningContentControl Grid.Row="2" Content="{Binding CurrentPage}">
-                            <TransitioningContentControl.PageTransition>
-                                <CrossFade Duration="0:0:0.16" />
-                            </TransitioningContentControl.PageTransition>
-                        </TransitioningContentControl>
+                        <ContentControl Grid.Row="2" Content="{Binding CurrentPage}" />
 
-                        <!-- Сдержанная пристыкованная нижняя панель запуска (только на «Сборках») -->
                         <Grid Grid.Row="3"
                               IsVisible="{Binding ShowBottomLaunchBar}"
                               Height="76">
@@ -467,14 +452,16 @@
                     </Grid>
                 </Grid>
 
-                <!-- Неблокирующая выдвижная панель Друзей у правого края (ровно 324px — вровень с панелью сборки) -->
-                <Border Grid.Column="1"
-                        IsVisible="{Binding ShowFriendsDrawer}"
-                        HorizontalAlignment="Right"
-                        Width="324"
-                        Background="{DynamicResource BgSurface}"
-                        BorderBrush="{DynamicResource BorderDefault}"
-                        BorderThickness="1,0,0,0">
+                <ContentControl Grid.Column="1"
+                                IsVisible="{Binding ShowFriendsDrawer}"
+                                Content="{Binding ActiveFriendsDrawer}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:MainWindowViewModel">
+                            <Border HorizontalAlignment="Right"
+                                    Width="324"
+                                    Background="{DynamicResource BgSurface}"
+                                    BorderBrush="{DynamicResource BorderDefault}"
+                                    BorderThickness="1,0,0,0">
                     <Grid RowDefinitions="Auto,Auto,*,Auto">
                         <Border Grid.Row="0"
                                 Height="56"
@@ -536,7 +523,6 @@
                             </Grid>
                         </Border>
 
-                        <!-- Быстрая полоска входящих запросов в друзья -->
                         <Border Grid.Row="1"
                                 IsVisible="{Binding HomeShowcase.HasIncomingRequests}"
                                 Background="{DynamicResource BgBase}"
@@ -670,21 +656,52 @@
                             </Grid>
                         </Border>
                     </Grid>
-                </Border>
+                            </Border>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
             </Grid>
         </Grid>
     </Border>
 
-    <!-- Глобальное всплывающее окно управления аккаунтами -->
-    <ctrl:AccountsOverlay DataContext="{Binding Accounts}" />
+    <ContentControl IsVisible="{Binding Accounts.IsOpen}" Content="{Binding ActiveAccountsOverlay}">
+        <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:AccountsViewModel">
+                <ctrl:AccountsOverlay />
+            </DataTemplate>
+        </ContentControl.ContentTemplate>
+    </ContentControl>
 
-    <!-- Глобальное единое всплывающее окно входа на сервер (выбор сборки) -->
-    <ctrl:JoinServerOverlay DataContext="{Binding JoinServerModal}" />
+    <ContentControl IsVisible="{Binding JoinServerModal.IsOpen}" Content="{Binding ActiveJoinServerOverlay}">
+        <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:JoinServerModalViewModel">
+                <ctrl:JoinServerOverlay />
+            </DataTemplate>
+        </ContentControl.ContentTemplate>
+    </ContentControl>
 
-    <!-- Offline and optional AI crash analyzer overlay -->
-    <ctrl:CrashAnalyzerOverlay DataContext="{Binding CrashAnalyzer}" />
+    <ContentControl IsVisible="{Binding SkinModLaunchModal.IsOpen}" Content="{Binding ActiveSkinModOverlay}">
+        <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:SkinModLaunchModalViewModel">
+                <ctrl:SkinModLaunchOverlay />
+            </DataTemplate>
+        </ContentControl.ContentTemplate>
+    </ContentControl>
 
-    <!-- Глобальный 3D-редактор иконок поверх любых окон/модалок -->
-    <ctrl:IconEditorOverlay DataContext="{Binding IconEditor}" />
+    <ContentControl IsVisible="{Binding CrashAnalyzer.IsOpen}" Content="{Binding ActiveCrashAnalyzerOverlay}">
+        <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:CrashAnalyzerViewModel">
+                <ctrl:CrashAnalyzerOverlay />
+            </DataTemplate>
+        </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <ContentControl IsVisible="{Binding IconEditor.IsOpen}" Content="{Binding ActiveIconEditorOverlay}">
+        <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:IconEditorViewModel">
+                <ctrl:IconEditorOverlay />
+            </DataTemplate>
+        </ContentControl.ContentTemplate>
+    </ContentControl>
     </Grid>
 </Window>

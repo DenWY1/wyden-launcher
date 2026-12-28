@@ -43,6 +43,7 @@ public sealed partial class InstanceCardViewModel : ViewModelBase
     public string LoaderBadge => LoaderType switch
     {
         ModLoaderType.Fabric => "Fabric",
+        ModLoaderType.Quilt => "Quilt",
         ModLoaderType.Forge => "Forge",
         ModLoaderType.NeoForge => "NeoForge",
         _ => "Vanilla"
@@ -50,7 +51,19 @@ public sealed partial class InstanceCardViewModel : ViewModelBase
 
     public string CompactMeta => $"{MinecraftVersion} · {LoaderBadge}";
 
-    public string TileSubMeta => $"{PlaytimeLabel} · {LastPlayedShortLabel}";
+    public string TileSubMeta
+    {
+        get
+        {
+            if (Model.LastPlayedAt is null)
+                return LastPlayedShortLabel;
+            if (Model.TotalPlaySeconds < 60)
+                return LastPlayedShortLabel;
+            return _isEnglish
+                ? $"Played {PlaytimeLabel} · {LastPlayedShortLabel}"
+                : $"В игре {PlaytimeLabel} · {LastPlayedShortLabel}";
+        }
+    }
 
     public string FullVersionSummary =>
         string.IsNullOrWhiteSpace(LoaderVersion)

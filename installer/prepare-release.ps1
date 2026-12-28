@@ -5,18 +5,18 @@
     and writes SHA256SUMS.txt and latest.json for wydenmc.net / GitHub Releases.
 
 .EXAMPLE
-    # Self-contained installer (default recommended — .NET 10 bundled, zero .NET download):
-    .\installer\prepare-release.ps1 -Version 0.1.0-beta -Mode BundledSelfContained
+    # Self-contained installer (default recommended: .NET 10 bundled, zero .NET download):
+    .\installer\prepare-release.ps1 -Version 0.2.0-beta -Mode BundledSelfContained
 
     # Framework-dependent installer (smaller, auto-downloads .NET 10 + VC++ if missing):
-    .\installer\prepare-release.ps1 -Version 0.1.0-beta -Mode BundledFrameworkDependent
+    .\installer\prepare-release.ps1 -Version 0.2.0-beta -Mode BundledFrameworkDependent
 
     # Thin online bootstrapper (downloads app ZIP from wydenmc.net + auto-installs dependencies):
-    .\installer\prepare-release.ps1 -Version 0.1.0-beta -Mode WebBootstrapper
+    .\installer\prepare-release.ps1 -Version 0.2.0-beta -Mode WebBootstrapper
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = '0.1.3-beta',
+    [string]$Version = '0.2.0-beta',
     [ValidateSet('BundledSelfContained', 'BundledFrameworkDependent', 'WebBootstrapper')]
     [string]$Mode = 'BundledSelfContained',
     [string]$BaseDownloadUrl = 'https://wydenmc.net/releases',

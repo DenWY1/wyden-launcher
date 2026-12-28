@@ -10,14 +10,6 @@ using Wyden.Infrastructure.Storage;
 
 namespace Wyden.Infrastructure.Catalog;
 
-/// <summary>
-/// Единый сервис каталога (Modrinth API v2 + CurseForge Core API):
-/// - Объединённый поиск и выбор версий
-/// - Автоустановка обязательных зависимостей + сбор опциональных
-/// - Content-addressed пул (SHA-512) + NTFS hardlink (fallback copy)
-/// - Установка модпаков (.mrpack / CurseForge .zip) с защитой Zip Slip и без блокировки редактирования
-/// - Идентификация локальных модов/паков/шейдеров по SHA-512 и MurmurHash2, подтягивание иконок и обновление в один клик
-/// </summary>
 public sealed class ContentCatalogService : IContentCatalogService
 {
     private readonly ModrinthCatalogProvider _modrinth;
@@ -120,10 +112,252 @@ public sealed class ContentCatalogService : IContentCatalogService
         string? minecraftVersion,
         ModLoaderType? loaderType,
         ModContentType contentType = ModContentType.Mod,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null)
     {
         IModPlatformClient provider = platform == ModPlatform.CurseForge ? _curseForge : _modrinth;
-        return provider.GetVersionsAsync(projectId, minecraftVersion, loaderType, contentType, ct);
+        return provider.GetVersionsAsync(projectId, minecraftVersion, loaderType, contentType, ct, pluginLoaders);
+    }
+
+    public async Task<ServerContentInstallResult> InstallServerContentAsync(
+        ModSearchHit project,
+        string targetDirectory,
+        string minecraftVersion,
+        ModLoaderType? loaderType,
+        IProgress<string>? statusProgress = null,
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null)
+    {
+        statusProgress?.Report($"Поиск совместимой версии «{project.Title}»...");
+        var versions = await GetVersionsAsync(
+            project.Platform,
+            project.ProjectId,
+            minecraftVersion,
+            loaderType,
+            project.ContentType,
+            ct,
+            pluginLoaders).ConfigureAwait(false);
+
+        var version = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(versions).FirstOrDefault();
+        if (version is null)
+        {
+            return new ServerContentInstallResult(
+                Succeeded: false,
+                InstalledFileName: string.Empty,
+                InstalledDependencyNames: [],
+                Message: $"Для «{project.Title}» не найдена совместимая версия под Minecraft {minecraftVersion}.");
+        }
+
+        if (!project.AllowDistribution || !version.AllowDistribution || string.IsNullOrWhiteSpace(version.DownloadUrl))
+        {
+            var mirror = await TryResolveModrinthMirrorBySha1Async(version, statusProgress, ct).ConfigureAwait(false);
+            if (mirror is not null)
+            {
+                version = mirror;
+            }
+            else
+            {
+                var manualUrl = version.ManualDownloadPageUrl ?? project.ProjectUrl ?? $"https://www.curseforge.com/projects/{project.ProjectId}";
+                return new ServerContentInstallResult(
+                    Succeeded: false,
+                    InstalledFileName: version.FileName,
+                    InstalledDependencyNames: [],
+                    ManualDownloadUrl: manualUrl,
+                    Message: $"Автор «{project.Title}» запретил прямую загрузку через API. Скачайте файл вручную на странице проекта.");
+            }
+        }
+
+        Directory.CreateDirectory(targetDirectory);
+        statusProgress?.Report($"Загрузка «{project.Title}» ({version.VersionNumber})...");
+
+        try
+        {
+            await DownloadAndLinkToDirectoryAsync(project.Platform, version, targetDirectory, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (project.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
+        {
+            var mirror = await TryResolveModrinthMirrorBySha1Async(version, statusProgress, ct).ConfigureAwait(false);
+            if (mirror is not null)
+            {
+                await DownloadAndLinkToDirectoryAsync(ModPlatform.Modrinth, mirror, targetDirectory, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                var manualUrl = version.ManualDownloadPageUrl ?? project.ProjectUrl ?? $"https://www.curseforge.com/projects/{project.ProjectId}";
+                return new ServerContentInstallResult(
+                    Succeeded: false,
+                    InstalledFileName: version.FileName,
+                    InstalledDependencyNames: [],
+                    ManualDownloadUrl: manualUrl,
+                    Message: $"CurseForge CDN вернул HTTP 403 для «{project.Title}». Скачайте файл вручную на странице проекта.");
+            }
+        }
+
+        var installedDeps = new List<string>();
+        if (project.ContentType is ModContentType.Mod or ModContentType.Plugin)
+        {
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { $"{project.Platform}:{project.ProjectId}" };
+            await InstallServerDependenciesRecursiveAsync(
+                project.Platform,
+                project.ContentType,
+                version.Dependencies,
+                targetDirectory,
+                minecraftVersion,
+                loaderType,
+                pluginLoaders,
+                visited,
+                installedDeps,
+                depth: 0,
+                statusProgress,
+                ct).ConfigureAwait(false);
+        }
+
+        return new ServerContentInstallResult(
+            Succeeded: true,
+            InstalledFileName: version.FileName,
+            InstalledDependencyNames: installedDeps);
+    }
+
+    private async Task InstallServerDependenciesRecursiveAsync(
+        ModPlatform platform,
+        ModContentType contentType,
+        IReadOnlyList<ModDependencyRef> dependencies,
+        string targetDirectory,
+        string minecraftVersion,
+        ModLoaderType? loaderType,
+        IReadOnlyList<string>? pluginLoaders,
+        HashSet<string> visited,
+        List<string> installedDeps,
+        int depth,
+        IProgress<string>? statusProgress,
+        CancellationToken ct)
+    {
+        if (depth >= 4)
+            return;
+
+        var requiredDeps = dependencies.Where(d => d.DependencyType == ModDependencyType.Required).ToList();
+        if (requiredDeps.Count == 0)
+            return;
+
+        IModPlatformClient provider = platform == ModPlatform.CurseForge ? _curseForge : _modrinth;
+        foreach (var dep in requiredDeps)
+        {
+            ct.ThrowIfCancellationRequested();
+            var depProjId = dep.ProjectId;
+            ModVersionFile? pinnedVersion = null;
+
+            if (!string.IsNullOrWhiteSpace(dep.VersionId) && platform == ModPlatform.Modrinth)
+            {
+                var exact = await _modrinth.GetVersionByIdAsync(dep.VersionId, ct).ConfigureAwait(false);
+                if (exact is not null)
+                {
+                    if (string.IsNullOrWhiteSpace(depProjId))
+                        depProjId = exact.ProjectId;
+
+                    if (exact.GameVersions.Contains(minecraftVersion, StringComparer.OrdinalIgnoreCase))
+                        pinnedVersion = exact;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(depProjId))
+                continue;
+
+            var key = $"{platform}:{depProjId}";
+            if (!visited.Add(key))
+                continue;
+
+            var depProject = await provider.GetProjectAsync(depProjId, ct).ConfigureAwait(false);
+            if (depProject is null)
+                continue;
+
+            var depVersion = pinnedVersion;
+            if (depVersion is null)
+            {
+                var vers = await provider.GetVersionsAsync(depProjId, minecraftVersion, loaderType, contentType, ct, pluginLoaders).ConfigureAwait(false);
+                depVersion = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(vers).FirstOrDefault();
+            }
+
+            if (depVersion is null)
+                continue;
+
+            if (!depProject.AllowDistribution || !depVersion.AllowDistribution || string.IsNullOrWhiteSpace(depVersion.DownloadUrl))
+            {
+                var mirror = await TryResolveModrinthMirrorBySha1Async(depVersion, statusProgress, ct).ConfigureAwait(false);
+                if (mirror is null)
+                    continue;
+                depVersion = mirror;
+            }
+
+            var safeDepFileName = SanitizeContentFileName(depVersion.FileName);
+            var existingPath = Path.Combine(targetDirectory, safeDepFileName);
+            if (!File.Exists(existingPath))
+            {
+                statusProgress?.Report($"Установка зависимости «{depProject.Title}»...");
+                try
+                {
+                    await DownloadAndLinkToDirectoryAsync(platform, depVersion, targetDirectory, ct).ConfigureAwait(false);
+                    installedDeps.Add(depProject.Title);
+                }
+                catch (HttpRequestException ex) when (platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    var mirror = await TryResolveModrinthMirrorBySha1Async(depVersion, statusProgress, ct).ConfigureAwait(false);
+                    if (mirror is null)
+                        continue;
+
+                    try
+                    {
+                        await DownloadAndLinkToDirectoryAsync(ModPlatform.Modrinth, mirror, targetDirectory, ct).ConfigureAwait(false);
+                        installedDeps.Add(depProject.Title);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+                }
+                catch
+                {
+                    continue;
+                }
+            }
+
+            await InstallServerDependenciesRecursiveAsync(
+                platform,
+                contentType,
+                depVersion.Dependencies,
+                targetDirectory,
+                minecraftVersion,
+                loaderType,
+                pluginLoaders,
+                visited,
+                installedDeps,
+                depth + 1,
+                statusProgress,
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task DownloadAndLinkToDirectoryAsync(
+        ModPlatform platform,
+        ModVersionFile version,
+        string targetDirectory,
+        CancellationToken ct)
+    {
+        var safeFileName = SanitizeContentFileName(version.FileName);
+        var headers = platform == ModPlatform.CurseForge && IsCurseForgeDownloadHost(version.DownloadUrl)
+            ? _curseForge.GetDownloadHeaders()
+            : null;
+        var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+            version.DownloadUrl!,
+            version.Sha512,
+            version.Sha1,
+            safeFileName,
+            headers,
+            null,
+            ct).ConfigureAwait(false);
+
+        Directory.CreateDirectory(targetDirectory);
+        var destPath = Path.Combine(targetDirectory, safeFileName);
+        _fileLink.LinkOrCopy(pooled.PoolPath, destPath);
     }
 
     public async Task<ContentInstallResult> InstallContentAsync(
@@ -164,30 +398,38 @@ public sealed class ContentCatalogService : IContentCatalogService
             existingMods.Where(m => !string.IsNullOrWhiteSpace(m.ProjectId)).Select(m => $"{m.Platform}:{m.ProjectId}"),
             StringComparer.OrdinalIgnoreCase);
 
-        // 1. Check main file distribution availability (CurseForge allowModDistribution == false / downloadUrl == null fallback)
+        // Check main file distribution availability (CurseForge allowModDistribution == false / downloadUrl == null fallback)
         if (!project.AllowDistribution || !version.AllowDistribution || string.IsNullOrWhiteSpace(version.DownloadUrl))
         {
-            blocked.Add(new BlockedCurseForgeDownload(
-                project.ProjectId,
-                project.Title,
-                version.FileName,
-                version.ManualDownloadPageUrl ?? project.ProjectUrl ?? $"https://www.curseforge.com/projects/{project.ProjectId}",
-                project.ContentType,
-                project.IconUrl,
-                version.VersionId,
-                version.VersionNumber,
-                version.Dependencies));
+            var mirror = await TryResolveModrinthMirrorBySha1Async(version, statusProgress, ct).ConfigureAwait(false);
+            if (mirror is not null)
+            {
+                version = mirror;
+            }
+            else
+            {
+                blocked.Add(new BlockedCurseForgeDownload(
+                    project.ProjectId,
+                    project.Title,
+                    version.FileName,
+                    version.ManualDownloadPageUrl ?? project.ProjectUrl ?? $"https://www.curseforge.com/projects/{project.ProjectId}",
+                    project.ContentType,
+                    project.IconUrl,
+                    version.VersionId,
+                    version.VersionNumber,
+                    version.Dependencies));
 
-            return new ContentInstallResult(
-                Succeeded: false,
-                InstalledFileName: version.FileName,
-                InstalledDependencyNames: [],
-                OptionalDependencies: [],
-                BlockedDownloads: blocked,
-                Message: $"Автор «{project.Title}» запретил прямую загрузку через API CurseForge.");
+                return new ContentInstallResult(
+                    Succeeded: false,
+                    InstalledFileName: version.FileName,
+                    InstalledDependencyNames: [],
+                    OptionalDependencies: [],
+                    BlockedDownloads: blocked,
+                    Message: $"Автор «{project.Title}» запретил прямую загрузку через API CurseForge.");
+            }
         }
 
-        // 2. Download main file into pool & hardlink into instance folder
+        // Download main file into pool & hardlink into instance folder
         statusProgress?.Report($"Загрузка «{project.Title}» ({version.VersionNumber})...");
         try
         {
@@ -195,28 +437,36 @@ public sealed class ContentCatalogService : IContentCatalogService
         }
         catch (HttpRequestException ex) when (project.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
         {
-            blocked.Add(new BlockedCurseForgeDownload(
-                project.ProjectId,
-                project.Title,
-                version.FileName,
-                version.ManualDownloadPageUrl ?? project.ProjectUrl ?? $"https://www.curseforge.com/projects/{project.ProjectId}",
-                project.ContentType,
-                project.IconUrl,
-                version.VersionId,
-                version.VersionNumber,
-                version.Dependencies));
+            var mirror = await TryResolveModrinthMirrorBySha1Async(version, statusProgress, ct).ConfigureAwait(false);
+            if (mirror is not null)
+            {
+                await DownloadAndLinkContentFileAsync(targetInstance, project, mirror, targetSubDirectory, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                blocked.Add(new BlockedCurseForgeDownload(
+                    project.ProjectId,
+                    project.Title,
+                    version.FileName,
+                    version.ManualDownloadPageUrl ?? project.ProjectUrl ?? $"https://www.curseforge.com/projects/{project.ProjectId}",
+                    project.ContentType,
+                    project.IconUrl,
+                    version.VersionId,
+                    version.VersionNumber,
+                    version.Dependencies));
 
-            return new ContentInstallResult(
-                Succeeded: false,
-                InstalledFileName: version.FileName,
-                InstalledDependencyNames: [],
-                OptionalDependencies: [],
-                BlockedDownloads: blocked,
-                Message: $"CurseForge CDN вернул HTTP 403 для «{project.Title}». Скачайте файл вручную в браузере и импортируйте его.");
+                return new ContentInstallResult(
+                    Succeeded: false,
+                    InstalledFileName: version.FileName,
+                    InstalledDependencyNames: [],
+                    OptionalDependencies: [],
+                    BlockedDownloads: blocked,
+                    Message: $"CurseForge CDN вернул HTTP 403 для «{project.Title}». Скачайте файл вручную в браузере и импортируйте его.");
+            }
         }
         installedProjectIds.Add($"{project.Platform}:{project.ProjectId}");
 
-        // 3. Auto-install required dependencies (for Mods)
+        // Auto-install required dependencies (for Mods)
         var compatNotes = new List<string>();
         if (project.ContentType == ModContentType.Mod)
         {
@@ -231,8 +481,8 @@ public sealed class ContentCatalogService : IContentCatalogService
                 statusProgress,
                 ct).ConfigureAwait(false);
 
-            // 3b. Automatically align Fabric mod versions if the newly installed mod conflicts with existing ones (e.g. Sodium <-> Iris <-> Sodium Extra)
-            if (targetInstance.LoaderType == ModLoaderType.Fabric && specificVersion is null)
+            // Automatically align mod versions if the newly installed mod conflicts with other mods in the instance
+            if (targetInstance.LoaderType != ModLoaderType.Vanilla && specificVersion is null && installedProjectIds.Count > 1)
             {
                 try
                 {
@@ -252,7 +502,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
         }
 
-        // 4. Resolve optional dependencies to suggest to the user
+        // Resolve optional dependencies to suggest to the user
         var optionalHits = new List<ModSearchHit>();
         var optIds = version.Dependencies
             .Where(d => d.DependencyType == ModDependencyType.Optional && !string.IsNullOrWhiteSpace(d.ProjectId))
@@ -269,7 +519,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             optionalHits.AddRange(resolvedOpts.Values);
         }
 
-        // 5. Update instance.json manifest
+        // Update instance.json manifest
         await _manifestService.SaveAsync(targetInstance, null, ct).ConfigureAwait(false);
 
         return new ContentInstallResult(
@@ -356,18 +606,44 @@ public sealed class ContentCatalogService : IContentCatalogService
         }
 
         if (!version.AllowDistribution || string.IsNullOrWhiteSpace(version.DownloadUrl))
-            throw new InvalidOperationException($"Модпак «{modpackProject.Title}» запрещён для прямой загрузки через CurseForge API.");
+        {
+            var mirror = await TryResolveModrinthMirrorBySha1Async(version, statusProgress, ct).ConfigureAwait(false);
+            if (mirror is not null)
+                version = mirror;
+            else
+                throw new InvalidOperationException($"Модпак «{modpackProject.Title}» запрещён для прямой загрузки через CurseForge API.");
+        }
 
         statusProgress?.Report($"Скачивание архива модпака «{modpackProject.Title}»...");
-        var headers = modpackProject.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
-        var pooledPack = await _assetPool.EnsureDownloadedToPoolAsync(
-            version.DownloadUrl,
-            version.Sha512,
-            version.Sha1,
-            version.FileName,
-            headers,
-            null,
-            ct).ConfigureAwait(false);
+        var safePackFileName = SanitizeContentFileName(version.FileName);
+        var headers = modpackProject.Platform == ModPlatform.CurseForge && IsCurseForgeDownloadHost(version.DownloadUrl)
+            ? _curseForge.GetDownloadHeaders()
+            : null;
+        PooledAssetInfo pooledPack;
+        try
+        {
+            pooledPack = await _assetPool.EnsureDownloadedToPoolAsync(
+                version.DownloadUrl!,
+                version.Sha512,
+                version.Sha1,
+                safePackFileName,
+                headers,
+                null,
+                ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (modpackProject.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
+        {
+            var mirror = await TryResolveModrinthMirrorBySha1Async(version, statusProgress, ct).ConfigureAwait(false)
+                ?? throw new InvalidOperationException($"CurseForge CDN вернул HTTP 403 для модпака «{modpackProject.Title}».", ex);
+            pooledPack = await _assetPool.EnsureDownloadedToPoolAsync(
+                mirror.DownloadUrl!,
+                mirror.Sha512,
+                mirror.Sha1,
+                SanitizeContentFileName(mirror.FileName),
+                null,
+                null,
+                ct).ConfigureAwait(false);
+        }
 
         if (modpackProject.Platform == ModPlatform.Modrinth ||
             version.FileName.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase))
@@ -427,11 +703,11 @@ public sealed class ContentCatalogService : IContentCatalogService
             return dict;
         }, ct).ConfigureAwait(false);
 
-        // 1. Batch lookup on Modrinth by SHA-512 (identifies ALL local mods/resourcepacks/shaders!)
+        // Batch lookup on Modrinth by SHA-512 (identifies ALL local mods/resourcepacks/shaders.)
         var allSha512 = fileHashes.Values.Select(v => v.Sha512).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var mrIdentified = await _modrinth.LookupVersionsBySha512Async(allSha512, ct).ConfigureAwait(false);
 
-        // Fetch Modrinth project metadata (real icons + display names!)
+        // Fetch Modrinth project metadata
         var mrProjectIds = mrIdentified.Values.Select(v => v.ProjectId)
             .Concat(existingDb.Where(m => m.Platform == ModPlatform.Modrinth && !string.IsNullOrWhiteSpace(m.ProjectId)).Select(m => m.ProjectId!))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -446,7 +722,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             .ToList();
         var mrUpdates = await _modrinth.CheckUpdatesBySha512Async(modSha512s, instance.MinecraftVersion, instance.LoaderType, ct).ConfigureAwait(false);
 
-        // 2. Batch lookup on CurseForge by MurmurHash2 (for files not matched on Modrinth, when API key configured)
+        // Batch lookup on CurseForge by MurmurHash2 (for files not matched on Modrinth, when API key configured)
         IReadOnlyDictionary<uint, (ModVersionFile InstalledFile, IReadOnlyList<ModVersionFile> LatestFiles)> cfIdentified =
             new Dictionary<uint, (ModVersionFile, IReadOnlyList<ModVersionFile>)>();
         IReadOnlyDictionary<string, ModSearchHit> cfProjects = new Dictionary<string, ModSearchHit>();
@@ -467,7 +743,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
         }
 
-        // 3. Persist enriched metadata & icons into SQLite, collect update candidates
+        // Persist enriched metadata & icons into SQLite, collect update candidates
         var updates = new List<ModUpdateCandidate>();
 
         foreach (var file in scannedFiles)
@@ -541,7 +817,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     var newerCf = cfMatch.LatestFiles
                         .Where(lf =>
                             lf.GameVersions.Contains(instance.MinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
-                            (instance.LoaderType == ModLoaderType.Vanilla || lf.Loaders.Count == 0 || lf.Loaders.Contains(instance.LoaderType)))
+                            IsFileLoaderCompatible(instance.LoaderType, lf.Loaders))
                         .OrderByDescending(lf => lf.PublishedAt)
                         .FirstOrDefault();
 
@@ -567,7 +843,7 @@ public sealed class ContentCatalogService : IContentCatalogService
 
         // Filter out single-mod updates that would break another installed Fabric mod's explicit Modrinth VersionId pin
         // when that dependent mod has no update of its own (e.g. Iris 1.11.4 on MC 26.2 pinning Sodium 0.9.2).
-        if (instance.LoaderType == ModLoaderType.Fabric && updates.Count > 0)
+        if (instance.LoaderType != ModLoaderType.Vanilla && updates.Count > 0)
         {
             var updatingProjects = new HashSet<string>(
                 updates.Where(u => u.ContentType == ModContentType.Mod).Select(u => $"{u.Platform}:{u.ProjectId}"),
@@ -624,28 +900,58 @@ public sealed class ContentCatalogService : IContentCatalogService
         {
             ct.ThrowIfCancellationRequested();
             var u = updates[i];
-            if (!u.LatestVersion.AllowDistribution || string.IsNullOrWhiteSpace(u.LatestVersion.DownloadUrl))
-                continue;
+            var targetVer = u.LatestVersion;
+            if (!targetVer.AllowDistribution || string.IsNullOrWhiteSpace(targetVer.DownloadUrl))
+            {
+                var mirror = await TryResolveModrinthMirrorBySha1Async(targetVer, statusProgress, ct).ConfigureAwait(false);
+                if (mirror is null)
+                    continue;
+                targetVer = mirror;
+            }
 
-            statusProgress?.Report($"Обновление {i + 1}/{updates.Count}: {u.DisplayName} → {u.LatestVersion.VersionNumber}...");
+            statusProgress?.Report($"Обновление {i + 1}/{updates.Count}: {u.DisplayName} → {targetVer.VersionNumber}...");
 
             var targetDir = !string.IsNullOrWhiteSpace(u.InstalledFullPath)
                 ? (Path.GetDirectoryName(u.InstalledFullPath) ?? GetContentSubDirectory(instance, u.ContentType))
                 : GetContentSubDirectory(instance, u.ContentType);
             Directory.CreateDirectory(targetDir);
 
-            var headers = u.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
-            var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
-                u.LatestVersion.DownloadUrl,
-                u.LatestVersion.Sha512,
-                u.LatestVersion.Sha1,
-                u.LatestVersion.FileName,
-                headers,
-                null,
-                ct).ConfigureAwait(false);
+            var safeFileName = SanitizeContentFileName(targetVer.FileName);
+            var headers = u.Platform == ModPlatform.CurseForge && IsCurseForgeDownloadHost(targetVer.DownloadUrl)
+                ? _curseForge.GetDownloadHeaders()
+                : null;
+            PooledAssetInfo pooled;
+            try
+            {
+                pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                    targetVer.DownloadUrl!,
+                    targetVer.Sha512,
+                    targetVer.Sha1,
+                    safeFileName,
+                    headers,
+                    null,
+                    ct).ConfigureAwait(false);
+            }
+            catch (HttpRequestException ex) when (u.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
+            {
+                var mirror = await TryResolveModrinthMirrorBySha1Async(targetVer, statusProgress, ct).ConfigureAwait(false);
+                if (mirror is null)
+                    continue;
+
+                targetVer = mirror;
+                safeFileName = SanitizeContentFileName(targetVer.FileName);
+                pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                    targetVer.DownloadUrl!,
+                    targetVer.Sha512,
+                    targetVer.Sha1,
+                    safeFileName,
+                    null,
+                    null,
+                    ct).ConfigureAwait(false);
+            }
 
             var wasDisabled = u.InstalledFileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
-            var newFileName = wasDisabled ? u.LatestVersion.FileName + ".disabled" : u.LatestVersion.FileName;
+            var newFileName = wasDisabled ? safeFileName + ".disabled" : safeFileName;
             var newDestPath = Path.Combine(targetDir, newFileName);
 
             _fileLink.LinkOrCopy(pooled.PoolPath, newDestPath);
@@ -665,21 +971,21 @@ public sealed class ContentCatalogService : IContentCatalogService
                 FileName = newFileName,
                 IsEnabled = !wasDisabled,
                 DisplayName = u.DisplayName,
-                VersionNumber = u.LatestVersion.VersionNumber,
+                VersionNumber = targetVer.VersionNumber,
                 ContentType = u.ContentType,
                 Platform = u.Platform,
                 ProjectId = u.ProjectId,
-                VersionId = u.LatestVersion.VersionId,
+                VersionId = targetVer.VersionId,
                 IconUrl = u.IconUrl,
                 Sha1 = pooled.Sha1,
                 Sha512 = pooled.Sha512,
                 Murmur2 = pooled.Murmur2,
-                Dependencies = u.LatestVersion.Dependencies.ToList(),
+                Dependencies = targetVer.Dependencies.ToList(),
                 InstalledAt = DateTimeOffset.UtcNow
             }, ct).ConfigureAwait(false);
 
             updatedCount++;
-            if (u.ContentType == ModContentType.Mod && instance.LoaderType == ModLoaderType.Fabric)
+            if (u.ContentType == ModContentType.Mod && instance.LoaderType != ModLoaderType.Vanilla)
                 touchedFabricMods = true;
         }
 
@@ -762,7 +1068,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 conflictResolutions);
         }
 
-        // 1. Fetch candidate versions for every identified content file targeting (targetMinecraftVersion, targetLoaderType)
+        // Fetch candidate versions for every identified content file targeting (targetMinecraftVersion, targetLoaderType)
         var candidatesByKey = new ConcurrentDictionary<string, List<ModVersionFile>>(StringComparer.OrdinalIgnoreCase);
         var displayNameByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var fileMetaByKey = new Dictionary<string, (string FullPath, string FileName, ModContentType Type, bool IsEnabled, ModItem DbItem)>(StringComparer.OrdinalIgnoreCase);
@@ -777,9 +1083,9 @@ public sealed class ContentCatalogService : IContentCatalogService
             {
                 var localIncompatibleMc = false;
                 string? localReason = null;
-                if (f.Type == ModContentType.Mod && f.IsEnabled && targetLoaderType == ModLoaderType.Fabric)
+                if (f.Type == ModContentType.Mod && f.IsEnabled && targetLoaderType != ModLoaderType.Vanilla)
                 {
-                    var localJar = ModUpgradeConflictResolver.TryReadFabricJarConstraints(f.FullPath);
+                    var localJar = ModUpgradeConflictResolver.TryReadModJarConstraints(f.FullPath, targetLoaderType);
                     if (localJar is not null &&
                         localJar.Depends.TryGetValue("minecraft", out var mcPreds) &&
                         !ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(targetMinecraftVersion, mcPreds))
@@ -852,7 +1158,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
         })).ConfigureAwait(false);
 
-        // 2. For Modrinth mods with explicit pinned VersionId dependencies (e.g. Iris -> Sodium), ensure pinned version is in candidate list if compatible
+        // For Modrinth mods with explicit pinned VersionId dependencies (e.g. Iris -> Sodium), ensure pinned version is in candidate list if compatible
         var modItems = identifiable.Where(x => x.Type == ModContentType.Mod).ToList();
         var modKeyByProj = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in modItems)
@@ -892,7 +1198,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 var pinned = await _modrinth.GetVersionByIdAsync(pinnedVid, ct).ConfigureAwait(false);
                 if (pinned is not null &&
                     pinned.GameVersions.Contains(targetMinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
-                    (targetLoaderType == ModLoaderType.Vanilla || pinned.Loaders.Count == 0 || pinned.Loaders.Contains(targetLoaderType)))
+                    IsFileLoaderCompatible(targetLoaderType, pinned.Loaders))
                 {
                     if (candidatesByKey.TryGetValue(targetKey, out var list) &&
                         !list.Any(v => string.Equals(v.VersionId, pinned.VersionId, StringComparison.OrdinalIgnoreCase)))
@@ -907,7 +1213,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
         }
 
-        // 3. Run metadata constraint solver across all mods (resolves Sodium <-> Iris pins & Sodium <-> Indium incompatibilities!)
+        // Run metadata constraint solver across all mods (resolves Sodium <-> Iris pins & Sodium <-> Indium incompatibilities.)
         statusProgress?.Report("Разрешение зависимостей и конфликтов версий...");
         var modCandidatesReadOnly = modItems.ToDictionary(
             m => m.Key,
@@ -973,19 +1279,27 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             if (!targetVer.AllowDistribution || string.IsNullOrWhiteSpace(targetVer.DownloadUrl))
             {
-                planItems.Add(new InstanceUpgradePlanItem(
-                    ModContentType.Mod,
-                    db.Platform,
-                    db.ProjectId,
-                    displayName,
-                    m.FileName,
-                    m.FullPath,
-                    db.VersionNumber,
-                    targetVer,
-                    InstanceUpgradeItemAction.ManualBlocked,
-                    "Автор запретил автоскачивание через CurseForge API",
-                    db.IconUrl));
-                continue;
+                var mirror = await TryResolveModrinthMirrorBySha1Async(targetVer, statusProgress, ct).ConfigureAwait(false);
+                if (mirror is not null)
+                {
+                    targetVer = mirror;
+                }
+                else
+                {
+                    planItems.Add(new InstanceUpgradePlanItem(
+                        ModContentType.Mod,
+                        db.Platform,
+                        db.ProjectId,
+                        displayName,
+                        m.FileName,
+                        m.FullPath,
+                        db.VersionNumber,
+                        targetVer,
+                        InstanceUpgradeItemAction.ManualBlocked,
+                        "Автор запретил автоскачивание через CurseForge API",
+                        db.IconUrl));
+                    continue;
+                }
             }
 
             // Collect required dependencies of upgraded mod
@@ -1014,7 +1328,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 db.IconUrl));
         }
 
-        // 4. Resolve missing required dependencies on target MC version (e.g. Fabric API / Cloth Config / YACL)
+        // Resolve missing required dependencies on target MC version (e.g. Fabric API / Cloth Config / YACL)
         var addedDepProjects = new HashSet<string>(activeModProjects, StringComparer.OrdinalIgnoreCase);
         foreach (var (platform, dep, requiredBy) in requiredDepQueue)
         {
@@ -1035,7 +1349,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     var exact = await _modrinth.GetVersionByIdAsync(dep.VersionId, ct).ConfigureAwait(false);
                     if (exact is not null &&
                         exact.GameVersions.Contains(targetMinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
-                        (targetLoaderType == ModLoaderType.Vanilla || exact.Loaders.Count == 0 || exact.Loaders.Contains(targetLoaderType)))
+                        IsFileLoaderCompatible(targetLoaderType, exact.Loaders))
                     {
                         depVer = exact;
                     }
@@ -1050,6 +1364,13 @@ public sealed class ContentCatalogService : IContentCatalogService
 
                 if (depVer is null)
                     continue;
+
+                if (!depVer.AllowDistribution || string.IsNullOrWhiteSpace(depVer.DownloadUrl))
+                {
+                    var mirror = await TryResolveModrinthMirrorBySha1Async(depVer, statusProgress, ct).ConfigureAwait(false);
+                    if (mirror is not null)
+                        depVer = mirror;
+                }
 
                 var blocked = !depVer.AllowDistribution || string.IsNullOrWhiteSpace(depVer.DownloadUrl);
                 planItems.Add(new InstanceUpgradePlanItem(
@@ -1073,7 +1394,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
         }
 
-        // 5. ResourcePacks & ShaderPacks upgrades (non-destructive: if no new version exists, keep existing pack intact)
+        // ResourcePacks & ShaderPacks upgrades (non-destructive: if no new version exists, keep existing pack intact)
         foreach (var p in identifiable.Where(x => x.Type is ModContentType.ResourcePack or ModContentType.ShaderPack))
         {
             var displayName = displayNameByKey[p.Key];
@@ -1147,59 +1468,98 @@ public sealed class ContentCatalogService : IContentCatalogService
         var disabledCount = 0;
         var skippedCount = 0;
 
-        // 1. Download all planned Upgrade / InstallDependency items to the shared asset pool first
+        // Download all planned Upgrade / InstallDependency items to the shared asset pool in parallel
         var toDownload = plan.Items
             .Where(i => i.Action is InstanceUpgradeItemAction.Upgrade or InstanceUpgradeItemAction.InstallDependency && i.TargetVersion is not null)
             .ToList();
 
-        var stagedDownloads = new List<(InstanceUpgradePlanItem Item, ModVersionFile Version, PooledAssetInfo Asset)>();
-        for (var i = 0; i < toDownload.Count; i++)
-        {
-            ct.ThrowIfCancellationRequested();
-            var item = toDownload[i];
-            var ver = item.TargetVersion!;
-            if (!ver.AllowDistribution || string.IsNullOrWhiteSpace(ver.DownloadUrl))
-            {
-                skippedCount++;
-                continue;
-            }
+        var stagedBag = new ConcurrentBag<(InstanceUpgradePlanItem Item, ModVersionFile Version, PooledAssetInfo Asset)>();
+        var blockedBag = new ConcurrentBag<BlockedCurseForgeDownload>();
+        var warningsBag = new ConcurrentBag<string>();
+        var completedCount = 0;
 
-            statusProgress?.Report($"Скачивание {i + 1}/{toDownload.Count}: {item.DisplayName} ({ver.VersionNumber})...");
-            try
+        await Parallel.ForEachAsync(
+            toDownload,
+            new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
+            async (item, token) =>
             {
-                var headers = item.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
-                var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
-                    ver.DownloadUrl,
-                    ver.Sha512,
-                    ver.Sha1,
-                    ver.FileName,
-                    headers,
-                    null,
-                    ct).ConfigureAwait(false);
-                stagedDownloads.Add((item, ver, pooled));
-            }
-            catch (HttpRequestException ex) when (item.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
-            {
-                blocked.Add(new BlockedCurseForgeDownload(
-                    item.ProjectId ?? string.Empty,
-                    item.DisplayName,
-                    ver.FileName,
-                    ver.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{item.ProjectId}",
-                    item.ContentType,
-                    item.IconUrl,
-                    ver.VersionId,
-                    ver.VersionNumber,
-                    ver.Dependencies));
-                warnings.Add($"{item.DisplayName}: CurseForge ограничил прямое скачивание (HTTP 403).");
-            }
-            catch (Exception ex)
-            {
-                skippedCount++;
-                warnings.Add($"{item.DisplayName}: ошибка загрузки ({ex.Message}).");
-            }
-        }
+                var ver = item.TargetVersion!;
+                if (!ver.AllowDistribution || string.IsNullOrWhiteSpace(ver.DownloadUrl))
+                {
+                    Interlocked.Increment(ref skippedCount);
+                    Interlocked.Increment(ref completedCount);
+                    return;
+                }
 
-        // 2. Apply all downloaded files into instance folders + update SQLite
+                try
+                {
+                    var safeFileName = SanitizeContentFileName(ver.FileName);
+                    var headers = item.Platform == ModPlatform.CurseForge && IsCurseForgeDownloadHost(ver.DownloadUrl)
+                        ? _curseForge.GetDownloadHeaders()
+                        : null;
+                    var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                        ver.DownloadUrl,
+                        ver.Sha512,
+                        ver.Sha1,
+                        safeFileName,
+                        headers,
+                        null,
+                        token).ConfigureAwait(false);
+                    stagedBag.Add((item, ver, pooled));
+                }
+                catch (HttpRequestException ex) when (item.Platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
+                {
+                    var mirror = await TryResolveModrinthMirrorBySha1Async(ver, statusProgress, token).ConfigureAwait(false);
+                    if (mirror is not null)
+                    {
+                        try
+                        {
+                            var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                                mirror.DownloadUrl!,
+                                mirror.Sha512,
+                                mirror.Sha1,
+                                SanitizeContentFileName(mirror.FileName),
+                                null,
+                                null,
+                                token).ConfigureAwait(false);
+                            stagedBag.Add((item, mirror, pooled));
+                            return;
+                        }
+                        catch (Exception mirrorEx) when (mirrorEx is not OperationCanceledException)
+                        {
+                            warningsBag.Add($"{item.DisplayName}: ошибка загрузки с зеркала Modrinth ({mirrorEx.Message}).");
+                        }
+                    }
+
+                    blockedBag.Add(new BlockedCurseForgeDownload(
+                        item.ProjectId ?? string.Empty,
+                        item.DisplayName,
+                        ver.FileName,
+                        ver.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{item.ProjectId}",
+                        item.ContentType,
+                        item.IconUrl,
+                        ver.VersionId,
+                        ver.VersionNumber,
+                        ver.Dependencies));
+                    warningsBag.Add($"{item.DisplayName}: CurseForge ограничил прямое скачивание (HTTP 403).");
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Interlocked.Increment(ref skippedCount);
+                    warningsBag.Add($"{item.DisplayName}: ошибка загрузки ({ex.Message}).");
+                }
+                finally
+                {
+                    var done = Interlocked.Increment(ref completedCount);
+                    statusProgress?.Report($"Скачивание {done}/{toDownload.Count}: {item.DisplayName} ({ver.VersionNumber})...");
+                }
+            }).ConfigureAwait(false);
+
+        var stagedDownloads = stagedBag.ToList();
+        blocked.AddRange(blockedBag);
+        warnings.AddRange(warningsBag);
+
+        // Apply all downloaded files into instance folders + update SQLite
         for (var idx = 0; idx < stagedDownloads.Count; idx++)
         {
             ct.ThrowIfCancellationRequested();
@@ -1211,7 +1571,8 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             var wasDisabled = !string.IsNullOrWhiteSpace(item.InstalledFileName) &&
                               item.InstalledFileName.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase);
-            var newFileName = wasDisabled ? ver.FileName + ".disabled" : ver.FileName;
+            var safeVerFileName = SanitizeContentFileName(ver.FileName);
+            var newFileName = wasDisabled ? safeVerFileName + ".disabled" : safeVerFileName;
             var newDestPath = Path.Combine(targetDir, newFileName);
 
             _fileLink.LinkOrCopy(pooled.PoolPath, newDestPath);
@@ -1251,7 +1612,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 upgradedCount++;
         }
 
-        // 3. Collect ManualBlocked items for caller awareness
+        // Collect ManualBlocked items for caller awareness
         foreach (var item in plan.Items.Where(i => i.Action == InstanceUpgradeItemAction.ManualBlocked && i.TargetVersion is not null))
         {
             var ver = item.TargetVersion!;
@@ -1267,7 +1628,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 ver.Dependencies));
         }
 
-        // 4. Auto-disable incompatible mods (.jar -> .jar.disabled) so game launches without crash
+        // Auto-disable incompatible mods (.jar -> .jar.disabled) so game launches without crash
         if (autoDisableIncompatible)
         {
             foreach (var item in plan.Items.Where(i =>
@@ -1307,15 +1668,15 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
         }
 
-        // 5. Update instance version & loader metadata BEFORE running full Fabric compatibility alignment
+        // Update instance version & loader metadata BEFORE running full Fabric compatibility alignment
         instance.MinecraftVersion = plan.TargetMinecraftVersion;
         instance.LoaderType = plan.TargetLoaderType;
         instance.LoaderVersion = plan.TargetLoaderType == ModLoaderType.Vanilla ? null : plan.TargetLoaderVersion;
 
         await _instanceRepository.UpsertInstanceAsync(instance, ct).ConfigureAwait(false);
 
-        // 6. Full-instance Fabric JAR SemVer verification & two-way conflict alignment (checks ALL enabled mods: upgraded + kept + local!)
-        if (plan.TargetLoaderType == ModLoaderType.Fabric)
+        // Full-instance Fabric JAR SemVer verification & two-way conflict alignment (checks ALL enabled mods: upgraded + kept + local.)
+        if (plan.TargetLoaderType != ModLoaderType.Vanilla)
         {
             statusProgress?.Report("Полная проверка совместимости fabric.mod.json (Sodium / Iris / Sodium Extra и др.)...");
             var compatFix = await VerifyAndFixModCompatibilityCoreAsync(
@@ -1362,11 +1723,6 @@ public sealed class ContentCatalogService : IContentCatalogService
         public PooledAssetInfo? NewAsset { get; set; }
     }
 
-    /// <summary>
-    /// Full-instance Fabric mod compatibility verifier & two-way solver.
-    /// Reads fabric.mod.json (including provides, conflicts, breaks, and embedded META-INF/jars) for EVERY enabled mod,
-    /// checks minecraft/fabricloader/depends/breaks, and resolves conflicts from either side (e.g. aligning Sodium ↔ Iris ↔ Sodium Extra).
-    /// </summary>
     private async Task<ModCompatibilityFixResult> VerifyAndFixModCompatibilityCoreAsync(
         Instance instance,
         bool runRemoteIdentify,
@@ -1376,7 +1732,7 @@ public sealed class ContentCatalogService : IContentCatalogService
     {
         ArgumentNullException.ThrowIfNull(instance);
 
-        if (instance.LoaderType != ModLoaderType.Fabric)
+        if (instance.LoaderType == ModLoaderType.Vanilla)
             return new ModCompatibilityFixResult(0, 0, 0, false, [], []);
 
         if (runRemoteIdentify)
@@ -1412,7 +1768,7 @@ public sealed class ContentCatalogService : IContentCatalogService
             var fileName = Path.GetFileName(jarPath);
             var baseKey = NormalizeBaseFileName(fileName);
             dbByBase.TryGetValue(baseKey, out var db);
-            var constraints = ModUpgradeConflictResolver.TryReadFabricJarConstraints(jarPath);
+            var constraints = ModUpgradeConflictResolver.TryReadModJarConstraints(jarPath, instance.LoaderType);
             slots.Add(new LiveFabricModSlot
             {
                 FullPath = jarPath,
@@ -1449,7 +1805,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     excluded.Add(i);
                 list.Add(slots[i].Constraints);
             }
-            return ModUpgradeConflictResolver.ValidateFabricModSet(list, instance.MinecraftVersion, loaderVer, excluded);
+            return ModUpgradeConflictResolver.ValidateModSet(list, instance.MinecraftVersion, instance.LoaderType, loaderVer, excluded);
         }
 
         var initialViolations = GetCurrentViolations(effectiveLoaderVersion);
@@ -1472,7 +1828,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     slot.Platform,
                     slot.ProjectId,
                     instance.MinecraftVersion,
-                    ModLoaderType.Fabric,
+                    instance.LoaderType,
                     ModContentType.Mod,
                     ct).ConfigureAwait(false);
                 var ordered = ModUpgradeConflictResolver.OrderCandidatesForUpgrade(vers);
@@ -1499,10 +1855,12 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             try
             {
-                var headers = slot.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
+                var headers = slot.Platform == ModPlatform.CurseForge && IsCurseForgeDownloadHost(cand.DownloadUrl)
+                    ? _curseForge.GetDownloadHeaders()
+                    : null;
                 var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
-                    cand.DownloadUrl, cand.Sha512, cand.Sha1, cand.FileName, headers, null, ct).ConfigureAwait(false);
-                var parsed = ModUpgradeConflictResolver.TryReadFabricJarConstraints(pooled.PoolPath);
+                    cand.DownloadUrl, cand.Sha512, cand.Sha1, SanitizeContentFileName(cand.FileName), headers, null, ct).ConfigureAwait(false);
+                var parsed = ModUpgradeConflictResolver.TryReadModJarConstraints(pooled.PoolPath, instance.LoaderType);
                 if (parsed is null)
                     return null;
 
@@ -1555,7 +1913,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 if (!satisfiesImmediateNeed(info))
                     continue;
 
-                // Evaluate candidate against the ENTIRE mod set!
+                // Evaluate candidate against the ENTIRE mod set.
                 slot.Constraints = info;
                 var nextViolations = GetCurrentViolations(effectiveLoaderVersion);
                 var nextMcErrors = nextViolations.Count(v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.MinecraftVersionMismatch);
@@ -1583,7 +1941,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     bestAsset = asset;
                     bestConstraints = info;
                     if (score == 0)
-                        break; // Perfect 0-conflict match found!
+                        break;
                 }
             }
 
@@ -1611,11 +1969,11 @@ public sealed class ContentCatalogService : IContentCatalogService
             if (violations.Count == 0)
                 break;
 
-            // 1. Handle Fabric Loader version mismatch first (just switch loader to Latest stable by clearing pinned old version)
+            // Handle Fabric Loader version mismatch first (just switch loader to Latest stable by clearing pinned old version)
             var loaderErr = violations.FirstOrDefault(v => v.Kind == ModUpgradeConflictResolver.FabricViolationKind.LoaderVersionMismatch);
             if (loaderErr is not null && !string.IsNullOrWhiteSpace(effectiveLoaderVersion))
             {
-                changes.Add($"Fabric Loader обновлён с {effectiveLoaderVersion} на актуальную стабильную версию (требует {slots[loaderErr.SourceIndex].DisplayName}: {string.Join(" || ", loaderErr.Predicates)}).");
+                changes.Add($"{instance.LoaderType} обновлён с {effectiveLoaderVersion} на актуальную стабильную версию (требует {slots[loaderErr.SourceIndex].DisplayName}: {string.Join(" || ", loaderErr.Predicates)}).");
                 effectiveLoaderVersion = null;
                 instance.LoaderVersion = null;
                 loaderAdjusted = true;
@@ -1660,7 +2018,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 var dst = slots[v.TargetIndex];
                 statusProgress?.Report($"Разрешение конфликта {src.DisplayName} ↔ {dst.DisplayName}...");
 
-                // Step 1: Try upgrading/switching target (e.g. newer Iris that Sodium doesn't break)
+                // Try upgrading/switching target (e.g. newer Iris that Sodium doesn't break)
                 resolvedStep = await TrySwitchSlotToResolveAsync(
                     v.TargetIndex,
                     info => !ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(info.Version, v.Predicates),
@@ -1668,7 +2026,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     allowTemporaryDepMismatchWhenFixingBreaks: true,
                     $"совместимость с {src.DisplayName}").ConfigureAwait(false);
 
-                // Step 2: If target has no compatible version (e.g. Iris 1.11.4 is latest on MC 26.2), step source (Sodium 0.9.4 -> 0.9.2) to a build that does NOT break target!
+                // If target has no compatible version (e.g. Iris 1.11.4 is latest on MC 26.2), step source (Sodium 0.9.4 -> 0.9.2) to a build that does NOT break target.
                 if (!resolvedStep)
                 {
                     resolvedStep = await TrySwitchSlotToResolveAsync(
@@ -1680,7 +2038,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                         $"совместимость с {dst.DisplayName}").ConfigureAwait(false);
                 }
 
-                // Step 3: If structurally incompatible (e.g. Sodium 0.6+ vs Indium), disable the lower-priority mod
+                // If structurally incompatible (e.g. Sodium 0.6+ vs Indium), disable the lower-priority mod
                 if (!resolvedStep && autoDisableUnresolvable)
                 {
                     var srcPrio = ModUpgradeConflictResolver.GetModKeepPriority(src.Constraints?.ModId);
@@ -1698,7 +2056,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 var dst = slots[v.TargetIndex];
                 statusProgress?.Report($"Выравнивание версий {src.DisplayName} ↔ {dst.DisplayName}...");
 
-                // Step 1: Try adjusting Target (e.g. Sodium 0.9.3 -> 0.9.4 on MC 26.3, which satisfies both Iris >=0.9.3- and Sodium Extra =0.9.4!)
+                // Try adjusting Target (e.g. Sodium 0.9.3 -> 0.9.4 on MC 26.3, which satisfies both Iris >=0.9.3- and Sodium Extra =0.9.4.)
                 resolvedStep = await TrySwitchSlotToResolveAsync(
                     v.TargetIndex,
                     info => ModUpgradeConflictResolver.SatisfiesFabricVersionPredicate(info.Version, v.Predicates),
@@ -1706,7 +2064,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                     allowTemporaryDepMismatchWhenFixingBreaks: false,
                     $"требуется для {src.DisplayName}").ConfigureAwait(false);
 
-                // Step 2: If Target cannot move without breaking another mod (e.g. Sodium pinned to 0.9.2 for Iris on MC 26.2), adjust Source (Sodium Extra 0.9.6 -> 0.9.5)!
+                // If Target cannot move without breaking another mod (e.g. Sodium pinned to 0.9.2 for Iris on MC 26.2), adjust Source (Sodium Extra 0.9.6 -> 0.9.5).
                 if (!resolvedStep)
                 {
                     resolvedStep = await TrySwitchSlotToResolveAsync(
@@ -1718,7 +2076,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                         $"совместимость с {dst.DisplayName} {v.ActualVersion}").ConfigureAwait(false);
                 }
 
-                // Step 3: If neither side has a compatible build, disable the dependent add-on
+                // If neither side has a compatible build, disable the dependent add-on
                 if (!resolvedStep && autoDisableUnresolvable)
                 {
                     src.IsDisabled = true;
@@ -1773,7 +2131,8 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             if (slot.Modified && slot.NewVersion is { } newVer && slot.NewAsset is { } newAsset)
             {
-                var newDestPath = Path.Combine(modsDir, newVer.FileName);
+                var safeNewFileName = SanitizeContentFileName(newVer.FileName);
+                var newDestPath = Path.Combine(modsDir, safeNewFileName);
                 _fileLink.LinkOrCopy(newAsset.PoolPath, newDestPath);
 
                 if (!string.Equals(Path.GetFullPath(slot.FullPath), Path.GetFullPath(newDestPath), StringComparison.OrdinalIgnoreCase) &&
@@ -1786,7 +2145,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                 await _modRepository.UpsertAsync(new ModItem
                 {
                     InstanceId = instance.Id,
-                    FileName = newVer.FileName,
+                    FileName = safeNewFileName,
                     IsEnabled = true,
                     DisplayName = slot.DisplayName,
                     VersionNumber = newVer.VersionNumber,
@@ -1832,33 +2191,34 @@ public sealed class ContentCatalogService : IContentCatalogService
         return new ModCompatibilityFixResult(issuesFound, fixedCount, disabledCount, loaderAdjusted, changes, remainingWarnings);
     }
 
-    public Task<string?> GetCachedContentIconPathAsync(string? iconUrl, string cacheKey, CancellationToken ct = default)
+    public async Task<string?> GetCachedContentIconPathAsync(string? iconUrl, string cacheKey, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(iconUrl))
-            return Task.FromResult<string?>(null);
+            return null;
 
         Directory.CreateDirectory(_pathService.ContentIconsCacheDirectory);
         var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{cacheKey}|{iconUrl}"))).ToLowerInvariant()[..20];
         var cachedPath = Path.Combine(_pathService.ContentIconsCacheDirectory, $"{hash}.png");
 
         if (File.Exists(cachedPath) && new FileInfo(cachedPath).Length > 0)
-            return Task.FromResult<string?>(cachedPath);
+            return cachedPath;
 
-        return _iconDownloadTasks.GetOrAdd(cachedPath, _ => DownloadIconInternalAsync(iconUrl, cachedPath, ct));
+        var sharedTask = _iconDownloadTasks.GetOrAdd(cachedPath, _ => DownloadIconInternalAsync(iconUrl, cachedPath));
+        return await sharedTask.WaitAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<string?> DownloadIconInternalAsync(string iconUrl, string cachedPath, CancellationToken ct)
+    private async Task<string?> DownloadIconInternalAsync(string iconUrl, string cachedPath)
     {
+        var tmp = cachedPath + $".{Guid.NewGuid():N}.tmp";
         try
         {
             using var client = _httpFactory.CreateClient("Wyden-ContentIcons");
             client.Timeout = TimeSpan.FromSeconds(12);
-            var bytes = await client.GetByteArrayAsync(iconUrl, ct).ConfigureAwait(false);
+            var bytes = await client.GetByteArrayAsync(iconUrl).ConfigureAwait(false);
             if (bytes.Length == 0)
                 return null;
 
-            var tmp = cachedPath + $".{Guid.NewGuid():N}.tmp";
-            await File.WriteAllBytesAsync(tmp, bytes, ct).ConfigureAwait(false);
+            await File.WriteAllBytesAsync(tmp, bytes).ConfigureAwait(false);
             File.Move(tmp, cachedPath, overwrite: true);
             return cachedPath;
         }
@@ -1868,6 +2228,10 @@ public sealed class ContentCatalogService : IContentCatalogService
         }
         finally
         {
+            if (File.Exists(tmp))
+            {
+                try { File.Delete(tmp); } catch { /* ignore */ }
+            }
             _iconDownloadTasks.TryRemove(cachedPath, out _);
         }
     }
@@ -1904,7 +2268,7 @@ public sealed class ContentCatalogService : IContentCatalogService
                         depProjId = exact.ProjectId;
 
                     if (exact.GameVersions.Contains(targetInstance.MinecraftVersion, StringComparer.OrdinalIgnoreCase) &&
-                        (targetInstance.LoaderType == ModLoaderType.Vanilla || exact.Loaders.Count == 0 || exact.Loaders.Contains(targetInstance.LoaderType)))
+                        IsFileLoaderCompatible(targetInstance.LoaderType, exact.Loaders))
                     {
                         pinnedVersion = exact;
                     }
@@ -1939,17 +2303,25 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             if (!depProject.AllowDistribution || !depVersion.AllowDistribution || string.IsNullOrWhiteSpace(depVersion.DownloadUrl))
             {
-                blocked.Add(new BlockedCurseForgeDownload(
-                    depProject.ProjectId,
-                    depProject.Title,
-                    depVersion.FileName,
-                    depVersion.ManualDownloadPageUrl ?? depProject.ProjectUrl ?? $"https://www.curseforge.com/projects/{depProject.ProjectId}",
-                    ModContentType.Mod,
-                    depProject.IconUrl,
-                    depVersion.VersionId,
-                    depVersion.VersionNumber,
-                    depVersion.Dependencies));
-                continue;
+                var mirror = await TryResolveModrinthMirrorBySha1Async(depVersion, statusProgress, ct).ConfigureAwait(false);
+                if (mirror is not null)
+                {
+                    depVersion = mirror;
+                }
+                else
+                {
+                    blocked.Add(new BlockedCurseForgeDownload(
+                        depProject.ProjectId,
+                        depProject.Title,
+                        depVersion.FileName,
+                        depVersion.ManualDownloadPageUrl ?? depProject.ProjectUrl ?? $"https://www.curseforge.com/projects/{depProject.ProjectId}",
+                        ModContentType.Mod,
+                        depProject.IconUrl,
+                        depVersion.VersionId,
+                        depVersion.VersionNumber,
+                        depVersion.Dependencies));
+                    continue;
+                }
             }
 
             statusProgress?.Report($"Установка зависимости «{depProject.Title}»...");
@@ -1959,17 +2331,25 @@ public sealed class ContentCatalogService : IContentCatalogService
             }
             catch (HttpRequestException ex) when (platform == ModPlatform.CurseForge && ex.StatusCode == HttpStatusCode.Forbidden)
             {
-                blocked.Add(new BlockedCurseForgeDownload(
-                    depProject.ProjectId,
-                    depProject.Title,
-                    depVersion.FileName,
-                    depVersion.ManualDownloadPageUrl ?? depProject.ProjectUrl ?? $"https://www.curseforge.com/projects/{depProject.ProjectId}",
-                    ModContentType.Mod,
-                    depProject.IconUrl,
-                    depVersion.VersionId,
-                    depVersion.VersionNumber,
-                    depVersion.Dependencies));
-                continue;
+                var mirror = await TryResolveModrinthMirrorBySha1Async(depVersion, statusProgress, ct).ConfigureAwait(false);
+                if (mirror is not null)
+                {
+                    await DownloadAndLinkContentFileAsync(targetInstance, depProject, mirror, null, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    blocked.Add(new BlockedCurseForgeDownload(
+                        depProject.ProjectId,
+                        depProject.Title,
+                        depVersion.FileName,
+                        depVersion.ManualDownloadPageUrl ?? depProject.ProjectUrl ?? $"https://www.curseforge.com/projects/{depProject.ProjectId}",
+                        ModContentType.Mod,
+                        depProject.IconUrl,
+                        depVersion.VersionId,
+                        depVersion.VersionNumber,
+                        depVersion.Dependencies));
+                    continue;
+                }
             }
             installedProjectIds.Add(key);
             installedDepNames.Add(depProject.Title);
@@ -1987,6 +2367,45 @@ public sealed class ContentCatalogService : IContentCatalogService
         }
     }
 
+    private async Task<ModVersionFile?> TryResolveModrinthMirrorBySha1Async(
+        ModVersionFile version,
+        IProgress<string>? statusProgress,
+        CancellationToken ct)
+    {
+        if (version.Platform != ModPlatform.CurseForge || string.IsNullOrWhiteSpace(version.Sha1))
+            return null;
+
+        statusProgress?.Report($"Поиск зеркала «{version.FileName}» на Modrinth...");
+        var mirror = await _modrinth.LookupVersionBySha1Async(version.Sha1, ct).ConfigureAwait(false);
+        if (mirror is null || string.IsNullOrWhiteSpace(mirror.DownloadUrl))
+            return null;
+
+        return version with
+        {
+            DownloadUrl = mirror.DownloadUrl,
+            Sha512 = mirror.Sha512 ?? version.Sha512,
+            AllowDistribution = true
+        };
+    }
+
+    private static bool IsCurseForgeDownloadHost(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        return uri.Host.EndsWith("curseforge.com", StringComparison.OrdinalIgnoreCase) ||
+               uri.Host.EndsWith("forgecdn.net", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string SanitizeContentFileName(string? fileName)
+    {
+        var normalized = (fileName ?? string.Empty).Replace('\\', '/');
+        var name = Path.GetFileName(normalized).Trim();
+        if (string.IsNullOrWhiteSpace(name) || name is "." or "..")
+            throw new InvalidDataException($"Недопустимое имя файла контента: '{fileName}'.");
+        return name;
+    }
+
     private async Task DownloadAndLinkContentFileAsync(
         Instance targetInstance,
         ModSearchHit project,
@@ -1994,25 +2413,28 @@ public sealed class ContentCatalogService : IContentCatalogService
         string? targetSubDirectory,
         CancellationToken ct)
     {
-        var headers = project.Platform == ModPlatform.CurseForge ? _curseForge.GetDownloadHeaders() : null;
+        var safeFileName = SanitizeContentFileName(version.FileName);
+        var headers = project.Platform == ModPlatform.CurseForge && IsCurseForgeDownloadHost(version.DownloadUrl)
+            ? _curseForge.GetDownloadHeaders()
+            : null;
         var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
             version.DownloadUrl!,
             version.Sha512,
             version.Sha1,
-            version.FileName,
+            safeFileName,
             headers,
             null,
             ct).ConfigureAwait(false);
 
         var targetDir = GetContentSubDirectory(targetInstance, project.ContentType, targetSubDirectory);
         Directory.CreateDirectory(targetDir);
-        var destPath = Path.Combine(targetDir, version.FileName);
+        var destPath = Path.Combine(targetDir, safeFileName);
         _fileLink.LinkOrCopy(pooled.PoolPath, destPath);
 
         await _modRepository.UpsertAsync(new ModItem
         {
             InstanceId = targetInstance.Id,
-            FileName = version.FileName,
+            FileName = safeFileName,
             IsEnabled = true,
             DisplayName = project.Title,
             VersionNumber = version.VersionNumber,
@@ -2060,7 +2482,12 @@ public sealed class ContentCatalogService : IContentCatalogService
             if (depsEl.TryGetProperty("minecraft", out var mv) && !string.IsNullOrWhiteSpace(mv.GetString()))
                 mcVersion = mv.GetString()!;
 
-            if (depsEl.TryGetProperty("fabric-loader", out var fl) && !string.IsNullOrWhiteSpace(fl.GetString()))
+            if (depsEl.TryGetProperty("quilt-loader", out var ql) && !string.IsNullOrWhiteSpace(ql.GetString()))
+            {
+                loaderType = ModLoaderType.Quilt;
+                loaderVersion = ql.GetString();
+            }
+            else if (depsEl.TryGetProperty("fabric-loader", out var fl) && !string.IsNullOrWhiteSpace(fl.GetString()))
             {
                 loaderType = ModLoaderType.Fabric;
                 loaderVersion = fl.GetString();
@@ -2101,7 +2528,7 @@ public sealed class ContentCatalogService : IContentCatalogService
 
         await _instanceRepository.UpsertInstanceAsync(instance, ct).ConfigureAwait(false);
 
-        // Parse & download all client files via shared pool + hardlinks (respecting Zip Slip!)
+        // Parse & download all client files via shared pool + hardlinks (respecting Zip Slip.)
         var packFiles = new List<(string RelPath, string Url, string? Sha512, string? Sha1)>();
         if (root.TryGetProperty("files", out var filesEl) && filesEl.ValueKind == JsonValueKind.Array)
         {
@@ -2163,6 +2590,12 @@ public sealed class ContentCatalogService : IContentCatalogService
         return new ModpackInstallResult(instance, completed, []);
     }
 
+    private static bool IsFileLoaderCompatible(ModLoaderType targetLoader, IReadOnlyList<ModLoaderType> fileLoaders) =>
+        targetLoader == ModLoaderType.Vanilla ||
+        fileLoaders.Count == 0 ||
+        fileLoaders.Contains(targetLoader) ||
+        (targetLoader == ModLoaderType.Quilt && fileLoaders.Contains(ModLoaderType.Fabric));
+
     private async Task<ModpackInstallResult> InstallCurseForgePackFromFileAsync(
         string zipPath,
         ModSearchHit packProject,
@@ -2196,8 +2629,23 @@ public sealed class ContentCatalogService : IContentCatalogService
 
             if (mcEl.TryGetProperty("modLoaders", out var mlArr) && mlArr.ValueKind == JsonValueKind.Array && mlArr.GetArrayLength() > 0)
             {
-                var primaryLoaderId = mlArr[0].TryGetProperty("id", out var lid) ? lid.GetString() ?? string.Empty : string.Empty;
-                if (primaryLoaderId.StartsWith("fabric-", StringComparison.OrdinalIgnoreCase))
+                var primaryEl = mlArr[0];
+                foreach (var ml in mlArr.EnumerateArray())
+                {
+                    if (ml.TryGetProperty("primary", out var prim) && prim.ValueKind == JsonValueKind.True)
+                    {
+                        primaryEl = ml;
+                        break;
+                    }
+                }
+
+                var primaryLoaderId = primaryEl.TryGetProperty("id", out var lid) ? lid.GetString() ?? string.Empty : string.Empty;
+                if (primaryLoaderId.StartsWith("quilt-", StringComparison.OrdinalIgnoreCase))
+                {
+                    loaderType = ModLoaderType.Quilt;
+                    loaderVersion = primaryLoaderId["quilt-".Length..];
+                }
+                else if (primaryLoaderId.StartsWith("fabric-", StringComparison.OrdinalIgnoreCase))
                 {
                     loaderType = ModLoaderType.Fabric;
                     loaderVersion = primaryLoaderId["fabric-".Length..];
@@ -2265,47 +2713,77 @@ public sealed class ContentCatalogService : IContentCatalogService
 
                 if (!fileInfo.AllowDistribution || string.IsNullOrWhiteSpace(fileInfo.DownloadUrl))
                 {
-                    blocked.Add(new BlockedCurseForgeDownload(
-                        pair.ProjectId.ToString(),
-                        fileInfo.DisplayName,
-                        fileInfo.FileName,
-                        fileInfo.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{pair.ProjectId}/files/{pair.FileId}",
-                        ModContentType.Mod,
-                        null,
-                        fileInfo.VersionId,
-                        fileInfo.VersionNumber,
-                        fileInfo.Dependencies));
-                    return;
+                    var mirror = await TryResolveModrinthMirrorBySha1Async(fileInfo, statusProgress, token).ConfigureAwait(false);
+                    if (mirror is not null)
+                    {
+                        fileInfo = mirror;
+                    }
+                    else
+                    {
+                        blocked.Add(new BlockedCurseForgeDownload(
+                            pair.ProjectId.ToString(),
+                            fileInfo.DisplayName,
+                            fileInfo.FileName,
+                            fileInfo.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{pair.ProjectId}/files/{pair.FileId}",
+                            ModContentType.Mod,
+                            null,
+                            fileInfo.VersionId,
+                            fileInfo.VersionNumber,
+                            fileInfo.Dependencies));
+                        return;
+                    }
                 }
 
                 try
                 {
+                    var safeName = SanitizeContentFileName(fileInfo.FileName);
+                    var reqHeaders = IsCurseForgeDownloadHost(fileInfo.DownloadUrl) ? headers : null;
                     var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
-                        fileInfo.DownloadUrl,
+                        fileInfo.DownloadUrl!,
                         fileInfo.Sha512,
                         fileInfo.Sha1,
-                        fileInfo.FileName,
-                        headers,
+                        safeName,
+                        reqHeaders,
                         null,
                         token).ConfigureAwait(false);
 
-                    var dest = Path.Combine(gameDir, "mods", fileInfo.FileName);
+                    var dest = Path.Combine(gameDir, "mods", safeName);
                     _fileLink.LinkOrCopy(pooled.PoolPath, dest);
                     var done = Interlocked.Increment(ref completed);
                     statusProgress?.Report($"Модпак «{packName}»: моды {done}/{filePairs.Count}...");
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Forbidden)
                 {
-                    blocked.Add(new BlockedCurseForgeDownload(
-                        pair.ProjectId.ToString(),
-                        fileInfo.DisplayName,
-                        fileInfo.FileName,
-                        fileInfo.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{pair.ProjectId}/files/{pair.FileId}",
-                        ModContentType.Mod,
-                        null,
-                        fileInfo.VersionId,
-                        fileInfo.VersionNumber,
-                        fileInfo.Dependencies));
+                    var mirror = await TryResolveModrinthMirrorBySha1Async(fileInfo, statusProgress, token).ConfigureAwait(false);
+                    if (mirror is not null)
+                    {
+                        var safeMirrorName = SanitizeContentFileName(mirror.FileName);
+                        var pooled = await _assetPool.EnsureDownloadedToPoolAsync(
+                            mirror.DownloadUrl!,
+                            mirror.Sha512,
+                            mirror.Sha1,
+                            safeMirrorName,
+                            null,
+                            null,
+                            token).ConfigureAwait(false);
+                        var dest = Path.Combine(gameDir, "mods", safeMirrorName);
+                        _fileLink.LinkOrCopy(pooled.PoolPath, dest);
+                        var done = Interlocked.Increment(ref completed);
+                        statusProgress?.Report($"Модпак «{packName}»: моды {done}/{filePairs.Count}...");
+                    }
+                    else
+                    {
+                        blocked.Add(new BlockedCurseForgeDownload(
+                            pair.ProjectId.ToString(),
+                            fileInfo.DisplayName,
+                            fileInfo.FileName,
+                            fileInfo.ManualDownloadPageUrl ?? $"https://www.curseforge.com/projects/{pair.ProjectId}/files/{pair.FileId}",
+                            ModContentType.Mod,
+                            null,
+                            fileInfo.VersionId,
+                            fileInfo.VersionNumber,
+                            fileInfo.Dependencies));
+                    }
                 }
             }).ConfigureAwait(false);
 
@@ -2336,9 +2814,19 @@ public sealed class ContentCatalogService : IContentCatalogService
 
     private static async Task<ModSearchResult> SafeSearchAsync(IModPlatformClient client, ModSearchQuery query, CancellationToken ct)
     {
+        using var providerCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        providerCts.CancelAfter(TimeSpan.FromSeconds(10));
         try
         {
-            return await client.SearchAsync(query, ct).ConfigureAwait(false);
+            return await client.SearchAsync(query, providerCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            return new ModSearchResult([], 0, $"{client.Platform}: превышено время ожидания ответа");
         }
         catch (Exception ex)
         {

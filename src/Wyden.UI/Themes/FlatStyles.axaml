@@ -1,7 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ctrl="using:Wyden.UI.Controls">
-    <!-- Фирменный векторный логотип Wyden с динамическим подхватом темы и акцента -->
     <Style Selector="ctrl|WydenLogoMark">
         <Setter Property="PrimaryBrush" Value="{DynamicResource TextPrimary}" />
         <Setter Property="AccentBrush" Value="{DynamicResource AccentPrimary}" />
@@ -21,7 +20,6 @@
     <Style Selector="ctrl|ArcticFoxCompanionControl">
         <Setter Property="AccentBrush" Value="{DynamicResource AccentPrimary}" />
     </Style>
-    <!-- Укрупнённая десктопная типографика -->
     <Style Selector="Window">
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}" />
         <Setter Property="FontSize" Value="15" />
@@ -61,7 +59,6 @@
         <Setter Property="FontSize" Value="13.5" />
     </Style>
 
-    <!-- Плоский крупный TextBox (46px, 8px radius, 1px граница) -->
     <Style Selector="TextBox">
         <Setter Property="MinHeight" Value="46" />
         <Setter Property="Padding" Value="14,10" />
@@ -97,7 +94,6 @@
         <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}" />
     </Style>
 
-    <!-- Плоский крупный ComboBox (46px, 8px radius, 1px граница) -->
     <Style Selector="ComboBox">
         <Setter Property="MinHeight" Value="46" />
         <Setter Property="Padding" Value="14,10" />
@@ -149,19 +145,16 @@
         <Setter Property="Foreground" Value="{DynamicResource AccentForeground}" />
     </Style>
 
-    <!-- Плоский CheckBox -->
     <Style Selector="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
         <Setter Property="FontSize" Value="15" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
 
-    <!-- Плоский Slider -->
     <Style Selector="Slider">
         <Setter Property="Foreground" Value="{DynamicResource AccentPrimary}" />
     </Style>
 
-    <!-- Карточки и теги с плавными переходами -->
     <Style Selector="Border.surface-card">
         <Setter Property="Background" Value="{DynamicResource BgSurface}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}" />
@@ -178,8 +171,8 @@
         <Setter Property="CornerRadius" Value="12" />
         <Setter Property="Transitions">
             <Transitions>
-                <DoubleTransition Property="Opacity" Duration="0:0:0.16" Easing="CubicEaseOut" />
-                <BrushTransition Property="BorderBrush" Duration="0:0:0.16" />
+                <DoubleTransition Property="Opacity" Duration="0:0:0.10" Easing="CubicEaseOut" />
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.10" />
             </Transitions>
         </Setter>
     </Style>
@@ -197,8 +190,8 @@
         <Setter Property="Padding" Value="20" />
         <Setter Property="Transitions">
             <Transitions>
-                <BrushTransition Property="Background" Duration="0:0:0.14" />
-                <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+                <BrushTransition Property="Background" Duration="0:0:0.09" />
+                <BrushTransition Property="BorderBrush" Duration="0:0:0.09" />
             </Transitions>
         </Setter>
     </Style>
@@ -233,7 +226,6 @@
         <Setter Property="Padding" Value="10,4" />
     </Style>
 
-    <!-- Плавный карандашик при наведении на кликабельную иконку сборки -->
     <Style Selector="Border.icon-hover-overlay">
         <Setter Property="Opacity" Value="0" />
         <Setter Property="Transitions">
@@ -244,5 +236,180 @@
     </Style>
     <Style Selector="Button.icon-picker-btn:pointerover Border.icon-hover-overlay">
         <Setter Property="Opacity" Value="0.80" />
+    </Style>
+
+    <Style Selector="Border.fm-row">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}" />
+        <Setter Property="BorderThickness" Value="0,0,0,1" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="MinHeight" Value="40" />
+    </Style>
+
+    <Style Selector="Border.fm-row:pointerover">
+        <Setter Property="Background" Value="{DynamicResource BgHover}" />
+    </Style>
+
+    <Style Selector="Border.fm-row.selected">
+        <Setter Property="Background" Value="{DynamicResource BgCard}" />
+    </Style>
+
+    <Style Selector="Border.fm-row.selected:pointerover">
+        <Setter Property="Background" Value="{DynamicResource BgHover}" />
+    </Style>
+
+    <Style Selector="Button.fm-link">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+    </Style>
+
+    <Style Selector="Button.fm-link:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource AccentPrimary}" />
+    </Style>
+
+    <Style Selector="Button.fm-link:pointerover /template/ Border#PART_Border">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+    </Style>
+
+    <Style Selector="Button.fm-link:pressed /template/ Border#PART_Border">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+    </Style>
+
+    <Style Selector="MenuFlyoutPresenter">
+        <Setter Property="Background" Value="{DynamicResource BgSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="MinWidth" Value="190" />
+    </Style>
+
+    <Style Selector="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource BgSurface}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderDefault}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="4" />
+        <Setter Property="MinWidth" Value="190" />
+    </Style>
+
+    <Style Selector="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="CornerRadius" Value="6" />
+    </Style>
+
+    <Style Selector="MenuItem.danger">
+        <Setter Property="Foreground" Value="{DynamicResource StatusDanger}" />
+    </Style>
+
+    <Style Selector="MenuFlyoutPresenter Separator, ContextMenu Separator">
+        <Setter Property="Background" Value="{DynamicResource BorderDefault}" />
+        <Setter Property="Margin" Value="6,4" />
+        <Setter Property="Height" Value="1" />
+    </Style>
+
+    <Style Selector="TextBox.code-editor">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="Transparent" />
+        <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource AccentPrimary}" />
+        <Setter Property="SelectionForegroundBrush" Value="{DynamicResource AccentForeground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="14,12" />
+    </Style>
+
+    <Style Selector="TextBox.code-editor:pointerover /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+    </Style>
+
+    <Style Selector="TextBox.code-editor:focus /template/ Border#PART_BorderElement">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+
+    <Style Selector="Button.tab-underline">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderTransparentDark}" />
+        <Setter Property="BorderThickness" Value="0,0,0,2" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="MinHeight" Value="36" />
+        <Setter Property="Padding" Value="2,0,2,6" />
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+
+    <Style Selector="Button.tab-underline:pointerover">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+    </Style>
+
+    <Style Selector="Button.tab-underline:pointerover /template/ Border#PART_Border">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderHover}" />
+    </Style>
+
+    <Style Selector="Button.tab-underline:pressed /template/ Border#PART_Border">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+    </Style>
+
+    <Style Selector="Button.tab-underline.selected">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+    </Style>
+
+    <Style Selector="Button.tab-underline.selected:pointerover /template/ Border#PART_Border">
+        <Setter Property="Background" Value="{DynamicResource BgTransparentDark}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AccentPrimary}" />
+    </Style>
+
+    <Style Selector="Window.no-anim Button">
+        <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Window.no-anim Button /template/ Border#PART_Border">
+        <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Window.no-anim Border.item-card">
+        <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Window.no-anim Border.hud-card">
+        <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Window.no-anim Border.icon-hover-overlay">
+        <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+
+    <Style Selector="ListBox.flat-virtual">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.flat-virtual ListBoxItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.flat-virtual ListBoxItem:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.flat-virtual ListBoxItem:selected /template/ ContentPresenter">
+        <Setter Property="Background" Value="Transparent" />
     </Style>
 </Styles>

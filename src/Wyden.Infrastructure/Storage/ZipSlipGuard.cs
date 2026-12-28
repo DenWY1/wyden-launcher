@@ -1,8 +1,5 @@
 namespace Wyden.Infrastructure.Storage;
 
-/// <summary>
-/// Защита от Path Traversal (Zip Slip) при распаковке .mrpack / .zip модпаков и архивов.
-/// </summary>
 public static class ZipSlipGuard
 {
     public static string GetSafeExtractPath(string rootDirectory, string relativeEntryPath)

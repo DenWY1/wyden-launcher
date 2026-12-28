@@ -1,9 +1,5 @@
 namespace Wyden.UI.Services;
 
-/// <summary>
-/// Ensures only one Wyden Launcher instance runs per Windows user session.
-/// Launching a second copy signals the existing window to restore/activate and exits immediately.
-/// </summary>
 public sealed class SingleInstanceGuard : IDisposable
 {
     private const string MutexName = @"Local\WydenLauncher_SingleInstance_v1";

@@ -4,9 +4,6 @@ using Avalonia.Media;
 
 namespace Wyden.UI.Controls;
 
-/// <summary>
-/// Иконка сборки с аккуратным нативным значком загрузчика (Vanilla / Fabric / Forge / NeoForge) в левом нижнем углу.
-/// </summary>
 public partial class InstanceIcon : UserControl
 {
     public static readonly StyledProperty<IImage?> IconSourceProperty =

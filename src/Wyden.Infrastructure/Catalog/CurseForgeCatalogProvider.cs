@@ -8,17 +8,10 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Catalog;
 
-/// <summary>
-/// Клиент CurseForge Core API v1:
-/// - Читает x-api-key из зашифрованных DPAPI настроек пользователя или CURSEFORGE_API_KEY (Process/User/Machine).
-/// - Явно передаёт Accept: application/json, User-Agent: WyDenLauncher/0.1.0 и x-api-key через единый конвейер SendApiAsync.
-/// - Поддерживает поиск, версии, MurmurHash2 fingerprinting (POST /v1/fingerprints/432) и безопасную диагностику 403.
-/// - Корректно распознаёт allowModDistribution == false / downloadUrl == null для ручного fallback-импорта.
-/// </summary>
 public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
 {
     public const string ApiBase = "https://api.curseforge.com/v1";
-    public const string UserAgentValue = "WyDenLauncher/0.1.2";
+    public const string UserAgentValue = "WyDenLauncher/0.2.0";
     private const int MinecraftGameId = 432;
     private static readonly Lock LogFileLock = new();
 
@@ -116,6 +109,37 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
     {
         var outcome = await SearchSinglePageCoreAsync(apiKey, query, sortField, bypassCache: false, ct).ConfigureAwait(false);
         outcome.FailedResponse?.Dispose();
+
+        // Quilt runs Fabric mods too; if Quilt-tagged results do not fill the page, backfill with Fabric hits.
+        if (query.ContentType == ModContentType.Mod &&
+            query.LoaderType == ModLoaderType.Quilt &&
+            string.IsNullOrWhiteSpace(outcome.Result.WarningMessage) &&
+            outcome.Result.Hits.Count < query.Limit)
+        {
+            var fabricOutcome = await SearchSinglePageCoreAsync(
+                apiKey,
+                query with { LoaderType = ModLoaderType.Fabric },
+                sortField,
+                bypassCache: false,
+                ct).ConfigureAwait(false);
+            fabricOutcome.FailedResponse?.Dispose();
+
+            if (fabricOutcome.Result.Hits.Count > 0)
+            {
+                var seen = new HashSet<string>(outcome.Result.Hits.Select(h => h.ProjectId), StringComparer.OrdinalIgnoreCase);
+                var merged = new List<ModSearchHit>(outcome.Result.Hits);
+                foreach (var hit in fabricOutcome.Result.Hits)
+                {
+                    if (merged.Count >= query.Limit)
+                        break;
+                    if (seen.Add(hit.ProjectId))
+                        merged.Add(hit);
+                }
+
+                return new ModSearchResult(merged, Math.Max(outcome.Result.TotalHits, fabricOutcome.Result.TotalHits));
+            }
+        }
+
         return outcome.Result;
     }
 
@@ -195,7 +219,21 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
 
         var okResult = new ModSearchResult(hits, total);
         if (!bypassCache)
+        {
+            if (_searchCache.Count >= 120)
+            {
+                var now = DateTimeOffset.UtcNow;
+                foreach (var kv in _searchCache)
+                {
+                    if (kv.Value.ExpiresAt <= now)
+                        _searchCache.TryRemove(kv.Key, out _);
+                }
+                if (_searchCache.Count >= 120)
+                    _searchCache.Clear();
+            }
+
             _searchCache[cacheKey] = (DateTimeOffset.UtcNow.AddSeconds(60), okResult);
+        }
 
         return new SearchHttpOutcome(okResult, statusCode, null, null);
     }
@@ -263,12 +301,42 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         string? minecraftVersion,
         ModLoaderType? loaderType,
         ModContentType contentType = ModContentType.Mod,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IReadOnlyList<string>? pluginLoaders = null)
     {
         var apiKey = ResolveApiKey();
         if (string.IsNullOrWhiteSpace(apiKey) || !int.TryParse(projectId, out var modId))
             return [];
 
+        if (contentType is ModContentType.Mod or ModContentType.Modpack && loaderType == ModLoaderType.Quilt)
+        {
+            var quiltTask = FetchVersionsForLoaderAsync(apiKey, modId, projectId, minecraftVersion, ModLoaderType.Quilt, contentType, ct);
+            var fabricTask = FetchVersionsForLoaderAsync(apiKey, modId, projectId, minecraftVersion, ModLoaderType.Fabric, contentType, ct);
+            await Task.WhenAll(quiltTask, fabricTask).ConfigureAwait(false);
+
+            var merged = new List<ModVersionFile>();
+            var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var v in (await quiltTask.ConfigureAwait(false)).Concat(await fabricTask.ConfigureAwait(false)))
+            {
+                if (seenIds.Add(v.VersionId))
+                    merged.Add(v);
+            }
+
+            return merged.OrderByDescending(v => v.PublishedAt).ToList();
+        }
+
+        return await FetchVersionsForLoaderAsync(apiKey, modId, projectId, minecraftVersion, loaderType, contentType, ct).ConfigureAwait(false);
+    }
+
+    private async Task<List<ModVersionFile>> FetchVersionsForLoaderAsync(
+        string apiKey,
+        int modId,
+        string projectId,
+        string? minecraftVersion,
+        ModLoaderType? loaderType,
+        ModContentType contentType,
+        CancellationToken ct)
+    {
         var sb = new StringBuilder($"{ApiBase}/mods/{modId}/files?pageSize=30");
         if (!string.IsNullOrWhiteSpace(minecraftVersion))
             sb.Append("&gameVersion=").Append(Uri.EscapeDataString(minecraftVersion));
@@ -382,10 +450,6 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         return result;
     }
 
-    /// <summary>
-    /// Проверяет API-ключ через те же самые методы клиента (SendApiAsync + SearchSinglePageCoreAsync),
-    /// которые использует реальный каталог, без отдельной ручной сборки HTTP-запросов.
-    /// </summary>
     public async Task<CurseForgeKeyDiagnosticResult> VerifyKeyAsync(string? rawKey, CancellationToken ct = default)
     {
         var usingBuiltIn = string.IsNullOrWhiteSpace(rawKey);
@@ -402,7 +466,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         var dollars = normalized.Count(c => c == '$');
         var diagLogPath = Path.Combine(_pathService.LogsDirectory, "curseforge-http.log");
 
-        // 1. Check /v1/games/432 through the shared SendApiAsync pipeline
+        // Check /v1/games/432 through the shared SendApiAsync pipeline
         int gamesCode;
         bool gamesOk;
         string? gamesBody;
@@ -419,7 +483,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
             }
         }
 
-        // 2. Check /v1/mods/search through the exact same SearchSinglePageCoreAsync method used by the live catalog
+        // Check /v1/mods/search through the exact same SearchSinglePageCoreAsync method used by the live catalog
         var probeQuery = new ModSearchQuery(
             Query: string.Empty,
             ContentType: ModContentType.Mod,
@@ -444,7 +508,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         if (searchOk && gamesOk)
         {
             _searchCache.Clear();
-            var scopeLabel = usingBuiltIn ? "Встроенный ключ WyDen" : "Ключ действителен";
+            var scopeLabel = usingBuiltIn ? "Встроенный ключ Wyden" : "Ключ действителен";
             var savedSuffix = usingBuiltIn ? string.Empty : " и сохранён";
             return new CurseForgeKeyDiagnosticResult(
                 true,
@@ -456,7 +520,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
                 dollars,
                 searchOutcome.Result.TotalHits,
                 null,
-                $"{scopeLabel}: /v1/games/432 и /v1/mods/search — HTTP 200 OK ({searchOutcome.Result.TotalHits:N0} модов){savedSuffix}.",
+                $"{scopeLabel}: /v1/games/432 и /v1/mods/search: HTTP 200 OK ({searchOutcome.Result.TotalHits:N0} модов){savedSuffix}.",
                 diagLogPath);
         }
 
@@ -473,7 +537,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
                 dollars,
                 0,
                 snippet,
-                $"Частичный доступ: /v1/games/432 = 200 OK, но /v1/mods/search = 403.{reason} Если ключ создан только что, подождите 2–5 минут (активация поиска на стороне CurseForge) и нажмите «Проверить» снова.",
+                $"Частичный доступ: /v1/games/432 = 200 OK, но /v1/mods/search = 403.{reason} Если ключ создан только что, подождите 2-5 минут (активация поиска на стороне CurseForge) и нажмите «Проверить» снова.",
                 diagLogPath);
         }
 
@@ -497,7 +561,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
 
     private string? ResolveApiKey()
     {
-        if (_settingsStore.Current.UseCustomCurseForgeApiKey)
+        if (_settingsStore.Current.DeveloperModeEnabled && _settingsStore.Current.UseCustomCurseForgeApiKey)
         {
             var decrypted = _secretProtector.Unprotect(_settingsStore.Current.EncryptedCurseForgeApiKeyBase64);
             var normalized = NormalizeApiKey(decrypted);
@@ -537,7 +601,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
     {
         var code = (int)resp.StatusCode;
         if (code == 429)
-            return "CurseForge временно ограничил частоту запросов (HTTP 429). Подождите 15–30 секунд и повторите.";
+            return "CurseForge временно ограничил частоту запросов (HTTP 429). Подождите 15-30 секунд и повторите.";
         if (code != 403)
             return $"CurseForge API вернул ошибку HTTP {code}.";
 
@@ -644,9 +708,6 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         }
     }
 
-    /// <summary>
-    /// Записывает диагностику HTTP-ошибки (URL, длина ключа, заголовки и тело ответа) без вывода самого API-ключа.
-    /// </summary>
     private static void LogDiagnosticFailure(
         HttpMethod method,
         string url,
@@ -750,9 +811,11 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         {
             contentType = classProp.GetInt32() switch
             {
+                5 => ModContentType.Plugin,
                 4471 => ModContentType.Modpack,
                 12 => ModContentType.ResourcePack,
                 6552 => ModContentType.ShaderPack,
+                6945 => ModContentType.DataPack,
                 _ => ModContentType.Mod
             };
         }
@@ -812,6 +875,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
                 var s = g.GetString();
                 if (string.IsNullOrWhiteSpace(s)) continue;
                 if (s.Equals("Fabric", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.Fabric);
+                else if (s.Equals("Quilt", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.Quilt);
                 else if (s.Equals("Forge", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.Forge);
                 else if (s.Equals("NeoForge", StringComparison.OrdinalIgnoreCase)) loaders.Add(ModLoaderType.NeoForge);
                 else if (char.IsDigit(s[0])) gameVersions.Add(s);
@@ -880,6 +944,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         ModContentType.ResourcePack => 12,
         ModContentType.ShaderPack => 6552,
         ModContentType.DataPack => 6945,
+        ModContentType.Plugin => 5,
         _ => 6
     };
 
@@ -889,6 +954,7 @@ public sealed class CurseForgeCatalogProvider : IModPlatformClient, IDisposable
         {
             case ModLoaderType.Forge: cfLoader = 1; return true;
             case ModLoaderType.Fabric: cfLoader = 4; return true;
+            case ModLoaderType.Quilt: cfLoader = 5; return true;
             case ModLoaderType.NeoForge: cfLoader = 6; return true;
             default: cfLoader = 0; return false;
         }

@@ -37,11 +37,11 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IServerRepository, SqliteServerRepository>();
         services.AddSingleton<IServerPinger, MinecraftServerPinger>();
 
-        // Asset pool, hardlink storage, instance manifests, and presence
+        // Asset pool, hardlink storage, instance manifests, and Discord Rich Presence
         services.AddSingleton<IFileLinkService, WindowsFileLinkService>();
         services.AddSingleton<IAssetPoolService, AssetPoolService>();
         services.AddSingleton<IInstanceManifestService, InstanceManifestService>();
-        services.AddSingleton<IPresenceService, NoOpPresenceService>();
+        services.AddSingleton<IPresenceService, DiscordRichPresenceService>();
 
         // Downloads, Mojang version catalog, Java runtime manager, and launcher pipeline
         services.AddSingleton<IDownloadManager, DownloadManager>();
@@ -52,6 +52,7 @@ public static class InfrastructureServiceCollectionExtensions
         // Mod loader installers and local mod management
         services.AddSingleton<ForgeInstallerProcessor>();
         services.AddSingleton<IModLoaderInstaller, FabricModLoaderInstaller>();
+        services.AddSingleton<IModLoaderInstaller, QuiltModLoaderInstaller>();
         services.AddSingleton<IModLoaderInstaller, ForgeModLoaderInstaller>();
         services.AddSingleton<IModLoaderInstaller, NeoForgeModLoaderInstaller>();
         services.AddSingleton<IModLoaderService, ModLoaderService>();
@@ -71,14 +72,18 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IModPlatformClient>(sp => sp.GetRequiredService<ModrinthCatalogProvider>());
         services.AddSingleton<IModPlatformClient>(sp => sp.GetRequiredService<CurseForgeCatalogProvider>());
         services.AddSingleton<IContentCatalogService, ContentCatalogService>();
+        services.AddSingleton<ISkinModService, SkinModService>();
 
-        // Settings sync, external launcher importer, and backups
+        // Settings sync, external launcher importer, backups, instance snapshots, and local server hosting
         services.AddSingleton<ISettingsSyncService, SettingsSyncService>();
         services.AddSingleton<IInstanceImporter, InstanceImporterService>();
         services.AddSingleton<IBackupService, BackupService>();
+        services.AddSingleton<IInstanceSnapshotService, InstanceSnapshotService>();
+        services.AddSingleton<ILocalServerHostService, Wyden.Infrastructure.ServerHost.LocalServerHostService>();
 
-        // Crash diagnostics and optional OpenAI-compatible assistant
+        // Crash diagnostics, mod bisect, and optional OpenAI-compatible assistant
         services.AddSingleton<ICrashAnalyzer, OfflineCrashAnalyzer>();
+        services.AddSingleton<IModBisectService, ModBisectService>();
         services.AddSingleton<IAiAssistantClient, OpenAiCompatibleAssistantClient>();
 
         return services;

@@ -3,10 +3,6 @@ using Wyden.Core.Interfaces;
 
 namespace Wyden.Infrastructure.Storage;
 
-/// <summary>
-/// Подключение файлов из общего content-addressed пула в папку сборки через NTFS Hardlink
-/// (работает на Windows без прав администратора) с автоматическим fallback на File.Copy при разных томах/ФС.
-/// </summary>
 public sealed class WindowsFileLinkService : IFileLinkService
 {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -31,7 +27,7 @@ public sealed class WindowsFileLinkService : IFileLinkService
         if (!string.IsNullOrWhiteSpace(destDir))
             Directory.CreateDirectory(destDir);
 
-        // Remove existing target cleanly so CreateHardLinkW can create the link atomically
+        // Remove existing target so CreateHardLinkW can create the link atomically
         if (File.Exists(fullDest))
             File.Delete(fullDest);
 

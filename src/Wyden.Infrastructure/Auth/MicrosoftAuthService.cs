@@ -7,12 +7,6 @@ using Wyden.Core.Models;
 
 namespace Wyden.Infrastructure.Auth;
 
-/// <summary>
-/// Гибридная авторизация Microsoft (без WebView и без обязательного Azure):
-/// - По умолчанию: Live Device Code Flow (client_id=00000000441cc96b, scope=service::user.auth.xboxlive.com::MBI_SSL, RpsTicket БЕЗ d=).
-/// - Резервный режим: Custom Azure App при заполненном CustomMicrosoftClientId (Entra ID, RpsTicket С префиксом d=).
-/// Все токены хранятся зашифрованными через Windows DPAPI.
-/// </summary>
 public sealed class MicrosoftAuthService : IMicrosoftAuthService
 {
     private const string DefaultLiveClientId = "00000000441cc96b";
@@ -67,7 +61,7 @@ public sealed class MicrosoftAuthService : IMicrosoftAuthService
             ? "Запрос кода устройства (Custom Azure Entra ID)..."
             : "Запрос кода устройства Microsoft Live...");
 
-        // 1. Request Device Code
+        // Request Device Code
         var connectUrl = useCustomAzure ? EntraDeviceCodeUrl : LiveConnectUrl;
         var connectForm = new Dictionary<string, string>
         {
@@ -98,12 +92,12 @@ public sealed class MicrosoftAuthService : IMicrosoftAuthService
 
         await onDeviceCode(new DeviceCodePrompt(userCode, verificationUri, expiresIn, interval, useCustomAzure)).ConfigureAwait(false);
 
-        // 2. Poll for MSA access_token + refresh_token
+        // Poll for MSA access_token + refresh_token
         onStatus?.Invoke("Ожидание подтверждения входа в браузере...");
         var (msaAccess, msaRefresh, msaExpiresIn) = await PollDeviceCodeTokenAsync(
             client, useCustomAzure, clientId, deviceCode, interval, expiresIn, ct).ConfigureAwait(false);
 
-        // 3. Exchange MSA -> Xbox Live -> XSTS -> Minecraft Services -> Profile
+        // Exchange MSA -> Xbox Live -> XSTS -> Minecraft Services -> Profile
         var (mcToken, mcExpiresIn, xuid, profileUuid, profileName, variant, activeCapeId) =
             await ExchangeMsaForMinecraftAsync(client, msaAccess, useCustomAzure, onStatus, ct).ConfigureAwait(false);
 
@@ -298,17 +292,17 @@ public sealed class MicrosoftAuthService : IMicrosoftAuthService
             Action<string>? onStatus,
             CancellationToken ct)
     {
-        // Step A: Xbox Live Authentication
+        // Xbox Live Authentication
         onStatus?.Invoke("Авторизация Xbox Live...");
         var rpsTicket = useCustomAzure ? $"d={msaAccessToken}" : msaAccessToken;
         var (xblToken, uhs) = await AuthenticateXboxLiveAsync(client, rpsTicket, useCustomAzure, msaAccessToken, ct).ConfigureAwait(false);
 
-        // Step B: XSTS Authorization (RelyingParty: rp://api.minecraftservices.com/)
+        // XSTS Authorization (RelyingParty: rp://api.minecraftservices.com/)
         onStatus?.Invoke("Получение токена XSTS...");
         var (xstsToken, xstsUhs, xuid) = await AuthorizeXstsAsync(client, xblToken, ct).ConfigureAwait(false);
         var finalUhs = !string.IsNullOrWhiteSpace(xstsUhs) ? xstsUhs : uhs;
 
-        // Step C: Minecraft Services login_with_xbox
+        // Minecraft Services login_with_xbox
         onStatus?.Invoke("Вход в Minecraft Services...");
         var mcPayload = JsonSerializer.Serialize(new { identityToken = $"XBL3.0 x={finalUhs};{xstsToken}" });
         using var mcReq = new HttpRequestMessage(HttpMethod.Post, McLoginWithXboxUrl)
@@ -331,7 +325,7 @@ public sealed class MicrosoftAuthService : IMicrosoftAuthService
             mcExpiresIn = mcDoc.RootElement.TryGetProperty("expires_in", out var e) ? e.GetInt32() : 86400;
         }
 
-        // Step D: Fetch Minecraft Profile (detects 404 = no Java Edition license!)
+        // Fetch Minecraft Profile (detects 404 = no Java Edition license.)
         onStatus?.Invoke("Загрузка профиля Minecraft (скин и плащи)...");
         using var profReq = new HttpRequestMessage(HttpMethod.Get, McProfileUrl);
         profReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", mcAccessToken);
@@ -392,7 +386,7 @@ public sealed class MicrosoftAuthService : IMicrosoftAuthService
     {
         var (ok, statusCode, body, token, uhs) = await SendXboxLiveAuthAsync(client, initialRpsTicket, ct).ConfigureAwait(false);
 
-        // Sharp edge from spec: in Live MBI_SSL mode, raw token without d= is primary;
+        // In Live MBI_SSL mode, pass the raw token without a d= prefix.
         // if endpoint rejects raw token, fallback to t=<token> (NEVER d=).
         if (!ok && !useCustomAzure && (statusCode == HttpStatusCode.BadRequest || statusCode == HttpStatusCode.Unauthorized))
         {

@@ -2,10 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace Wyden.Core.Models;
 
-/// <summary>
-/// Версионируемый манифест сборки (instances/&lt;Folder&gt;/instance.json).
-/// Спроектирован с опциональными секциями (jvm, sync, linkedServer) для будущих обновлений без ломки совместимости.
-/// </summary>
 public sealed class InstanceManifest
 {
     [JsonPropertyName("schemaVersion")]
@@ -32,7 +28,6 @@ public sealed class InstanceManifest
     [JsonPropertyName("lastPlayed")]
     public DateTimeOffset? LastPlayed { get; set; }
 
-    // Наследуемые настройки запуска (null = использовать глобальные настройки лаунчера)
     [JsonPropertyName("javaPath")]
     public string? JavaPath { get; set; }
 
@@ -48,7 +43,6 @@ public sealed class InstanceManifest
     [JsonPropertyName("windowHeight")]
     public int? WindowHeight { get; set; }
 
-    // Контент сборки (для детерминированной синхронизации, обновлений и будущего Mod Bisect)
     [JsonPropertyName("mods")]
     public List<ManifestContentEntry> Mods { get; set; } = [];
 
@@ -58,7 +52,6 @@ public sealed class InstanceManifest
     [JsonPropertyName("shaderPacks")]
     public List<ManifestContentEntry> ShaderPacks { get; set; } = [];
 
-    // Опциональные секции под будущие обновления (допускают null при десериализации)
     [JsonPropertyName("jvm")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ManifestJvmProfile? Jvm { get; set; }
